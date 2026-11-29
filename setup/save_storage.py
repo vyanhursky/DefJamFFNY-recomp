@@ -429,7 +429,8 @@ def compact_image(path, report=print, cancelled=None):
                     zero_range(stream, first, end)
                 except OSError as ex:
                     import errno
-                    if number == 0 and ex.errno in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL):
+                    # HFS+ and FAT answer F_PUNCHHOLE with ENOTTY (measured on macOS 26).
+                    if number == 0 and ex.errno in (errno.ENOTSUP, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOTTY):
                         raise ValueError('This volume cannot deallocate unused space in save images; '
                                          'bytes unchanged') from ex
                     raise
