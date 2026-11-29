@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.3.0 candidate: ⏳ release PR #329 (`release/v1.3.0`) = main v1.2.4 + #300, #301, #313, #290 (@danfreitas97's commits kept) and #303, D477–D499; toolkit `372b899` on fork `defjam/release-1.3.0`. Windows qualified on the owner's PC 2026-11-27/28: LLVM full regress 14/17 + 4 skips, crib/gym 2/2, replay/repeat 2/2 on both compilers, visual 1/1, two-matches 35/36 (D479), photo probes pass; after the AC'97 (D498) and log-gate (D499) fixes, LLVM focused 6/6, MSVC quick 5/5, 50-min idle clean. Real packaged install/update/optimize/backup/restore pass. Clean-VM install deferred to the final Windows re-test. macOS and Linux parity next, on #329.
+- v1.3.0 candidate: ⏳ release PR #329 (`release/v1.3.0`) = main v1.2.4 + #300, #301, #313, #290 (@danfreitas97's commits kept) and #303, D477–D500; Windows qualified, macOS qualified (D500, Mac optimize apply), Linux next; toolkit `372b899` on fork `defjam/release-1.3.0`. Windows qualified on the owner's PC 2026-11-27/28: LLVM full regress 14/17 + 4 skips, crib/gym 2/2, replay/repeat 2/2 on both compilers, visual 1/1, two-matches 35/36 (D479), photo probes pass; after the AC'97 (D498) and log-gate (D499) fixes, LLVM focused 6/6, MSVC quick 5/5, 50-min idle clean. Real packaged install/update/optimize/backup/restore pass. Clean-VM install deferred to the final Windows re-test. macOS and Linux parity next, on #329.
 
 - v1.2.4: ✅ published stable/Latest at 2026-11-26T16:55:26Z under D476. PR320/#318/#299 merged; immutable annotatedtag76c88e2. Source45715763881 passes37/37; all9 asset SHA-256/sidecar/provenance and game-free inventories verified (windows-x64 4744, macos-arm64 5459, linux-x86_64 10014). D470 minimal qualification unchanged: Mac178pass/6skip, toolkit3/3, records88/88, retained PRquick/scoped evidence; no new full native suite/real install-update and approved Story visual baseline absent. Pages45863182466 passes2/2; live site serves v1.2.4/9assets. Milestone20 closed; v1.3.0 open.
 
@@ -657,6 +657,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D497 | 2026-11-27 | PR #303: failed focused qualifications are kept, not weakened (elimination/HP mismatch, Learn Moves differences). | Both reproduce without Photo Mode; see D478/D479. |
 | D498 | 2026-11-28 | Candidate fix: DirectSound's AC'97 channel reset (`sub_00267B3D`) is overridden to complete RR at its single read-back, as hardware does. | The toolkit write trap opens the page for one thread's write; another guest thread's write in that window kept RR in DirectSound's read-back. The LLVM build hung on an idle title screen after 8–12 attract loops (3/3); MSVC and v1.2.4 ran 17 without it. A race-free trap is left to the toolkit. |
 | D499 | 2026-11-28 | Candidate fix: toolkit `372b899` makes all 54 "log the first N" gates saturate (`if (n < N && ++n)`). | `NtWaitForSingleObjectEx`'s `logged++ < 20` wrapped after 2³¹ calls (~37 min idle on LLVM) and logged every wait at ~20 MB/s; every build reaches it eventually. Toolkit `-fwrapv`/`-fno-strict-aliasing` under clang was tested as the cause, did not change it, and was not kept. |
+| D500 | 2026-11-28 | macOS disk optimization apply (#301) is implemented on the release branch: the game holds a shared `flock` on `<data>/save.lock` from before path init until exit (`src/hooks/save_root_lock.c`, waits while maintenance holds it); maintenance takes it exclusively without waiting and refuses while any `defjam_recomp` process runs (pre-1.3.0 builds hold no lock), then punches whole APFS blocks with `F_PUNCHHOLE`. `apply_supported()` = Windows and macOS; Linux keeps report-only with the same lock and an unqualified `fallocate` backend. | Owner chose "implement it" over report-only. An advisory lock alone misses older games (hand-off doc), so a process check covers them while they run; the residual race (an old binary started by hand during the seconds of punching) is recorded in `docs/research/disk-space-platform-handoff.md`. HFS+/FAT answer `ENOTTY` and are reported as unable, bytes unchanged. Shared `src/main.c` changed, so Windows gets a focused re-test. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -737,7 +738,6 @@ Upstream PR submissions still need the owner's separate approval.
 
 > Recent entries only; older entries remain unchanged in the local `docs/worklog/` archive.
 
-- 2026-11-24 21:27 — D467: runtime03181df Mac21 default checks qualified across first unit/goldens, resumed16/17 (regress-20261124-205015.txt) and prepared-Options replay80/1800 (regress-20261124-205422.txt); original headless/interrupted/tutorial74 failures retained. CI4553642844135/35; units2867/78skip. Real CI-payload fresh221.42s/baseline223.61s/update106.35s all12 protected files identical. Packaged import/backup/preferences/mod-notice UI pass; native pickers unqualified after CUA tool failure. Focused imported lifecycle and rendered sizes pending in logs/release-1.2.3/.
 - 2026-11-24 21:53 — D468: v1.2.3 stable/Latest published2026-11-25T04:50:16Z; PR316/all4 train PRs merged, immutable annotatedtagd505b7c. Source4554814750737/37; all9 asset digests/sidecars/provenance/game-free inventories verified. Mac21 qualified, native imported change/save/reload2/2, speech sizes3/3; preserve original fixture/driver failures and native picker/manual/OS limits. Milestone19 closed. Evidence logs/release-1.2.3/final-asset-audit.json and publication-state.json.
 - 2026-11-25 08:08 — D469: GitHub v1.2.3 Latest/9 unchanged digests, Source37/37, Pages/live site and closed milestone verified. Archived569 evidence files to private103MB v1.2.3-macos-20261125.tar.gz, SHA256300aab875b64152ce368c00272c7681f990673687848edb4b127bf0fde6c5d30, verified every member. Removed rc123 QA/generated outputs/heavy logs/downloads, merged PR295 worktree/branch and4 stale registrations; reclaimed10,460,114,944 bytes. Small summaries remain; dump/saves/active worktrees unchanged. Receipt in /Users/vlad/Code/defjam-release-evidence/v1.2.3-macos-20261125-cleanup.json.
 - 2026-11-25 15:34 — v1.2.4 #318 integrated: Story customization HD composition/alpha correction, source packs capability; PR35/35CI/Macquick5/5/CribGym2/2 retained. D471-D474; approved visual baseline absent, minimal-test qualification D470.
@@ -745,38 +745,41 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-11-25 15:45 — D470 complete: #299/#318 MERGED via PR320, identical-tree merge76c88e2, annotatedv1.2.4 pushed after CI45714624786 passes35/35 and source/tag policy1047files/0failures. Milestone20 closed; Source45715763881 builds draft, stable publication not requested. Focused178pass/6skip, toolkit3/3, records88/88; missing visual baseline/new full-native/real-install limits preserved. Logs release-1.2.4/tag-ref.json and tag-workflow.json.
 - 2026-11-26 09:56 — D476: owner-authorized v1.2.4 stable/Latest published2026-11-26T16:55:26Z, immutabletag76c88e2/toolkitd15f727, Source4571576388137/37. All9 GitHubdigests/sidecars/provenance/game-free inventories verified (windows-x64 4744, macos-arm64 5459, linux-x86_64 10014); D470 minimal-native/visual/install limits unchanged. Pages45863182466 passes2/2; live feed serves v1.2.4/9assets. Audit final-asset-audit.json; publication publication-state.json.
 - 2026-11-28 08:30 — D477–D499: v1.3.0 candidate #329 Windows-qualified on the owner's PC. LLVM regress 14/17+4 skips, crib/gym 2/2, replay/repeat 2/2 (both), visual 1/1, two-matches 35/36 (D479); two LLVM idle-title bugs found and fixed (AC'97 reset spin D498, log-gate wrap flood D499), then focused 6/6, MSVC quick 5/5, 50-min idle 21 loops/31 MB. Packaged app: fresh 386 s, 70-char non-ANSI 427 s, 71 refused, move/copy/Repair 160 s, v1.2.4→1.3.0 update 239 s, optimize 5.24 GB→143,910 B, backup byte-identical 1.06 MB, restore→menu+fight. No freezes (heartbeat 21:09–08:20). Clean VM deferred.
+- 2026-11-29 00:05 — D500: v1.3.0 candidate #329 macOS-qualified (M1 Pro, macOS 26.7.3, Apple Clang 21, posix-release). Full regress 17/21 (regress-20261128-215419.txt): m2/launcher = known non-code 0x81000344 @0x0027EC6E (D441) on the first two boots after a build, both pass on rerun, 0 in 20-boot soak; crib/gym had no prepared fixture, then 2/2 on logs/fixtures/mac-story-aaa. Repeat 80/1800 golden. 50-min idle: 21 attract loops, no stall, 30 MB log. Photo probes 5/5 + default ~/Pictures write. Mac optimize apply implemented (D500). CI 35/35 at 4741ee2; CI app: v1.2.4 install 223 s, update 107 s (22 files identical), app Optimize 5.26 GB→15.4 MB identical, refusals with 1.3.0/1.2.4 running, game waits on lock, uninstall backup 1.2 MB, restore→m4a+fight, fresh install 221 s, full-volume/killed backups keep everything.
 
 ## 7. Hand-off
 
-### v1.3.0 candidate, Windows qualified — 2026-11-28
+### v1.3.0 candidate, Windows and macOS qualified — 2026-11-29
 
-Release PR #329, branch `release/v1.3.0`, worktree `F:\defjam-rc\defjam-release-1.3.0` (data
-junction `game` → `C:\Users\Vlad\code\defjam\extracted`). It merges, in order, #300, #301,
-#313, #290 and #303 onto main v1.2.4, then adds the release commits: Learn Moves retired
-(D478), install page wording and visibility, junction refusal in save import,
-`photo-probe.py --preset`, the AC'97 reset override (D498) and toolkit `372b899` (D499).
-The version is 1.3.0. #290 lives on @danfreitas97's fork: do not push there. #312 is
-closed as superseded; #304 is out of this release.
+Release PR #329, branch `release/v1.3.0` (head `4741ee2` after the macOS commits; CI 35/35,
+run 46229525024). Windows qualification (D477–D499) is unchanged; its evidence is on the owner's
+PC (`F:\defjam-rc\defjam-release-1.3.0\logs`, hand-off archived in `docs/worklog/2026-11-handoffs.md`).
+Toolkit `372b899` on fork branch `defjam/release-1.3.0`, unchanged by macOS.
 
-Toolkit: `vyanhursky/xboxrecomp` branch `defjam/release-1.3.0` = `d15f727` + `c7eab6d`
-(cherry-picked `274e6fb`, Windows TLS) + `372b899` (54 saturating log gates).
-`.gitmodules` names that branch. Worktree `F:\defjam-rc\xboxrecomp-release-1.3.0`.
-
-Windows evidence is in the worktree's `logs/` (`rc130-*.txt`, `regress-2026112[78]-*.txt`,
-`scenarios/`) and `F:\defjam-rc\idle-*.txt`. LLVM build: `python F:\defjam-rc\scripts\build_llvm_game.py`
-→ `build/llvm-mingw-game` (`--preset llvm-mingw-game`), using the payload's tools copied to
-`F:\defjam-rc\payload-tools`. Package: `. .\scripts\env.ps1; .\scripts\build-setup.ps1`.
+macOS (D500), worktree `/Users/vlad/Code/DefJamFFNY-recomp-rc130`, isolated data roots
+`logs/runtime-data`, `logs/runtime-story` (prepared fixture `logs/fixtures/mac-story-aaa`) and
+packaged homes under `logs/pkg/`. Build: `DEFJAM_DATA=... python scripts/pipeline.py build --preset
+posix-release` (uv with pyxbe/capstone, Python 3.13). Commits on the branch:
+- `2f943b3` Mac optimize apply: `src/hooks/save_root_lock.c` (game holds `data/save.lock` shared,
+  called from `src/main.c` before `xbox_path_init`), `save_storage.writers_excluded`/`running_games`,
+  `F_PUNCHHOLE` `zero_range`, `apply_supported()`; tests now run on macOS.
+- `d5fc645` HFS+/FAT `ENOTTY` reported as unable. `aa56257` Photo path without `//`.
+  `4741ee2` CI macOS job runs the three disk test files natively.
+Evidence: `logs/rc130-mac-*.txt`, `logs/regress-20261128-*.txt`, `logs/pkg/*.out|*.sha|shots/`.
 
 Next:
-1. macOS and Linux/Deck agents work on #329: POSIX optimize apply (D484: runtime save-root
-   lock plus native hole punching), native backup/restore and app-UI acceptance
-   (`docs/research/disk-space-platform-handoff.md`), Photo Mode captures into
-   Pictures/XDG, and their own regressions. They also check the AC'97 override and the
-   log gates on clang builds (the toolkit is built without `-fwrapv` there).
-2. If their changes touch shared code, re-run Windows: full regress on LLVM, the idle check
-   (`watch_idle2.py`, 50 min), and the deferred clean-VM install (no Visual Studio).
-3. Open, not blocking: `tar` falls back to Expand-Archive for non-ANSI folders (100–150 s);
-   the uninstall backup defaults to Documents (OneDrive here); the toolkit AC'97 trap is
-   still racy for other writes; the app font lacks CJK glyphs.
-4. On publication: records stay D477–D499; tag `v1.3.0` at the merge; follow
-   `docs/releasing.md` and keep the limits in `docs/releases/v1.3.0.md`.
+1. Windows focused re-test, since shared files changed (`src/main.c`: one no-op call on Windows;
+   `src/hooks/photo_capture.c`: Pictures separator; `setup/engine.py`/`save_storage.py`: gate now
+   `apply_supported()`): LLVM build, quick regress, Photo controller probe (photo lands in
+   `Pictures\DefJamRecompiled`), app Optimize inspect/apply, the unit files
+   `test_image_compaction.py test_disk_optimization_flow.py test_save_storage.py`, and the deferred
+   clean-VM install.
+2. Linux/Deck (L1–L6): the save lock and process check already build and run there. L5 is now:
+   qualify the `fallocate(PUNCH_HOLE|KEEP_SIZE)` path in `save_storage.zero_range` on ext4/btrfs and
+   the Deck, then add Linux to `apply_supported()`. Prepare a single-profile Story fixture for
+   crib/gym (`scenario_suite.py fixture --story-profile ... --story-ready crib --story-ready gym`).
+3. Open, not blocking: the non-code call `0x81000344` @`0x0027EC6E` (D441) hit 3 of 3 first boots
+   after a fresh build on macOS and 0 of 23 later boots; the uninstall backup goes to the system
+   Documents (OneDrive on Windows, iCloud Drive if "Desktop & Documents" is on); the residual
+   old-binary race in Mac optimize (hand-off doc); `tar`/Expand-Archive and CJK font (Windows).
+4. On publication: records D477–D500; tag `v1.3.0` at the merge; follow `docs/releasing.md`.
