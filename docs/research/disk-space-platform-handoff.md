@@ -42,7 +42,34 @@ apply writes data/disk-optimization.json; subsequent updates suppress the one-ti
 Maintenance remains available. Cancellation/failure does not write a completion marker. Shared
 app/engine result JSON carries kind/status/message/apply_supported; no OS-specific UI fork is needed.
 
-Windows apply is implemented and tested. macOS/Linux currently inspect and report allocation,
+### macOS apply (v1.3.0 release branch, 2026-11-28)
+
+Implemented on the release branch, following the plan below:
+
+- **Runtime lock.** `src/hooks/save_root_lock.c`, called from `src/main.c` before
+  `xbox_path_init`: a 1.3.0+ game holds a shared `flock` on `<data>/save.lock` (beside `save/`, so
+  backups and save inventories never list it) for its whole life. If maintenance holds it, the game
+  logs `[SAVE] disk optimization is working on ...` and waits. flock is per file, so every install
+  and folder spelling that reaches one data folder contends on the same lock. Windows: a no-op.
+- **Older games.** `save_storage.running_games()` lists every process whose executable is named
+  `defjam_recomp` (libproc on macOS, `/proc/*/exe` on Linux). Any running game refuses apply, so a
+  pre-1.3.0 build that holds no lock is excluded while it runs.
+- **Maintenance.** `save_storage.writers_excluded(save)` takes `save.lock` exclusively and
+  without waiting, then runs the process check. `engine.compact_save_images` holds it across all
+  six images; `compact_image` takes it too (re-entrant) for direct callers.
+- **Punching.** `zero_range` uses `F_PUNCHHOLE` (`fpunchhole_t` packed from `<sys/fcntl.h>`), on
+  whole filesystem blocks only (`f_frsize`); a partial edge block stays allocated. An unsupported
+  volume (`ENOTSUP`/`EINVAL` on the first range) is reported with bytes unchanged. Timestamps are
+  restored with `futimens` on the held descriptor.
+- `apply_supported()` is true on Windows and macOS. Linux has the same lock and process check and
+  a `fallocate(PUNCH_HOLE | KEEP_SIZE)` backend, but stays report-only until it is qualified natively.
+
+Remaining race, recorded rather than hidden: a pre-1.3.0 game binary started by hand (not from an
+app, which holds `play.lock` for its install while maintenance runs) during the seconds that
+punching takes is not excluded. Its image writes could land in a range that is then punched; the
+final full-hash check would report it as a failure, but those bytes would be lost.
+
+Windows apply is implemented and tested. Linux currently inspects and reports allocation,
 then show that apply is unavailable, without writing image data or a completion marker. This is
 an implementation gap, not merely an untested native build. Keep #301 draft until resolved or
 explicitly accepted as a release limitation. The shared UI is ready for a POSIX backend.

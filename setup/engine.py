@@ -1569,9 +1569,14 @@ def size_text(size):
     return '%.1f GB' % (size / 1e9) if size >= 1e9 else '%d MB' % round(size / 1e6)
 
 
+def save_storage():
+    return load_module('setup_save_storage', Path(__file__).with_name('save_storage.py'))
+
+
 def compact_save_images(install, apply=False, report=print, cancelled=None):
-    if apply and not IS_WINDOWS:
-        raise ValueError('Experimental compaction apply is Windows-only; allocation reporting is available here')
+    storage = save_storage()
+    if apply and not storage.apply_supported():
+        raise ValueError(storage.UNAVAILABLE)
     root = Path(install).resolve()
     if root == Path(root.anchor):
         raise SetupError('Choose a recognized installation folder', 2)
@@ -1587,34 +1592,40 @@ def compact_save_images(install, apply=False, report=print, cancelled=None):
             transaction.Activation(root, data).recover()
             if json.loads(receipt_file.read_text(encoding='utf-8')) != receipt:
                 raise SetupError('Installation recovered; run compaction again', 2)
-            storage = load_module('setup_save_storage', Path(__file__).with_name('save_storage.py'))
             save = storage.ordinary(data / 'save')
-            results = []
-            for number in range(6):
-                if cancelled:
-                    cancelled()
-                path = storage.ordinary(save / ('Partition%d.img' % number))
-                if not path.exists():
-                    continue
-                if not path.is_file():
-                    raise SetupError('Partition image must be a regular file: ' + path.name, 2)
-                if apply:
-                    report('Optimizing save images (%d of 6)' % (number + 1))
-                    results.append(storage.compact_image(path, report, cancelled=cancelled))
-                else:
-                    allocated = storage.allocated_bytes(path)
-                    results.append(dict(image=path.name, logical=path.stat().st_size,
-                                        before=allocated, after=allocated, changed=False))
-                    report('%s: logical %d bytes, allocated %d bytes (report only)' %
-                           (path.name, path.stat().st_size, allocated))
+            # POSIX: no game may run on these saves, from any install, for the whole operation.
+            with storage.writers_excluded(save) if apply else contextlib.nullcontext():
+                results = compact_images(storage, save, apply, report, cancelled)
             if apply:
                 if cancelled:
                     cancelled()
                 marker = storage.ordinary(data / 'disk-optimization.json')
                 write_json(marker, dict(kind='disk-optimization-v1', status='complete', platform=HOST_PLATFORM))
             if not apply:
-                report('No images changed. Add --apply-compaction to deallocate verified zero ranges on Windows.')
+                report('No images changed. Add --apply-compaction to deallocate verified zero ranges.')
             return results
+
+
+def compact_images(storage, save, apply, report, cancelled):
+    results = []
+    for number in range(6):
+        if cancelled:
+            cancelled()
+        path = storage.ordinary(save / ('Partition%d.img' % number))
+        if not path.exists():
+            continue
+        if not path.is_file():
+            raise SetupError('Partition image must be a regular file: ' + path.name, 2)
+        if apply:
+            report('Optimizing save images (%d of 6)' % (number + 1))
+            results.append(storage.compact_image(path, report, cancelled=cancelled))
+        else:
+            allocated = storage.allocated_bytes(path)
+            results.append(dict(image=path.name, logical=path.stat().st_size,
+                                before=allocated, after=allocated, changed=False))
+            report('%s: logical %d bytes, allocated %d bytes (report only)' %
+                   (path.name, path.stat().st_size, allocated))
+    return results
 
 
 def run_disk_optimization(args):
@@ -1633,8 +1644,9 @@ def run_disk_optimization(args):
 
     try:
         cancelled()
-        if args.apply_compaction and not IS_WINDOWS:
-            raise SetupError('Disk optimization is not available on this operating system yet. No image data was changed.', 2)
+        supported = save_storage().apply_supported()
+        if args.apply_compaction and not supported:
+            raise SetupError(save_storage().UNAVAILABLE, 2)
         rows = compact_save_images(args.install_dir, apply=args.apply_compaction, report=report, cancelled=cancelled)
         used = sum(row['after'] for row in rows)
         freed = sum(max(0, row['before'] - row['after']) for row in rows)
@@ -1642,7 +1654,7 @@ def run_disk_optimization(args):
             message = ('Freed %s. Your save contents are unchanged.' % size_text(freed) if freed else
                        'No extra space was reclaimed. Your save contents are unchanged.')
             status = 'complete'
-        elif not IS_WINDOWS:
+        elif not supported:
             message = ('Save images use %s on disk. Disk optimization is not available on this operating system yet. '
                        'No image data was changed.' % size_text(used))
             status = 'unavailable'
@@ -1650,7 +1662,7 @@ def run_disk_optimization(args):
             message = ('Save images use %s on disk. Optimization checks for unused space without changing your saves. '
                        'This may take a minute.' % size_text(used))
             status = 'ready'
-        result = dict(kind='disk-optimization-v1', status=status, apply_supported=IS_WINDOWS,
+        result = dict(kind='disk-optimization-v1', status=status, apply_supported=supported,
                       message=message, freed_bytes=freed, allocated_bytes=used)
         if args.optimization_result:
             write_json(args.optimization_result, result)
@@ -1662,7 +1674,7 @@ def run_disk_optimization(args):
                    if status == 'cancelled' else 'Disk optimization stopped: ' + str(ex))
         if args.optimization_result:
             write_json(args.optimization_result, dict(kind='disk-optimization-v1', status=status,
-                       apply_supported=IS_WINDOWS, message=message))
+                       apply_supported=save_storage().apply_supported(), message=message))
         raise
 
 
@@ -1861,7 +1873,7 @@ def main(argv=None):
     parser.add_argument('--uninstall', action='store_true')
     parser.add_argument('--backup-dir', help='Uninstall: make a verified sparse-preserving saves/settings backup first')
     parser.add_argument('--compact-save-images', action='store_true', help='Experimental: report installed partition image allocation')
-    parser.add_argument('--apply-compaction', action='store_true', help='With --compact-save-images: verify zero ranges and deallocate them (experimental Windows-only)')
+    parser.add_argument('--apply-compaction', action='store_true', help='With --compact-save-images: verify zero ranges and deallocate them (Windows and macOS)')
     parser.add_argument('--optimization-result', help='Disk optimization: atomic JSON result for the app')
     parser.add_argument('--no-shortcuts', action='store_true', help='Do not create desktop/Start-menu shortcuts')
     parser.add_argument('--no-desktop-shortcut', action='store_true', help='Create only the Start-menu shortcut')

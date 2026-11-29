@@ -808,8 +808,11 @@ static int host_main(void)
         char user_data_utf8[1024];
 
         if (data && *data) {
+            extern void defjam_save_root_lock(const char *save_dir);
             snprintf(save, sizeof(save), "%s%ssave", data,
                      data[strlen(data) - 1] == HOST_SEP_CHAR ? "" : HOST_SEP);
+            /* POSIX: before path init opens or resizes any Partition*.img (src/hooks/save_root_lock.c). */
+            defjam_save_root_lock(save);
             xbox_path_init(YOUR_GAME_DIR, save);
         } else {
             xbox_path_init(YOUR_GAME_DIR, NULL);
