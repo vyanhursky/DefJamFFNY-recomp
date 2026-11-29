@@ -56,7 +56,12 @@ static int SDLCALL save_photo(void *data)
     PhotoWriter writer = {NULL, 1};
     int ok = 0, n;
     if (override && *override) n = snprintf(directory, sizeof(directory), "%s", override);
-    else if (pictures && *pictures) n = snprintf(directory, sizeof(directory), "%s/DefJamRecompiled", pictures);
+    else if (pictures && *pictures) {
+        /* SDL returns the folder with a trailing separator (Pictures/ on macOS, Pictures\ on Windows). */
+        size_t length = strlen(pictures);
+        int separated = pictures[length - 1] == '/' || pictures[length - 1] == '\\';
+        n = snprintf(directory, sizeof(directory), "%s%sDefJamRecompiled", pictures, separated ? "" : "/");
+    }
     else {
         preferences = SDL_GetPrefPath("DefJamRecompiled", "DefJamRecompiled");
         directory[0] = 0;
