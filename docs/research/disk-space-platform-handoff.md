@@ -73,10 +73,8 @@ app, which holds `play.lock` for its install while maintenance runs) during the 
 punching takes is not excluded. Its image writes could land in a range that is then punched; the
 final full-hash check would report it as a failure, but those bytes would be lost.
 
-Windows apply is implemented and tested. Linux currently inspects and reports allocation,
-then show that apply is unavailable, without writing image data or a completion marker. This is
-an implementation gap, not merely an untested native build. Keep #301 draft until resolved or
-explicitly accepted as a release limitation. The shared UI is ready for a POSIX backend.
+Windows, macOS (D500) and Linux (D501) apply are implemented and tested. The section below is the
+original analysis that the POSIX implementation followed.
 
 ### Why an advisory lock alone is insufficient
 

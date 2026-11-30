@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.3.0 candidate: ⏳ release PR #329 (`release/v1.3.0`) = main v1.2.4 + #300, #301, #313, #290 (@danfreitas97's commits kept) and #303, D477–D500; Windows qualified, macOS qualified (D500, Mac optimize apply), Linux/Steam Deck qualified (D501, Linux optimize apply: regress 18/21 with the three failures explained, idle 22 loops, Photo 5/5, real installs, backup/restore); toolkit `372b899` on fork `defjam/release-1.3.0`. Windows qualified on the owner's PC 2026-11-27/28: LLVM full regress 14/17 + 4 skips, crib/gym 2/2, replay/repeat 2/2 on both compilers, visual 1/1, two-matches 35/36 (D479), photo probes pass; after the AC'97 (D498) and log-gate (D499) fixes, LLVM focused 6/6, MSVC quick 5/5, 50-min idle clean. Real packaged install/update/optimize/backup/restore pass. Clean-VM install deferred to the final Windows re-test. macOS and Linux parity next, on #329.
+- v1.3.0 candidate: ⏳ release PR #329 (`release/v1.3.0`) = main v1.2.4 + #300, #301, #313, #290 (@danfreitas97's commits kept) and #303, D477–D501; Windows qualified, macOS qualified (D500, Mac optimize apply), Linux/Steam Deck qualified (D501, Linux optimize apply: regress 18/21 with the three failures explained, idle 22 loops, Photo 5/5, real installs, backup/restore); toolkit `372b899` on fork `defjam/release-1.3.0`. Windows qualified on the owner's PC 2026-11-27/28: LLVM full regress 14/17 + 4 skips, crib/gym 2/2, replay/repeat 2/2 on both compilers, visual 1/1, two-matches 35/36 (D479), photo probes pass; after the AC'97 (D498) and log-gate (D499) fixes, LLVM focused 6/6, MSVC quick 5/5, 50-min idle clean. Real packaged install/update/optimize/backup/restore pass. Final Windows re-test in progress (main's site content #324 merged).
 
 - v1.2.4: ✅ published stable/Latest at 2026-11-26T16:55:26Z under D476. PR320/#318/#299 merged; immutable annotatedtag76c88e2. Source45715763881 passes37/37; all9 asset SHA-256/sidecar/provenance and game-free inventories verified (windows-x64 4744, macos-arm64 5459, linux-x86_64 10014). D470 minimal qualification unchanged: Mac178pass/6skip, toolkit3/3, records88/88, retained PRquick/scoped evidence; no new full native suite/real install-update and approved Story visual baseline absent. Pages45863182466 passes2/2; live site serves v1.2.4/9assets. Milestone20 closed; v1.3.0 open.
 
@@ -784,4 +784,4 @@ Next:
    after a fresh build on macOS and 0 of 23 later boots; the uninstall backup goes to the system
    Documents (OneDrive on Windows, iCloud Drive if "Desktop & Documents" is on); the residual
    old-binary race in Mac optimize (hand-off doc); `tar`/Expand-Archive and CJK font (Windows).
-4. On publication: records D477–D500; tag `v1.3.0` at the merge; follow `docs/releasing.md`.
+4. On publication: records D477–D501; tag `v1.3.0` at the merge; follow `docs/releasing.md`.
