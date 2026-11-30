@@ -29,10 +29,10 @@ Play starts the game that setup built on this computer, with `--no-launcher`.
   this once; a verified successful apply records `data/disk-optimization.json` and suppresses that
   offer on later updates. Maintenance stays available. Work runs in the verified payload's engine
   with the app's play lock released; completion/cancellation takes it back. The screen and result
-  protocol are shared across Windows, macOS and Linux. Windows and macOS apply are implemented
-  (macOS: the game holds `data/save.lock` shared from startup, maintenance takes it exclusively,
-  refuses while any game process runs, then uses `F_PUNCHHOLE`); Linux reports allocation and
-  unavailability until its `fallocate` backend is qualified. See the
+  protocol are shared across Windows, macOS and Linux. Apply is implemented on Windows, macOS and Linux
+  (POSIX: the game holds `data/save.lock` shared from startup, maintenance takes it exclusively,
+  refuses while any game process runs, then punches holes with `F_PUNCHHOLE` on macOS or
+  `fallocate(PUNCH_HOLE | KEEP_SIZE)` on Linux). See the
   [platform hand-off](../../docs/research/disk-space-platform-handoff.md).
 - **Uninstall** (`app_setup.cpp`; last on Help, below repair and file tools). It takes out the Steam shortcut and art this app added (Windows and Linux), copies the saves and
   `settings.ini` to `Def Jam Recompiled saves <date>` in Documents when the data folder goes too

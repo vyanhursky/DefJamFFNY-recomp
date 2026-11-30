@@ -61,8 +61,12 @@ Implemented on the release branch, following the plan below:
   whole filesystem blocks only (`f_frsize`); a partial edge block stays allocated. An unsupported
   volume (`ENOTSUP`/`EINVAL` on the first range) is reported with bytes unchanged. Timestamps are
   restored with `futimens` on the held descriptor.
-- `apply_supported()` is true on Windows and macOS. Linux has the same lock and process check and
-  a `fallocate(PUNCH_HOLE | KEEP_SIZE)` backend, but stays report-only until it is qualified natively.
+- `apply_supported()` is true on Windows, macOS and Linux (D501). Linux uses the same lock and
+  process check (`/proc/*/exe`), and `fallocate(PUNCH_HOLE | KEEP_SIZE)` on whole filesystem blocks.
+  Qualified on ext4 on a Steam Deck (release PR #329): 5.24 GB of dense images became 1.2 MB
+  allocated, every byte, size and timestamp identical. Not tested: btrfs/XFS, and a volume that
+  refuses punching (FAT/exFAT SD card; the first-range `EOPNOTSUPP` path is shared with macOS and is
+  covered by `test_image_compaction.py`, but was not run on such a volume).
 
 Remaining race, recorded rather than hidden: a pre-1.3.0 game binary started by hand (not from an
 app, which holds `play.lock` for its install while maintenance runs) during the seconds that
