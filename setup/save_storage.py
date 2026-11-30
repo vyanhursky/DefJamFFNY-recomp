@@ -18,10 +18,10 @@ UNAVAILABLE = 'Disk optimization is not available on this operating system yet. 
 
 
 def apply_supported():
-    """Where apply has a qualified native backend and writer exclusion: Windows (share modes) and
-    macOS (save.lock held by every 1.3.0+ game, a running-game check for older ones, F_PUNCHHOLE).
-    Linux has the same lock and check; its fallocate backend below awaits native qualification."""
-    return os.name == 'nt' or sys.platform == 'darwin'
+    """Where apply has a qualified native backend and writer exclusion: Windows (share modes),
+    macOS and Linux (save.lock held by every 1.3.0+ game, a running-game check for older ones, and
+    F_PUNCHHOLE or fallocate(PUNCH_HOLE | KEEP_SIZE)). Linux was qualified on ext4 on a Steam Deck."""
+    return os.name == 'nt' or sys.platform == 'darwin' or sys.platform.startswith('linux')
 
 
 def ordinary(path):

@@ -1873,7 +1873,7 @@ def main(argv=None):
     parser.add_argument('--uninstall', action='store_true')
     parser.add_argument('--backup-dir', help='Uninstall: make a verified sparse-preserving saves/settings backup first')
     parser.add_argument('--compact-save-images', action='store_true', help='Experimental: report installed partition image allocation')
-    parser.add_argument('--apply-compaction', action='store_true', help='With --compact-save-images: verify zero ranges and deallocate them (Windows and macOS)')
+    parser.add_argument('--apply-compaction', action='store_true', help='With --compact-save-images: verify zero ranges and deallocate them (Windows, macOS and Linux)')
     parser.add_argument('--optimization-result', help='Disk optimization: atomic JSON result for the app')
     parser.add_argument('--no-shortcuts', action='store_true', help='Do not create desktop/Start-menu shortcuts')
     parser.add_argument('--no-desktop-shortcut', action='store_true', help='Create only the Start-menu shortcut')
