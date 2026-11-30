@@ -28,7 +28,7 @@ remains in Interface. Display DPI and the existing text/control size setting sti
 Save import is in **Help → Saves → Import saves…** before Play. Choose an Xbox
 or PS2 save export/folder, check the preview, then import. Existing profiles are
 kept by default; replacements are backed up. See [Import Xbox and PS2 saves](importing-saves.md)
-for PCSX2 export instructions, Options and backup recovery. Planned for v1.3.0.
+for PCSX2 export instructions, Options and backup recovery. Added in v1.2.3.
 
 ## The settings pages
 

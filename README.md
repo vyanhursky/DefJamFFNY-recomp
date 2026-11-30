@@ -119,6 +119,8 @@ the older [setup installers](docs/setup-installer.md) remain available on earlie
 [Build and play](docs/build-and-play.md) for Windows or
 [Build on macOS and Linux](docs/build-macos-linux.md).
 
+[v1.3.0](docs/releases/v1.3.0.md) removes the Build Tools requirement on Windows, installs into one folder there, reclaims unused save space and adds a controller Photo Mode.
+
 [v1.2.4](docs/releases/v1.2.4.md) adds runtime support for Story customization HD source packs and automatically prunes obsolete installation builds after successful updates.
 
 [v1.2.3](docs/releases/v1.2.3.md) adds Xbox and PS2 save import, adjustable subtitle sizes and launcher mod update notices.
