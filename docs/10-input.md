@@ -27,6 +27,13 @@ moved for two seconds (always in full screen), and in full screen it cannot leav
 (`hide_cursor`, `confine_cursor`). There is no pointer-driven menu, because the game's menus have no
 notion of a pointer.
 
+## Quick Rematch
+
+During an active or paused fight, hold **Right Stick Click + Left Bumper + Right
+Bumper** (**R3 + L1 + R1**) for two seconds on one controller. Any player can
+open the confirmation. **Yes** restarts the fight. **No** returns to the pause
+menu in the current fight.
+
 ## Troubleshooting
 
 - **A pad is not seen.** Look for `[INPUT] ... pad(s) found` in `logs/run-*.log.err`. A pad that
