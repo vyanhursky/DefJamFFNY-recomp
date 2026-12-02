@@ -25,7 +25,7 @@ unsigned char memory[0x500000];
 uint32_t g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp;
 int g_fp_top;
 static ULONGLONG time_ms;
-static unsigned connected = 3, chords, restarts, initialized;
+static unsigned connected = 3, chords, restarts, initialized, audio_events;
 static int overlay;
 
 ULONGLONG GetTickCount64(void) { return time_ms; }
@@ -50,10 +50,11 @@ int xbox_HostInputRawPad(int slot, InputRaw *raw)
 }
 void sub_00029680(void) { assert(MEM32(g_esp + 4) == 18); g_eax = TEXT; }
 void sub_000CCF20(void) { assert(g_ecx == PAUSE); ++initialized; }
-void sub_000BD720(void) { assert(MEM32(g_esp + 4) == 0xF0000000u); }
+void sub_000BD720(void) { assert(MEM32(g_esp + 4) == 0xF0000000u + audio_events++); }
 void sub_00077020(void)
 {
     assert(g_ecx == MANAGER && (MEM32(0x37514C) & 0x400u));
+    assert(MEM32(PAUSE + 0x24) == 0 && audio_events == 2);
     ++restarts;
 }
 static void tick(unsigned time, unsigned held)
@@ -68,6 +69,7 @@ int main(void)
 {
     g_esp = 0x4F0000;
     MEM32(0x2FB1A4) = MANAGER;
+    MEM32(0x2FB1BC) = 1;
     MEM32(MANAGER + 0x18) = SCREEN;
     MEM32(SCREEN + 0x2C) = PAUSE;
     MEM8(PAUSE + 0x23) = 1;
@@ -108,8 +110,9 @@ int main(void)
     assert(!MEM8(PAUSE + 0x20) && !restarts);
     MEM32(PAUSE + 0x24) = 1;
     tick(11600, 1);
-    assert(restarts == 1 && MEM32(PAUSE + 0x28) == 3 && MEM32(PAUSE + 0x2C) == 1);
+    assert(restarts == 1 && MEM32(PAUSE + 0x24) == 0);
 
+    MEM32(PAUSE + 0x24) = 1; /* Open the pause menu in the restarted fight. */
     tick(11700, 0);
     tick(11800, 2);
     connected = 1; /* A disconnect breaks the hold. */

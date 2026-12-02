@@ -78,6 +78,14 @@ static int prepare_question(void)
     return s_question != 0;
 }
 
+static void pause_audio(int paused)
+{
+    if (MEM32(PAUSE_AUDIO_MANAGER)) {
+        const uint32_t args[] = {paused ? 0xF0000000u : 0xF0000001u, 0};
+        guest_call(sub_000BD720, 0, 2, args);
+    }
+}
+
 static void open_prompt(uint32_t screen, uint32_t pause, int port)
 {
     uint32_t state = MEM32(pause + PAUSE_STATE);
@@ -86,10 +94,7 @@ static void open_prompt(uint32_t screen, uint32_t pause, int port)
 
     if (!state) {
         guest_call(sub_000CCF20, pause, 0, NULL);
-        if (MEM32(PAUSE_AUDIO_MANAGER)) {
-            const uint32_t args[] = {0xF0000000u, 0};
-            guest_call(sub_000BD720, 0, 2, args);
-        }
+        pause_audio(1);
     }
 
     s_prompt.screen = screen;
@@ -149,6 +154,18 @@ void pc_restart_match_tick(uint32_t screen, uint32_t pause_offset)
             MEM32(pause + PAUSE_STATE) == PAUSE_CONFIRMATION)
             return;
 
+        s_prompt.pause = 0;
+        if (s_prompt.accepted && eligible) {
+            /* The native restart reuses the pause object. An active menu
+             * gates the new match's simulation and leaves the world black. */
+            MEM32(pause + PAUSE_STATE) = 0;
+            pause_audio(0);
+            MEM32(REMATCH_FLAGS) |= REMATCH_FLAG;
+            guest_call(sub_00077020, manager, 0, NULL);
+            fprintf(stderr, "[REMATCH] confirmed restart\n");
+            return;
+        }
+
         MEM32(pause + PAUSE_STATE) = PAUSE_MENU;
         MEM32(pause + PAUSE_ROW) = s_prompt.return_row;
         uint32_t return_port = s_prompt.return_port;
@@ -161,14 +178,7 @@ void pc_restart_match_tick(uint32_t screen, uint32_t pause_offset)
             }
         }
         MEM32(pause + PAUSE_PORT) = return_port;
-        s_prompt.pause = 0;
-        if (s_prompt.accepted && eligible) {
-            MEM32(REMATCH_FLAGS) |= REMATCH_FLAG;
-            guest_call(sub_00077020, manager, 0, NULL);
-            fprintf(stderr, "[REMATCH] confirmed restart\n");
-        } else {
-            fprintf(stderr, "[REMATCH] returned to pause\n");
-        }
+        fprintf(stderr, "[REMATCH] returned to pause\n");
         return;
     }
 
