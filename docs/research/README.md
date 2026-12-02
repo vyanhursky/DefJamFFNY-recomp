@@ -1,5 +1,11 @@
 # Research and validation evidence
 
+- [Windows bundled toolchain qualification plan](windows-toolchain-setup-plan.md) —
+  tracked installer integration, clean-guest scenarios, failure recovery and evidence.
+
+- [Windows toolchain issue #189 spike](windows-toolchain-189.md) — LLVM-MinGW
+  build findings, prototype, retained fixture failures and pending runtime/setup gates.
+
 These references explain non-obvious game/runtime behavior and preserve measured
 acceptance, controls and failed results. Test dates, source/toolkit pins and
 original platform limits matter. Historical proposals and negative searches are
@@ -12,7 +18,13 @@ corresponding topic references below; their original versions remain in Git
 history. A later successful retry does not erase a failed aggregate. Research
 confidence labels and disproved hypotheses remain distinct from measured facts.
 
+## Installation and disk space
+
+- [Issue #180: base-install disk space](disk-space-180.md) — build retention implementation, sparse versus allocated image sizes, uninstall backup safety, repair budgets and source-data practices in other recomp projects; HD textures excluded.
+
 ## Fighter Mod Support
+
+- [Retail Story HD compositor](story-caf-hd-compositor.md) — source-layer identity, palette and injury composition, native material alpha, bounded host ownership and fail-closed native replay checks.
 
 - [Approved pending-PR integration](pending-pr-integration-2026-11-10.md) — owner-authorized source merges, combined validation and retained gameplay/art qualification limits.
 
@@ -47,12 +59,20 @@ confidence labels and disproved hypotheses remain distinct from measured facts.
 - [Current runtime compatibility review](../fighter-mod-review-notes.md)
 - [M5/M6 acceptance ledger](../fighter-mod-acceptance.md)
 
+## Save conversion
+
+- [PS2 save import](ps2-save-import.md) — format/layout findings, five representative samples, extra-input differences and native qualification limits for issue #248.
+
 ## Current release qualifications
 
 - [v0.13.0 Windows HD memory investigation â€” 2026-10-31](rc-v0.13.0-hd-memory.md)
 - [v0.13.0 RC â€” macOS observations, 2026-10-31](rc-v0.13.0-macos.md)
 
 ## Controller input: boundaries, corrections and source evidence
+
+- [Photo Mode scene qualification](photo-mode-scene-paths.md) — fight freeze, paused rendering, entrance support and rejected victory experiments.
+- [Photo Mode audio pause audit](photo-mode-audio-audit.md) — entrance playback continues independently; coordinated cursor-preserving pause is on hold.
+- [Photo Mode crowd visibility audit](photo-mode-crowd-audit.md) — culling and animation are coupled; full spectator visibility is on hold.
 
 - [Guest input read and fighter-cache boundaries](input-consumption-boundaries.md)
 - [Controller input investigation â€” 2026-10-30](input-latency-2026-10-30.md)

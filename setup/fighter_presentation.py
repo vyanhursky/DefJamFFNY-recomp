@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 from fighter_archive import MAX_ARCHIVE, portrait_aliases, Archive, store
+import fighter_base
 from fighter_assets import unpack
 from fighter_composition import language_base, MAX_DELTA_BYTES
 from fighter_registry import fingerprint
@@ -16,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def original_screens(screens, *, pin_path=None):
-    pin = json.loads((pin_path or ROOT / 'config/fighter-native-baseline.json').read_text(encoding='utf-8'))
+    pin = fighter_base.pins(pin_path)
     with screens.open('rb') as stream:
         source = stream.read(MAX_ARCHIVE + 1)
     if len(source) > MAX_ARCHIVE or hashlib.sha256(source).hexdigest() != pin['screens_sha256']:
@@ -111,7 +112,7 @@ def prepare_portraits(screens, report, *, language=None, resource_cache=None, ca
                 outfit_bindings[alias] = (identifier, report['portrait_files'])
                 if 'result_logo_2p' in report['portrait_resources'][identifier]['variants']:
                     extended.add(alias)
-    result = portrait_aliases(source, pairs, results=True,extended=extended)
+    result = portrait_aliases(source, pairs, results=True,extended=extended,teams=True)
     artwork = {}
     if report.get('portrait_resources'):
         from fighter_portrait import apply_portraits
@@ -155,6 +156,12 @@ def prepare_portraits(screens, report, *, language=None, resource_cache=None, ca
         path = 'screens/battle/' + stem + '.big'
         inner = Archive(unpack(archive.read(path)))
         movie, constants, _ = compile_results(inner.read(stem + '.apt'), inner.read(stem + '.const'), result_names, participants=count,logos=extended)
+        replacements[path] = store(inner.compose(replacements={stem + '.apt': movie, stem + '.const': constants}))
+    if report.get('binding_mode') in ('logical-menu-only', 'participant-window'):
+        from fighter_team_menu import compile_team
+        stem = 'chsTeam4'; path = 'screens/battle/' + stem + '.big'
+        inner = Archive(unpack(archive.read(path)))
+        movie, constants = compile_team(inner.read(stem + '.apt'), inner.read(stem + '.const'), list(report['menu_roster'].values()))
         replacements[path] = store(inner.compose(replacements={stem + '.apt': movie, stem + '.const': constants}))
     result = archive.compose(replacements=replacements)
     digest = hashlib.sha256(result).hexdigest()

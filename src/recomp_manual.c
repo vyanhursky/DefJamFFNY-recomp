@@ -18,6 +18,8 @@
  *   - Intercept D3D/audio calls for custom rendering or sound
  */
 
+#include "hooks/save_activity.h"
+#include "patches/photo_mode.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -38,6 +40,7 @@
 #include "hooks/fe_inject.h"
 #include "hooks/scene_launcher.h"
 #include "hooks/dev_module.h"
+#include "hooks/pc_speech_subs.h"
 #include "patches/picture.h"
 #include "patches/cheats.h"
 #include "patches/song_store.h"
@@ -57,6 +60,58 @@
 #include "patches/fighter_graph_proof.h"
 #include "patches/fighter_film_proof.h"
 #include "patches/fighter_film_async.h"
+#include "patches/story_caf_hd.h"
+
+/* Observe the original retail compositor. Native functions still run with
+ * their exact original ABI and stack cleanup; host hooks never call guests. */
+extern void sub_0009A050_gen(void);
+void sub_0009A050(void) {
+    int scope=story_caf_begin(g_ecx);
+    sub_0009A050_gen();
+    if(scope)story_caf_end();
+}
+extern void sub_000213F0_gen(void);
+void sub_000213F0(void) {
+    uint32_t view=g_ecx,name=MEM32(g_esp+4);
+    sub_000213F0_gen();
+    story_caf_lookup(g_eax,view,name);
+}
+extern void sub_0006EC50_gen(void);
+void sub_0006EC50(void) {
+    uint32_t manager=g_ecx,path=MEM32(g_esp+4);
+    sub_0006EC50_gen();story_caf_resource_open(manager,g_eax,path);
+}
+extern void sub_0006EE30_gen(void);
+void sub_0006EE30(void) {
+    uint32_t manager=g_ecx,handle=MEM32(g_esp+4),output=MEM32(g_esp+8);
+    sub_0006EE30_gen();story_caf_resource_data(manager,handle,output);
+}
+void sub_0006EDC0_enter(void) {story_caf_resource_close(g_ecx,MEM32(g_esp+4));}
+void sub_0006EB20_enter(void) {story_caf_resource_reset(g_ecx);}
+extern void sub_00092BE0_gen(void);
+void sub_00092BE0(void) {
+    uint32_t source=MEM32(g_esp+4);
+    sub_00092BE0_gen();story_caf_convert(source,g_eax);
+}
+extern void sub_00092C80_gen(void);
+void sub_00092C80(void) {
+    uint32_t source=MEM32(g_esp+4);
+    sub_00092C80_gen();story_caf_convert(source,g_eax);
+}
+extern void sub_001DF5C2_gen(void);
+void sub_001DF5C2(void) {
+    uint32_t source=MEM32(g_esp+4);
+    sub_001DF5C2_gen();story_caf_convert(source,g_eax);
+}
+extern void sub_000A4740_gen(void);
+void sub_000A4740(void) {
+    uint32_t dest=MEM32(g_esp+4);
+    story_caf_layer(dest,MEM32(g_esp+8),MEM32(g_esp+12));
+    sub_000A4740_gen();story_caf_layer_done(dest);
+}
+void sub_001DE887_enter(void) {story_caf_destroy(MEM32(g_esp+4));}
+void sub_00099CC0_enter(void) {story_caf_invalidate(g_ecx,(int32_t)MEM32(g_esp+4));}
+void sub_00098470_enter(void) {story_caf_invalidate(g_ecx,-1);}
 
 void sub_000E68A0_enter(void) {
     if (!defjam_fighter_graph_preconstruct(MEM32(g_esp+4)) || !defjam_fighter_film_preconstruct(MEM32(g_esp+4))) {
@@ -241,6 +296,55 @@ extern void sub_0003DB00_gen(void);
 void sub_0003DB00(void) {
     if (!defjam_fighter_voice_load(MEM32(g_esp + 4))) sub_0003DB00_gen();
 }
+
+/* Read-only, opt-in cinematic speech timing. The original event and dispatch
+ * bodies always run unchanged. Recorder events use the same host clock as
+ * presented-pose observations; they do not claim device playback timestamps.
+ * A bounded trace captures the event59 callback and the nested native dispatch
+ * separately, without replacing resources or changing either animation clock.
+ */
+static int cinematic_speech_trace(void) {
+    const char *on = getenv("RECOMP_CAF_SPEECH_TRACE");
+    return on && !strcmp(on, "1");
+}
+static void cinematic_speech_event(const char *phase, uint32_t slot,
+                                   uint32_t caller, uint32_t result) {
+    char fields[320];
+    if (slot >= 4) return;
+    snprintf(fields, sizeof fields,
+        "\"phase\":\"%s\",\"slot\":%u,\"caller\":%u,\"result\":%u,"
+        "\"stream_handle\":%u,\"event_seen\":%u,\"suppressed\":%u",
+        phase, slot, caller, result, MEM32(0x331E90 + 4 * slot),
+        MEM8(0x3403BC + 0x64 * slot), MEM8(0x340540));
+    recorder_event("cinematic_speech", fields);
+}
+extern void sub_00034CF0_gen(void);
+void sub_00034CF0(void) {
+    static unsigned observations;
+    int trace = cinematic_speech_trace() && observations < 32;
+    uint32_t slot = 4, caller = 0;
+    if (trace) {
+        /* The native callback immediately reads this same participant value. */
+        slot = MEM32(MEM32(g_esp + 8)); caller = MEM32(g_esp);
+        ++observations;
+        cinematic_speech_event("event_enter", slot, caller, 0);
+    }
+    sub_00034CF0_gen();
+    if (trace) cinematic_speech_event("event_return", slot, caller, g_eax);
+}
+extern void sub_0001D1F0_gen(void);
+void sub_0001D1F0(void) {
+    static unsigned observations;
+    int trace = cinematic_speech_trace() && observations < 32;
+    uint32_t slot = 4, caller = 0;
+    if (trace) {
+        slot = MEM32(g_esp + 4); caller = MEM32(g_esp); ++observations;
+        cinematic_speech_event("dispatch_enter", slot, caller, 0);
+    }
+    sub_0001D1F0_gen();
+    if (trace) cinematic_speech_event("dispatch_return", slot, caller, g_eax & 255u);
+}
+
 extern void sub_00135CB0_gen(void);
 void sub_00135CB0(void) {
     uint32_t family = MEM32(g_esp + 4), voice = MEM32(g_esp + 8);
@@ -273,9 +377,12 @@ void sub_000A02E0(void) {
     sub_000A02E0_gen();
     MEM32(address) = bank; /* Native ret8 owns stack cleanup. */
 }
+extern void defjam_fighter_caf_actor_stats(uint32_t actor);
 extern void sub_001B2090_gen(void);
 void sub_001B2090(void) {
-    if (!defjam_fighter_motion_parameters(MEM32(g_esp + 4))) sub_001B2090_gen();
+    uint32_t actor = MEM32(g_esp + 4);
+    if (!defjam_fighter_motion_parameters(actor)) sub_001B2090_gen();
+    defjam_fighter_caf_actor_stats(actor);
 }
 extern void sub_001B4930_gen(void);
 void sub_001B4930(void) {
@@ -427,46 +534,32 @@ void sub_000D2300(void) {
     sub_000D2300_gen();
     defjam_fighter_settings_saved();
 }
-extern void sub_000D23B0_gen(void);
-void sub_000D23B0(void) {
-    defjam_fighter_profile_staging(MEM32(g_esp + 4), MEM32(g_esp + 8));
-    sub_000D23B0_gen();
-}
-extern void sub_000D2780_gen(void);
-void sub_000D2780(void) {
-    defjam_fighter_save_batch();
-    sub_000D2780_gen();
-}
-
-/* Observe actual synchronous writes and native close results. Queue sealing or
- * identical pre-existing files alone cannot acknowledge this save attempt. */
+/* Observe the game's own save writes and closes; nothing here changes them. A file
+ * that was written and not yet closed is a save in progress, and closing the window
+ * waits for it (src/hooks/save_activity.c). */
 extern void sub_001F8D61_gen(void);
 void sub_001F8D61(void) {
-    uint32_t handle = MEM32(g_esp + 4), buffer = MEM32(g_esp + 8), size = MEM32(g_esp + 12);
-    uint32_t written = MEM32(g_esp + 16), asynchronous = MEM32(g_esp + 20);
+    uint32_t handle = MEM32(g_esp + 4);
+    static int close_test = -1;
+    save_activity_write(handle);
     sub_001F8D61_gen();
-    defjam_fighter_save_write(handle, buffer, size, written, g_eax != 0, asynchronous != 0);
+    /* RECOMP_TEST_CLOSE_DURING_SAVE=1: press the window's close button during the first
+     * save write, so a run shows the close waiting for the file to be closed. */
+    if (close_test < 0) {
+        const char *value = getenv("RECOMP_TEST_CLOSE_DURING_SAVE");
+        close_test = value && *value && strcmp(value, "0");
+    }
+    if (close_test == 1) {
+        close_test = 2;
+        fprintf(stderr, "[SAVES-TEST] closing the window during a save write (handle %08X)\n", handle);
+        host_request_close();
+    }
 }
 extern void sub_001F694D_gen(void);
 void sub_001F694D(void) {
     uint32_t handle = MEM32(g_esp + 4);
     sub_001F694D_gen();
-    defjam_fighter_save_close(handle, g_eax != 0);
-}
-extern void sub_001F8EBB_gen(void);
-void sub_001F8EBB(void) {
-    defjam_fighter_save_seek(MEM32(g_esp + 4));
-    sub_001F8EBB_gen();
-}
-/* XDeleteSaveGame: ANSI drive, UTF-16 profile name, DWORD error (zero success).
- * Preserve the name before the original call and acknowledge only its result.
- * The host verifier independently requires the exact old folder to be absent. */
-extern void sub_001F89FD_gen(void);
-void sub_001F89FD(void) {
-    char name[33];
-    int tracked = defjam_fighter_profile_delete_begin(MEM32(g_esp + 4), MEM32(g_esp + 8), name);
-    sub_001F89FD_gen();
-    if (tracked) defjam_fighter_profile_delete_end(name, g_eax == 0);
+    save_activity_close(handle);
 }
 extern void sub_0001E700_gen(void);
 void sub_0001E700(void) {
@@ -485,9 +578,31 @@ void sub_000558E0(void) {
     MEM32(g_esp + 4) = g_esp + 16; MEM32(g_esp + 8) = MEM32(stack + 8);
     for (uint32_t i = 0; i < 4; ++i) MEM32(g_esp + 16 + i * 4) = MEM32(arguments + i * 4);
     MEM32(g_esp + 24) = g_esp + 32;
-    MEM8(g_esp + 32) = '1'; MEM8(g_esp + 33) = '0'; MEM8(g_esp + 34) = (uint8_t)('0' + selection - 100);
+    /* Native bank keys are three digits, including a fork's moved banks (up to 127). */
+    MEM8(g_esp + 32) = (uint8_t)('0' + selection / 100 % 10);
+    MEM8(g_esp + 33) = (uint8_t)('0' + selection / 10 % 10);
+    MEM8(g_esp + 34) = (uint8_t)('0' + selection % 10);
     MEM8(g_esp + 35) = 0;
     sub_000558E0_gen();
+    g_esp = stack + 12; /* Native thiscall ret 8. */
+}
+
+/* Controller.ControllerSelect (Choose Teams) is reached through the script table, so
+ * this wrapper sees every call. A custom fighter's logical id (+1) becomes its
+ * participant bank's (+1), as ControllerSetup does above. */
+extern void sub_00055A20(void);
+static void team_select_wrap(void) {
+    uint32_t stack = g_esp, arguments = MEM32(stack + 4);
+    uint32_t value = defjam_fighter_team_selection(arguments);
+    if (value == UINT32_MAX) { sub_00055A20(); return; }
+    g_esp -= 64;
+    MEM32(g_esp) = MEM32(stack);
+    MEM32(g_esp + 4) = g_esp + 16; MEM32(g_esp + 8) = MEM32(stack + 8);
+    for (uint32_t i = 0; i < 4; ++i) MEM32(g_esp + 16 + i * 4) = MEM32(arguments + i * 4);
+    MEM32(g_esp + 24) = g_esp + 32;
+    MEM8(g_esp + 32) = (uint8_t)('0' + value / 100 % 10); MEM8(g_esp + 33) = (uint8_t)('0' + value / 10 % 10);
+    MEM8(g_esp + 34) = (uint8_t)('0' + value % 10); MEM8(g_esp + 35) = 0;
+    sub_00055A20();
     g_esp = stack + 12; /* Native thiscall ret 8. */
 }
 
@@ -552,6 +667,9 @@ static void ws_hud_heartbeat(void)
  * Read-only, except that RECOMP_TEST_RNG_SEED replaces the seed argument. */
 void sub_00087700_enter(void)
 {
+    photo_mode_simulation_step();
+    if (!s_ws_hud_live)
+        pc_speech_subs_reset();
     defjam_crowd_step();
     defjam_test_step();
     s_ws_hud_live = 1;
@@ -572,10 +690,146 @@ void sub_0008BE60_enter(void)
  * While the pause menu is open it skips the match update, so the step stops, but
  * it keeps running and the HUD stays on screen. Keep the widescreen HUD anchored
  * through a pause that began in a live fight (issue #95); otherwise no change. */
-extern void pc_restart_match_check(void);
-void sub_00079B60_enter(void) { if (s_ws_hud_live) ws_hud_heartbeat(); pc_restart_match_check(); }
-void sub_0007A8F0_enter(void) { if (s_ws_hud_live) ws_hud_heartbeat(); pc_restart_match_check(); }
-void sub_001A4D90_enter(void) { defjam_test_match_start(); defjam_crowd_match_start(); cheats_match_start(); song_cursor_match_start(); }
+void sub_00079B60_enter(void) { if (s_ws_hud_live) ws_hud_heartbeat(); }
+void sub_0007A8F0_enter(void) { if (s_ws_hud_live) ws_hud_heartbeat(); }
+extern void sub_00079B60_gen(void);
+void sub_00079B60(void)
+{
+    if (photo_mode_freeze(g_ecx)) {
+        if (s_ws_hud_live) ws_hud_heartbeat();
+        g_esp += 8; return; /* thiscall ret 4 */
+    }
+    sub_00079B60_gen();
+}
+extern void sub_0007A8F0_gen(void);
+void sub_0007A8F0(void)
+{
+    if (photo_mode_freeze(g_ecx)) {
+        if (s_ws_hud_live) ws_hud_heartbeat();
+        g_esp += 8; return;
+    }
+    sub_0007A8F0_gen();
+}
+extern void sub_00079E40_gen(void);
+void sub_00079E40(void) { photo_mode_render(g_ecx); sub_00079E40_gen(); }
+/* The measured Battle screen uses 796A0; 79E40 belongs to the other screen
+ * family. Route its indirect render callback without renaming the guest body. */
+extern void sub_000796A0(void);
+static void photo_battle_render(void) { photo_mode_render(g_ecx); sub_000796A0(); }
+extern void sub_00079A50(void);
+static void photo_battle_leave(void) { photo_mode_clear(); sub_00079A50(); }
+/* These are the fight renderer's UI passes, after the world passes. Their
+ * frame counters remain frozen too; other consumers of 6AFD0 are untouched. */
+extern void sub_000B5AD0_gen(void);
+void sub_000B5AD0(void)
+{
+    if (photo_mode_hide_hud()) { g_esp += 4; return; }
+    sub_000B5AD0_gen();
+}
+extern void sub_000B70D0_gen(void);
+void sub_000B70D0(void)
+{
+    if (photo_mode_hide_hud()) { g_esp += 4; return; }
+    sub_000B70D0_gen();
+}
+extern void sub_0006AFD0_gen(void);
+void sub_0006AFD0(void)
+{
+    if (photo_mode_hide_panel(g_ecx)) { g_esp += 4; return; }
+    sub_0006AFD0_gen();
+}
+/* Native PauseTar quads, including the dimmer, are drawn here. Despite the
+ * analysis category game_audio, this is the CCE60/CDDC0 pause object's paint.
+ * Preserve its state and selection; suppress only this fight's owned object. */
+extern void sub_000CE200_gen(void);
+void sub_000CE200(void)
+{
+    if (photo_mode_hide_pause(g_ecx)) { g_esp += 4; return; }
+    sub_000CE200_gen();
+}
+/* Root render continues through a pause. Guest calls must run here, never on
+ * the GPU executor's frame-end/presentation callback (which has its own TLS). */
+extern void sub_00077740_gen(void);
+void sub_00077740(void)
+{
+    if (photo_mode_frame()) { g_esp += 4; return; }
+    sub_00077740_gen();
+}
+/* DirectSound's AC'97 bus-master channel reset (the PCM and S/PDIF outputs; the
+ * channel table at 0x27C4C8 holds 0x10 and 0x70). It writes RR, bit 1, to the
+ * channel's control byte (0xFEC0011B or 0xFEC0017B), reads the byte back ONCE and
+ * spins on that single read:
+ *
+ *     mov cl, [eax-0x13FFEF5] ; and cl, 2 ; L: test cl, cl ; jne L
+ *
+ * On hardware the controller has finished the reset before the read. Here the
+ * toolkit's write trap (xbox_memory_layout.c, ac97_write_veh) clears RR when it
+ * single-steps the faulting write, but while the page is open for one thread's
+ * write, another guest thread's write lands without a fault, and its read-back
+ * can still hold RR: that thread spins forever. Measured on the v1.3.0 candidate:
+ * an untouched title screen's attract movie stalled after 8 to 12 loops on the
+ * LLVM build (three runs out of three; the page was read-only and every RR bit
+ * clear in the stalled process, the worker still spinning here), and not in 17
+ * loops on MSVC or v1.2.4, which only makes the window less likely.
+ *
+ * The lifted body below is unchanged except at that read: the reset counts as
+ * complete, as on hardware. */
+extern void sub_00256A8C(void);
+extern void sub_00267880(void);
+extern void sub_00256AAE(void);
+void sub_00267B3D(void)
+{
+    uint32_t ebp = g_ebp;   /* prologue saves caller's frame */
+    PUSH32(g_esp, ebp);
+    ebp = g_esp;
+    g_ebp = ebp; g_seh_ebp = ebp;
+    PUSH32(g_esp, g_ecx);
+    PUSH32(g_esp, g_ecx);
+    MEM32(ebp - 4) = MEM32(ebp - 4) & 0;
+    PUSH32(g_esp, g_esi);
+    g_esi = g_ecx;
+    g_ecx = ebp - 8;
+    g_ebp = ebp; g_seh_ebp = ebp;
+    PUSH32(g_esp, 0x00267B51u); RECOMP_ABI_CALL(0x00256A8Cu, sub_00256A8C);   /* raise IRQL */
+    g_eax = MEM32(g_esi);
+    g_eax = MEM32(g_eax * 4 + 0x27C4C8);
+    MEM8(g_eax - 0x13FFEF5u) = 2;                    /* RR: reset this channel's registers */
+    g_eax = MEM32(g_esi);
+    g_eax = MEM32(g_eax * 4 + 0x27C4C8);
+    (void)MEM8(g_eax - 0x13FFEF5u);                  /* the title's single read-back ... */
+    SET_LO8(g_ecx, 0);                               /* ... sees RR already clear, as on hardware */
+    g_ecx = MEM32(g_esi + 0x1C);
+    MEM32(g_eax - 0x13FFF00u) = g_ecx;               /* buffer descriptor list base */
+    if (MEM32(g_esi) == 1) {
+        g_eax = MEM32(g_esi + 0x28);
+        MEM32(0xFEC0017Cu) = g_eax;
+    }
+    g_eax = MEM8(g_esi + 0x24);
+    PUSH32(g_esp, 1);
+    PUSH32(g_esp, 1);
+    g_ecx = g_esi;
+    PUSH32(g_esp, g_eax);
+    g_eax = MEM8(g_esi + 0x25);
+    PUSH32(g_esp, g_eax);
+    g_ebp = ebp; g_seh_ebp = ebp;
+    PUSH32(g_esp, 0x00267BA4u); RECOMP_ABI_CALL(0x00267880u, sub_00267880);
+    g_ecx = ebp - 8;
+    g_ebp = ebp; g_seh_ebp = ebp;
+    PUSH32(g_esp, 0x00267BACu); RECOMP_ABI_CALL(0x00256AAEu, sub_00256AAE);   /* lower IRQL */
+    POP32(g_esp, g_esi);
+    g_esp = ebp;
+    POP32(g_esp, ebp);                               /* leave */
+    g_esp += 4;                                      /* ret */
+}
+void sub_001A4D90_enter(void) { photo_mode_clear(); defjam_test_match_start(); defjam_crowd_match_start(); cheats_match_start(); song_cursor_match_start(); pc_speech_subs_clear_match(); }
+/* sub_0001D2C0 is the engine's internal sound/speech channel halt/reset function.
+ * When called with argument 0 (channel 0), active speech audio is halted, so we
+ * reset the active voice subtitle state to match. */
+void sub_0001D2C0_enter(void)
+{
+    if (MEM32(g_esp + 4) == 0u)
+        pc_speech_subs_reset();
+}
 /* Widescreen song notification (src/patches/widescreen.c, issue #118): the APT
  * movie loader (archive, name, &apt, &const), and the next step of the load,
  * which its only caller runs straight after it with the .apt data as its second
@@ -1516,8 +1770,151 @@ static void trace_voice_render(void)
     }
 }
 
+/* Kernel file I/O interceptors for in-game voice subtitles (src/hooks/pc_speech_subs.c).
+ * Thunk slots in Def Jam FFNY default.xbe:
+ *   0xFE000064 (slot 25)  -> ordinal 219 (NtReadFile)
+ *   0xFE000068 (slot 26)  -> ordinal 190 (NtCreateFile)
+ *   0xFE00006C (slot 27)  -> ordinal 187 (NtClose)
+ *   0xFE0000D0 (slot 52)  -> ordinal 202 (NtOpenFile)
+ *   0xFE0001A8 (slot 106) -> ordinal 67  (IoCreateFile)
+ */
+static void extract_guest_oa_path(uint32_t obj_attrs_va, char *out, size_t cap)
+{
+    uint32_t ansi_va, buf_va;
+    uint16_t len;
+    out[0] = 0;
+    if (!obj_attrs_va) return;
+    ansi_va = MEM32(obj_attrs_va + 4);
+    if (!ansi_va) return;
+    len = MEM16(ansi_va);
+    buf_va = MEM32(ansi_va + 4);
+    if (!buf_va || !len) return;
+    if (len >= cap) len = (uint16_t)(cap - 1);
+    memcpy(out, (const void *)XBOX_PTR(buf_va), len);
+    out[len] = 0;
+}
+
+static void speech_wrap_open(uint32_t thunk_va)
+{
+    uint32_t handle_va = MEM32(g_esp + 4);
+    uint32_t obj_attrs = MEM32(g_esp + 12);
+    char path[256];
+    recomp_func_t kfn;
+
+    extract_guest_oa_path(obj_attrs, path, sizeof path);
+    if (path[0])
+        xbox_speech_notify_path(path);
+    kfn = recomp_lookup_kernel(thunk_va);
+    if (kfn)
+        kfn();
+    if (g_eax == 0 && handle_va && path[0]) {
+        uint32_t token = MEM32(handle_va);
+        if (token)
+            xbox_speech_notify_open(path, (void *)(uintptr_t)token);
+    }
+}
+
+static void speech_wrap_NtCreateFile(void) { speech_wrap_open(0xFE000068u); }
+static void speech_wrap_NtOpenFile(void)   { speech_wrap_open(0xFE0000D0u); }
+static void speech_wrap_IoCreateFile(void) { speech_wrap_open(0xFE0001A8u); }
+
+static void speech_wrap_NtClose(void)
+{
+    uint32_t token = MEM32(g_esp + 4);
+    recomp_func_t kfn = recomp_lookup_kernel(0xFE00006Cu);
+    if (token)
+        xbox_speech_notify_close((void *)(uintptr_t)token);
+    if (kfn)
+        kfn();
+}
+
+static void speech_wrap_NtReadFile(void)
+{
+    uint32_t token     = MEM32(g_esp + 4);
+    uint32_t buffer_va = MEM32(g_esp + 24);
+    uint32_t length    = MEM32(g_esp + 28);
+    uint32_t offset_va = MEM32(g_esp + 32);
+    uint64_t off       = offset_va ? (uint64_t)MEM32(offset_va) : 0ull;
+    recomp_func_t kfn  = recomp_lookup_kernel(0xFE000064u);
+    if (kfn)
+        kfn();
+    if ((g_eax == 0 || g_eax == 0x00000103u) && token && buffer_va && length >= 4)
+        xbox_speech_notify_read((void *)(uintptr_t)token, off, (const void *)XBOX_PTR(buffer_va), length);
+}
+
+extern void sub_00034CF0(void);
+extern void sub_00034DE0(void);
+extern void sub_00034E10(void);
+extern void sub_00034FA0(void);
+
+/*
+ * Fighter intro/extro wrappers and speech tracking:
+ *
+ * The engine stores match fighter state in a static array at 0x3403A4 (stride 0x64 bytes, up to 4 fighters):
+ *   - Base + slot * 0x64 + 0x00 (0x3403A4): Character/fighter ID (0xFFFFFFFF = empty/inactive)
+ *   - Base + slot * 0x64 + 0x10 (0x3403B4): Selected voice profile ID
+ *   - Base + slot * 0x64 + 0x18 (0x3403BC): Intro speech played flag (byte, set to 1 by sub_00034CF0)
+ *   - Base + slot * 0x64 + 0x19 (0x3403BD): Victory extro speech played flag (byte, set to 1 by sub_00034E10)
+ *
+ * sub_00034CF0 / sub_00034E10: Engine functions that trigger the fighter intro/extro voice line.
+ * sub_00034DE0 / sub_00034FA0: Engine functions that stop the intro/extro voice line.
+ */
+static void speech_wrap_play_intro(void)
+{
+    /* In sub_00034CF0, esp+8 points to a pointer to the fighter index (0..3) */
+    uint32_t p = MEM32(g_esp + 8);
+    uint32_t fighter_idx = p ? MEM32(p) : 4u;
+    uint8_t was_played = (fighter_idx < 4u) ? MEM8(fighter_idx * 0x64u + 0x3403BCu) : 1u;
+    sub_00034CF0();
+    if (fighter_idx < 4u && !was_played && MEM8(fighter_idx * 0x64u + 0x3403BCu) != 0u) {
+        uint32_t slot = 0;
+        for (uint32_t f = 0; f < fighter_idx; f++) {
+            if (MEM32(f * 0x64u + 0x3403A4u) != 0xFFFFFFFFu &&
+                MEM32(f * 0x64u + 0x3403B4u) != 0xFFFFFFFFu) {
+                slot++;
+            }
+        }
+        pc_speech_subs_play_intro(slot);
+    }
+}
+
+static void speech_wrap_stop_intro(void)
+{
+    pc_speech_subs_reset();
+    sub_00034DE0();
+}
+
+static void speech_wrap_play_extro(void)
+{
+    /* In sub_00034E10, esp+8 points to a pointer to the winning fighter index (0..3) */
+    uint32_t p = MEM32(g_esp + 8);
+    uint32_t fighter_idx = p ? MEM32(p) : 4u;
+    uint8_t was_played = (fighter_idx < 4u) ? MEM8(fighter_idx * 0x64u + 0x3403BDu) : 1u;
+    sub_00034E10();
+    if (fighter_idx < 4u && !was_played && MEM8(fighter_idx * 0x64u + 0x3403BDu) != 0u) {
+        pc_speech_subs_play_extro(fighter_idx);
+    }
+}
+
+static void speech_wrap_stop_extro(void)
+{
+    pc_speech_subs_reset();
+    sub_00034FA0();
+}
+
 recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
 {
+    if (xbox_va == 0x000796A0u) return photo_battle_render;
+    if (xbox_va == 0x00079A50u) return photo_battle_leave;
+    if (xbox_va == 0xFE000064u) return speech_wrap_NtReadFile;
+    if (xbox_va == 0xFE000068u) return speech_wrap_NtCreateFile;
+    if (xbox_va == 0xFE00006Cu) return speech_wrap_NtClose;
+    if (xbox_va == 0xFE0000D0u) return speech_wrap_NtOpenFile;
+    if (xbox_va == 0xFE0001A8u) return speech_wrap_IoCreateFile;
+    if (xbox_va == 0x00034CF0u) return speech_wrap_play_intro;
+    if (xbox_va == 0x00034DE0u) return speech_wrap_stop_intro;
+    if (xbox_va == 0x00034E10u) return speech_wrap_play_extro;
+    if (xbox_va == 0x00034FA0u) return speech_wrap_stop_extro;
     if (xbox_va == 0x00029500u && defjam_fighter_research_active()) return fighter_archive_allocate;
     if (xbox_va == 0x000766B0u)
         return sub_000766B0;
@@ -1545,6 +1942,7 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         return trace_sleep_caller;
     if (xbox_va == 0x00068BA0u)
         return funccall_hook;
+    if (xbox_va == 0x00055A20u) return team_select_wrap;
     if (xbox_va == 0x00046E40u) {   /* Game.StartGame, src/patches/dev_unlock.c */
         extern recomp_func_t defjam_start_game_hook(void);
         recomp_func_t w = defjam_start_game_hook();
@@ -1865,3 +2263,13 @@ void sub_00028F90_enter(void) { ws_trace_pos(); }
 void sub_0002E390_enter(void) { ws_trace_vtx_arr(); }
 void sub_0002E470_enter(void) { ws_trace_vtx(); }
 
+
+/* Participant-local normal bindings: restore ownership before native part
+ * destruction and validate private packed bytes at the actual stream consumer. */
+#include "patches/fighter_caf_face.h"
+void sub_00099BA0_enter(void) {defjam_caf_normals_release(g_ecx,MEM32(g_esp+4));}
+extern void sub_00118030_gen(void);
+void sub_00118030(void) {
+    if(defjam_caf_normals_stream(MEM32(0x3a597c),MEM32(0x3a5978)))sub_00118030_gen();
+    else {g_eax=MEM32(0x3a5388);MEM32(0x3a5978)+=8;g_esp+=4;} /* native parameter advance and ret */
+}

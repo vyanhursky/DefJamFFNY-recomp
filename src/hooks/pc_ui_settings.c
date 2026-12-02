@@ -21,8 +21,9 @@ size_t pc_ui_settings(RecompSetting *out, size_t max)
         "Skip the launcher and start the game at once. Hold Shift while the game starts, start it with "
         "--launcher, or turn this off in the in-game overlay to see the launcher again.");
     ADD("launcher", "check_updates", RECOMP_SETTING_BOOL, 1, 0, 0, NULL, NULL, 0,
-        "When the app starts, look on GitHub for a newer Def Jam Recompiled and offer to update. Nothing about "
-        "you, this computer or your game is sent. The game itself never checks.");
+        "When the app starts, look on GitHub for a newer Def Jam Recompiled and offer to update, and for newer "
+        "versions of the mods you installed (Home then says Mods (Updates Available)). Nothing about you, this "
+        "computer or your game is sent. The game itself never checks.");
     ADD("debug", "unlock_all", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, "RECOMP_UNLOCK_ALL", RECOMP_SETTING_RESTART,
         "Debug: every fighter and venue is available on any profile, through the developers' own unlock "
         "routine in the game. Meant for testing; it changes the profile in memory and asks the game to save "
@@ -37,7 +38,7 @@ size_t pc_ui_settings(RecompSetting *out, size_t max)
         "Pad buttons that open and close the overlay. Alternatives are separated by commas; a combination "
         "of buttons joined with + must be held for half a second. Button names as in [gamepad]. "
         "Empty for none.",
-        "guide");
+        "guide, left_stick_click+right_stick_click");
     ADD("ui", "scale", RECOMP_SETTING_INT, 100, 60, 250, NULL, NULL, 0,
         "Size of the launcher and overlay text and controls in percent, on top of your display's scaling.");
 #undef ADD

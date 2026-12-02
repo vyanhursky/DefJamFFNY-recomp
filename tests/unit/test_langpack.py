@@ -237,9 +237,9 @@ uint32_t defjam_game_language_at_boot(uint32_t asked);
 
 int main(int argc, char **argv)
 {
-    RecompSetting settings[4];
+    RecompSetting settings[8];
     char path[2048];
-    size_t n = pc_language_settings(settings, 4);
+    size_t n = pc_language_settings(settings, 8);
     recomp_settings_register(settings, n);
     pc_language_start(argv[1], argv[2]);
     if (getenv("TEST_COMPOSE_BASE")) {
@@ -322,6 +322,7 @@ def runtime_tool(tmp_path_factory):
     exe = folder / ('language.exe' if os.name == 'nt' else 'language')
     includes = [folder, ROOT / 'src/hooks', ROOT / 'tools/xboxrecomp/src/settings']
     sources = [driver, ROOT / 'src/hooks/pc_language.c', ROOT / 'src/hooks/pc_language_settings.c', ROOT / 'src/patches/subtitles.c',
+               ROOT / 'src/hooks/pc_speech_subs.c',
                ROOT / 'src/patches/game_language.c', ROOT / 'tools/xboxrecomp/src/settings/recomp_settings.c']
     if os.name == 'nt':
         cmd = [compiler, '/nologo', '/O2', '/TC', *['/I' + str(p) for p in includes], *map(str, sources),
