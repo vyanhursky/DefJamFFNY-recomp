@@ -748,6 +748,11 @@ void sub_000CD0D0_enter(void)
 {
     pc_restart_match_pause_button(g_ecx, MEM32(g_esp + 4));
 }
+void sub_0001B0B0_enter(void)
+{
+    if (pc_restart_match_pause_heading(MEM32(g_esp)))
+        MEMF(g_esp + 12u) = 2.0f;
+}
 /* Native PauseTar quads, including the dimmer, are drawn here. Despite the
  * analysis category game_audio, this is the CCE60/CDDC0 pause object's paint.
  * Preserve its state and selection; suppress only this fight's owned object. */

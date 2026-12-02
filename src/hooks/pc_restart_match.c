@@ -67,7 +67,7 @@ static int read_chord(int port, int *held)
 
 static int prepare_question(void)
 {
-    static const uint16_t question[] = {'R','e','m','a','t','c','h','?',0};
+    static const uint16_t question[] = {'R','E','M','A','T','C','H','?',0};
     if (!s_question) {
         const uint32_t args[] = {sizeof(question), 0x0029D4B4u, 0};
         s_question = guest_call(sub_00029680, 0, 3, args);
@@ -206,4 +206,12 @@ uint32_t pc_restart_match_pause_text(uint32_t caller)
     if (caller == 0x000CF4A0u) /* optional second line of the quit question */
         return s_question + 16; /* trailing UTF-16 NUL */
     return 0;
+}
+
+int pc_restart_match_pause_heading(uint32_t caller)
+{
+    /* The native pause painter sets the title font's X and Y scales before
+     * it measures and centres the first line. Yes, No and Select use their
+     * own font settings and the retail quit dialog uses its original scale. */
+    return s_prompt.pause && (caller == 0x000CF3FCu || caller == 0x000CF40Cu);
 }

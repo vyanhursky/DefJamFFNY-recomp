@@ -84,6 +84,9 @@ int main(void)
     tick(3900, 2);
     assert(MEM32(PAUSE + 0x24) == 4 && MEM32(PAUSE + 0x2C) == 1);
     assert(pc_restart_match_pause_text(0xCF3D3) == TEXT);
+    assert(MEM16(TEXT) == 'R' && MEM16(TEXT + 2) == 'E' && MEM16(TEXT + 14) == '?');
+    assert(pc_restart_match_pause_heading(0xCF3FC) && pc_restart_match_pause_heading(0xCF40C));
+    assert(!pc_restart_match_pause_heading(0xCF238)); /* Yes/No font. */
     assert(!MEM8(PAUSE + 0x20) && !restarts && initialized == 1);
 
     pc_restart_match_pause_button(PAUSE, 0x10); /* No. Native handler returns to pause. */
@@ -92,6 +95,7 @@ int main(void)
     tick(7000, 2);
     assert(MEM32(PAUSE + 0x24) == 1 && !restarts && !MEM32(0x37514C));
     assert(pc_restart_match_pause_text(0xCF3D3) == 0);
+    assert(!pc_restart_match_pause_heading(0xCF3FC));
 
     tick(7100, 0);
     overlay = 1;
