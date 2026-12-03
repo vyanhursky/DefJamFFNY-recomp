@@ -8,6 +8,8 @@
 
 ## 0. Status at a glance
 
+- v1.3.1: ⏳ Quick Rematch candidate for milestone 22, based on current `main` and PR #262 only. Toolkit pin `372b899`. macOS feature checks passed on `f68c842`. Candidate qualification and controller playtest remain open.
+
 - v1.3.0: ✅ published stable/Latest 2026-11-30T18:53:55Z (D503), tag at `67ce243`, nine verified assets; release PR #329 (`release/v1.3.0`) = main v1.2.4 + #300, #301, #313, #290 (@danfreitas97's commits kept) and #303, D477–D502; Windows qualified, macOS qualified (D500, Mac optimize apply), Linux/Steam Deck qualified (D501, Linux optimize apply: regress 18/21 with the three failures explained, idle 22 loops, Photo 5/5, real installs, backup/restore); toolkit `372b899` on fork `defjam/release-1.3.0`. Windows qualified on the owner's PC 2026-11-27/28: LLVM full regress 14/17 + 4 skips, crib/gym 2/2, replay/repeat 2/2 on both compilers, visual 1/1, two-matches 35/36 (D479), photo probes pass; after the AC'97 (D498) and log-gate (D499) fixes, LLVM focused 6/6, MSVC quick 5/5, 50-min idle clean. Real packaged install/update/optimize/backup/restore pass. Final Windows re-test and clean-VM install pass (D502); play-test waived by the owner.
 
 - v1.2.4: ✅ published stable/Latest at 2026-11-26T16:55:26Z under D476. PR320/#318/#299 merged; immutable annotatedtag76c88e2. Source45715763881 passes37/37; all9 asset SHA-256/sidecar/provenance and game-free inventories verified (windows-x64 4744, macos-arm64 5459, linux-x86_64 10014). D470 minimal qualification unchanged: Mac178pass/6skip, toolkit3/3, records88/88, retained PRquick/scoped evidence; no new full native suite/real install-update and approved Story visual baseline absent. Pages45863182466 passes2/2; live site serves v1.2.4/9assets. Milestone20 closed; v1.3.0 open.
@@ -661,6 +663,10 @@ Run-log citations from retired status/planning prose remain protected by
 | D501 | 2026-11-29 | Linux/Steam Deck qualification of the v1.3.0 candidate (#329) and Linux disk optimization apply (#301): `apply_supported()` now includes Linux. The macOS lock (`save.lock`, shared by every 1.3.0+ game from before path init) and the `/proc` running-game check were already compiled for Linux; `zero_range` uses `fallocate(PUNCH_HOLE \| KEEP_SIZE)` on whole filesystem blocks. No other runtime or toolkit change. L6 (Linux one-folder install parity) is left to the owner. | The hand-off (L5) asked to qualify the Linux backend natively, then enable it. Qualified on ext4 on a Steam Deck through the real app: 5.24 GB of dense images to 1.2 MB allocated, 14 files byte-identical, sizes and timestamps kept; refused with a game running; a game started during maintenance waits. A volume that refuses punching (FAT/exFAT) was not available without root; the shared first-range `EOPNOTSUPP` path reports it with bytes unchanged. |
 | D502 | 2026-11-30 | v1.3.0 final Windows re-test and owner decisions. Re-test at `5ef7fcb`: LLVM 6/6, MSVC 4/4, Photo controller/entrance, unit 3,046/72/0, CI 36/36; clean-PC install in an offline Windows 11 25H2 evaluation VM as a standard user with no Visual Studio/SDK/CMake (setup 700 s, game started from Play, opening video drawn on software rendering); fresh install 403 s and real v1.2.4 update + Optimize (5.24 GB to 1,222,218 B, 25 files and settings identical) with the CI app. Owner: play-test **waived**; D441 tracked in #331, not blocking; #330 stays open for the reporter's result on the final release; the interim prerelease `v1.3.0-rc.1-issue330` and its tag are deleted after publication; the VM is deleted. Full regression not repeated (releasing.md section 4): `save_root_lock` is a no-op on Windows, and `photo_capture.c` changes only a separator. | Owner answers 2026-11-29. Not covered: physical controllers, Photo's default Pictures folder on Windows. The first two VM attempts never booted (boot-file creation on the host), so they say nothing about the release. |
 | D503 | 2026-11-30 | Owner-authorized v1.3.0 stable/Latest published 2026-11-30T18:53:55Z. #329 merged at `67ce243` (tree identical to `1d4eb84`, CI 36/36); annotated `v1.3.0`; #290/#300/#301/#303/#313 marked merged by the merge commits (#301's base changed to main first). Source release 46483097962 37/37 after one rerun. All nine asset SHA-256 match GitHub, sidecars and provenance (source `67ce243`, toolkit `372b899`), inventories game-free (windows-x64 11598, macos-arm64 5477, linux-x86_64 10032). Milestone 18 closed, v1.4.0 (21) opened; `v1.3.0-rc.1-issue330` and its tag deleted; #330 stays open. | Owner instruction 2026-11-29/30. The macOS setup job was cancelled without a runner (0 steps) twice, on the PR run and the tag run; each rerun passed. The tag's Pages deploy is refused by the github-pages environment (main only), as for earlier releases; redeployed from main (46489444353). |
+| D504 | 2026-12-03 | PR #262 uses the native pause confirmation. Any player can hold R3 + L1 + R1 for one second. No returns to the current fight's pause menu. | The retail post-fight movie can exit the fight on No. The controller overlay retains its two-stick shortcut. |
+| D505 | 2026-12-03 | PR #262 uses the game's restart path and replays both fighter entrances. | The owner accepts replaying the entrances. Quick Rematch and the stock retry matched on starting max health in the measured Story fight against Ice-T. |
+| D506 | 2026-12-03 | PR #262 uses the native venue effect reset when a rematch is confirmed with the Blazin' preset active or fading. | The in-place restart reuses the venue effect manager. The corrected build restored the original venue colors before the second fight with Yes and kept Blazin' visible after No. |
+| D507 | 2026-12-03 | v1.3.1 contains only Quick Rematch (#262, from #120) with the v1.3.0 toolkit pin. The owner will playtest the candidate before publication. | Keep the hotfix limited to the feature and qualify it on the reviewed release source. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -710,6 +716,8 @@ defjam-recomp/
 
 ## 5. Open questions for Vlad
 
+- v1.3.1 awaits the owner's playtest of the final candidate. Check the one-second chord, No returning to pause, Yes replaying both entrances, and the venue colors after a rematch during Blazin'. Track candidate qualification and packaged install/update in the release PR.
+
 - v1.2.4 is published stable/Latest under D476; no publication approval pending. D470 minimal-testing and missing approved Story visual baseline/native/real-install acceptance remain explicit. Milestone20 closed; v1.3.0(18) remains open.
 
 - v1.2.3 is published stable/Latest under D468; no release approval pending. Milestone19 closed; v1.3.0(18) remains open. Native pickers, physical controls/audible output and external RecompLauncher catalogue application remain unqualified; Windows/Linux native tests were waived by the owner.
@@ -741,7 +749,6 @@ Upstream PR submissions still need the owner's separate approval.
 
 > Recent entries only; older entries remain unchanged in the local `docs/worklog/` archive.
 
-- 2026-11-25 15:34 — v1.2.4 #299 integrated: retain active+actual predecessor after durable activation; prior Windows real install468.4s/CI35/35 retained. D475; combined focused Mac178pass/6skip, toolkitd15f727. Release CI/merge/tag pending; no new full/native packaged install.
 - 2026-11-25 15:45 — D470 complete: #299/#318 MERGED via PR320, identical-tree merge76c88e2, annotatedv1.2.4 pushed after CI45714624786 passes35/35 and source/tag policy1047files/0failures. Milestone20 closed; Source45715763881 builds draft, stable publication not requested. Focused178pass/6skip, toolkit3/3, records88/88; missing visual baseline/new full-native/real-install limits preserved. Logs release-1.2.4/tag-ref.json and tag-workflow.json.
 - 2026-11-26 09:56 — D476: owner-authorized v1.2.4 stable/Latest published2026-11-26T16:55:26Z, immutabletag76c88e2/toolkitd15f727, Source4571576388137/37. All9 GitHubdigests/sidecars/provenance/game-free inventories verified (windows-x64 4744, macos-arm64 5459, linux-x86_64 10014); D470 minimal-native/visual/install limits unchanged. Pages45863182466 passes2/2; live feed serves v1.2.4/9assets. Audit final-asset-audit.json; publication publication-state.json.
 - 2026-11-28 08:30 — D477–D499: v1.3.0 candidate #329 Windows-qualified on the owner's PC. LLVM regress 14/17+4 skips, crib/gym 2/2, replay/repeat 2/2 (both), visual 1/1, two-matches 35/36 (D479); two LLVM idle-title bugs found and fixed (AC'97 reset spin D498, log-gate wrap flood D499), then focused 6/6, MSVC quick 5/5, 50-min idle 21 loops/31 MB. Packaged app: fresh 386 s, 70-char non-ANSI 427 s, 71 refused, move/copy/Repair 160 s, v1.2.4→1.3.0 update 239 s, optimize 5.24 GB→143,910 B, backup byte-identical 1.06 MB, restore→menu+fight. No freezes (heartbeat 21:09–08:20). Clean VM deferred.
@@ -749,16 +756,23 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-11-29 20:00 — D501: v1.3.0 candidate #329 Linux/Steam Deck-qualified (SteamOS, `posix-release`, bundled Zig 0.17.0, headless gamescope 1280x800). Full regress 18/21 (replay 79 vs 80 = #98; crib/gym needed a prepared fixture, then 2/2); repeat 691 = #98, replay+repeat `--isolate-crowd` 2/2 golden; two-matches 35/36 (D479); combat 28/28, versus 27/27. 51-min idle: 22 attract loops, 31 MB log, no hang. Photo probes 5/5 + default XDG Pictures write. Real installs through the CI-built app: fresh 535 s, update 530 s (14 files identical), Optimize 5.24 GB -> 1.2 MB identical (Linux apply enabled, D501), uninstall backup identical/1.2 MB, restore into a path with an accent + Play, SIGKILL and write-failure backups kept everything.
 - 2026-11-30 11:10 — D502: v1.3.0 final Windows re-test at `5ef7fcb`. LLVM 6/6 (regress-20261129-203251.txt), MSVC 4/4 (-204503), Photo controller/entrance, disk tests 31 passed/4 skipped, unit 3,046/72/0, CI 36/36. CI app (SHA-256 ba0eed70…): fresh install `e1 Café` 403 s, v1.2.4→1.3.0 + Optimize 5.24 GB→1,222,218 B identical. Clean VM (Windows 11 25H2 eval, offline, standard user, no VS/SDK/CMake): setup 700 s, Play started the game. Two earlier VM attempts never booted (host-side bcdboot c0000035), no release evidence. VM deleted. Play-test waived by the owner; #331 opened for D441.
 - 2026-11-30 12:10 — D503: v1.3.0 stable/Latest published 2026-11-30T18:53:55Z; #329 merged 67ce243, annotated tag, Source release 46483097962 37/37 (one rerun: macOS runner never assigned), nine assets verified (digests, sidecars, provenance, game-free inventories), Pages 46489444353 from main, milestone 18 closed, v1.4.0 opened, #290/#300/#301/#303/#313 merged, #331 opened (D441), #330 commented and open, `v1.3.0-rc.1-issue330` and tag deleted.
+- 2026-12-03 11:41 — D504–D507: v1.3.1 Quick Rematch only (#262). Follow-up merged into JJales's branch as a585591 and into release/v1.3.1 as 58e4522. Feature macOS quick 5/5, Versus 27/27, consecutive matches 36/36, live Blazin' reset and 0.6 s / 1.35 s hold boundary passed. Toolkit 372b899; candidate and owner playtest pending. Receipts regress-20261203-100002.txt, regress-20261203-101510.txt and rematch-review/blazin-cpu-reset.txt.
 
 ## 7. Hand-off
 
-### v1.3.0 published — 2026-11-30
+### v1.3.1 Quick Rematch candidate — 2026-12-03
 
-Stable/Latest, tag `v1.3.0` at `67ce243`, toolkit `372b899` on fork branch `defjam/release-1.3.0`
-(named in `.gitmodules`). Evidence and limits: `docs/releases/v1.3.0.md`, D477–D503. Next milestone: v1.4.0.
-#330 waits for the reporter's result on the final release.
+Branch `release/v1.3.1` contains current main and PR #262. Follow-up #1 reached JJales's
+branch as `a585591`. The toolkit pin is `372b899`. See D504–D507 and
+`docs/releases/v1.3.1.md`. Milestone 22 holds the hotfix.
 
-Open, not blocking: macOS first-boot non-code call (D441, #331); uninstall backup goes to the system
-   Documents (OneDrive/iCloud); the old-binary race in POSIX Optimize (`docs/research/disk-space-platform-handoff.md`);
-   `tar`/Expand-Archive for non-code-page folders and the CJK font (Windows); Linux one-folder install
-   (L6, owner's decision); Photo's default Pictures folder not exercised on Windows.
+Qualify the release PR and hand the versioned local build to the owner for a
+controller playtest before publication. Check the one-second chord in Story and Battle,
+the native No and Yes paths, and the Blazin' tint during a confirmed retry. Record
+candidate platform regressions and app install/update results in the release PR. The
+macOS feature evidence is `logs/regress-20261203-100002.txt`,
+`logs/regress-20261203-101510.txt`, and `logs/rematch-review/blazin-cpu-reset.txt`.
+
+v1.3.0 remains the published stable release. Its evidence and open limits are in D477–D503
+and `docs/releases/v1.3.0.md`. #330 awaits the reporter and the macOS first-boot call
+remains tracked in #331.
