@@ -30,7 +30,7 @@ notion of a pointer.
 ## Quick Rematch
 
 During an active or paused fight, hold **Right Stick Click + Left Bumper + Right
-Bumper** (**R3 + L1 + R1**) for two seconds on one controller. Any player can
+Bumper** (**R3 + L1 + R1**) for one second on one controller. Any player can
 open the confirmation. **Yes** restarts the fight. **No** returns to the pause
 menu in the current fight.
 

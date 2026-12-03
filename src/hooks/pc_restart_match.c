@@ -13,6 +13,7 @@ extern void sub_00029680(void); /* guest allocator */
 extern void sub_00077020(void); /* request restart on the mode manager's next tick */
 extern void sub_000BD720(void); /* pause audio event */
 extern void sub_000CCF20(void); /* initialize the native pause menu */
+extern void sub_000D8DD0(void); /* venue post-effect event handler */
 
 enum {
     MODE_MANAGER = 0x002FB1A4u,
@@ -22,8 +23,13 @@ enum {
     MATCH_FLAGS = 0x0039C0C0u,
     REMATCH_FLAGS = 0x0037514Cu,
     REMATCH_FLAG = 0x400u,
+    POST_EFFECT_MANAGER = 0x003A0188u,
+    POST_EFFECT_PRESET = 0x80,
+    POST_EFFECT_BLEND_TICKS = 0x84,
+    POST_EFFECT_PREVIOUS_PRESET = 0x90,
+    POST_EFFECT_BLAZIN_PRESET = 1,
     PORT_COUNT = 4,
-    HOLD_MS = 2000,
+    HOLD_MS = 1000,
     PAUSE_STATE = 0x24,
     PAUSE_ROW = 0x28,
     PAUSE_PORT = 0x2C,
@@ -160,6 +166,14 @@ void pc_restart_match_tick(uint32_t screen, uint32_t pause_offset)
              * gates the new match's simulation and leaves the world black. */
             MEM32(pause + PAUSE_STATE) = 0;
             pause_audio(0);
+            /* The restart reuses the venue effect manager. Restore its
+             * default preset if the Blazin' tint is active or fading out. */
+            if (MEM32(POST_EFFECT_MANAGER + POST_EFFECT_PRESET) == POST_EFFECT_BLAZIN_PRESET ||
+                (MEM32(POST_EFFECT_MANAGER + POST_EFFECT_BLEND_TICKS) &&
+                 MEM32(POST_EFFECT_MANAGER + POST_EFFECT_PREVIOUS_PRESET) == POST_EFFECT_BLAZIN_PRESET)) {
+                const uint32_t args[] = {0xF000000Cu, 0};
+                guest_call(sub_000D8DD0, 0, 2, args);
+            }
             MEM32(REMATCH_FLAGS) |= REMATCH_FLAG;
             guest_call(sub_00077020, manager, 0, NULL);
             fprintf(stderr, "[REMATCH] confirmed restart\n");

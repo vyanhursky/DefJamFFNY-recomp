@@ -20,12 +20,17 @@ DRIVER = r'''
 #include "hooks/pc_restart_match.h"
 #include "recomp/gen/recomp_types.h"
 
-enum { MANAGER = 0x1000, SCREEN = 0x2000, PAUSE = 0x3000, TEXT = 0x4000 };
+enum {
+    MANAGER = 0x1000, SCREEN = 0x2000, PAUSE = 0x3000, TEXT = 0x4000,
+    POST_EFFECT_PRESET = 0x3A0188 + 0x80,
+    POST_EFFECT_BLEND_TICKS = 0x3A0188 + 0x84,
+    POST_EFFECT_PREVIOUS_PRESET = 0x3A0188 + 0x90,
+};
 unsigned char memory[0x500000];
 uint32_t g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp;
 int g_fp_top;
 static ULONGLONG time_ms;
-static unsigned connected = 3, chords, restarts, initialized, audio_events;
+static unsigned connected = 3, chords, restarts, initialized, audio_events, post_effect_resets;
 static int overlay;
 
 ULONGLONG GetTickCount64(void) { return time_ms; }
@@ -51,10 +56,18 @@ int xbox_HostInputRawPad(int slot, InputRaw *raw)
 void sub_00029680(void) { assert(MEM32(g_esp + 4) == 18); g_eax = TEXT; }
 void sub_000CCF20(void) { assert(g_ecx == PAUSE); ++initialized; }
 void sub_000BD720(void) { assert(MEM32(g_esp + 4) == 0xF0000000u + audio_events++); }
+void sub_000D8DD0(void)
+{
+    assert(MEM32(g_esp + 4) == 0xF000000Cu && MEM32(g_esp + 8) == 0);
+    MEM32(POST_EFFECT_PRESET) = 0;
+    MEM32(POST_EFFECT_BLEND_TICKS) = 0;
+    ++post_effect_resets;
+}
 void sub_00077020(void)
 {
     assert(g_ecx == MANAGER && (MEM32(0x37514C) & 0x400u));
     assert(MEM32(PAUSE + 0x24) == 0 && audio_events == 2);
+    assert(!MEM32(POST_EFFECT_PRESET) && !MEM32(POST_EFFECT_BLEND_TICKS));
     ++restarts;
 }
 static void tick(unsigned time, unsigned held)
@@ -65,8 +78,11 @@ static void tick(unsigned time, unsigned held)
     assert(g_esp == 0x4F0000);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    assert(argc == 2);
+    unsigned preset = strcmp(argv[1], "active") == 0;
+    unsigned blend = strcmp(argv[1], "fading") == 0 ? 120 : 0;
     g_esp = 0x4F0000;
     MEM32(0x2FB1A4) = MANAGER;
     MEM32(0x2FB1BC) = 1;
@@ -75,13 +91,16 @@ int main(void)
     MEM8(PAUSE + 0x23) = 1;
     MEM32(0x376F80) = 5;
     MEM32(0x3B8F30) = 1;
+    MEM32(POST_EFFECT_PRESET) = preset;
+    MEM32(POST_EFFECT_BLEND_TICKS) = blend;
+    MEM32(POST_EFFECT_PREVIOUS_PRESET) = blend ? 1 : 0;
 
     tick(10, 1);
-    tick(1900, 2); /* P2 cannot inherit P1's elapsed hold. */
-    tick(2010, 2);
-    tick(3899, 2);
+    tick(900, 2); /* P2 cannot inherit P1's elapsed hold. */
+    tick(1010, 2);
+    tick(1899, 2);
     assert(MEM32(PAUSE + 0x24) == 0);
-    tick(3900, 2);
+    tick(1900, 2);
     assert(MEM32(PAUSE + 0x24) == 4 && MEM32(PAUSE + 0x2C) == 1);
     assert(pc_restart_match_pause_text(0xCF3D3) == TEXT);
     assert(MEM16(TEXT) == 'R' && MEM16(TEXT + 2) == 'E' && MEM16(TEXT + 14) == '?');
@@ -94,6 +113,8 @@ int main(void)
     tick(4000, 2);
     tick(7000, 2);
     assert(MEM32(PAUSE + 0x24) == 1 && !restarts && !MEM32(0x37514C));
+    assert(MEM32(POST_EFFECT_PRESET) == preset && MEM32(POST_EFFECT_BLEND_TICKS) == blend);
+    assert(!post_effect_resets);
     assert(pc_restart_match_pause_text(0xCF3D3) == 0);
     assert(!pc_restart_match_pause_heading(0xCF3FC));
 
@@ -106,7 +127,7 @@ int main(void)
     tick(9400, 0);
     MEM32(PAUSE + 0x28) = 3;
     tick(9500, 1);
-    tick(11500, 1);
+    tick(10500, 1);
     assert(MEM32(PAUSE + 0x24) == 4 && MEM32(PAUSE + 0x2C) == 0);
 
     MEM8(PAUSE + 0x20) = 1;
@@ -115,6 +136,7 @@ int main(void)
     MEM32(PAUSE + 0x24) = 1;
     tick(11600, 1);
     assert(restarts == 1 && MEM32(PAUSE + 0x24) == 0);
+    assert(post_effect_resets == (unsigned)(preset || blend));
 
     MEM32(PAUSE + 0x24) = 1; /* Open the pause menu in the restarted fight. */
     tick(11700, 0);
@@ -124,7 +146,7 @@ int main(void)
     connected = 3;
     tick(13900, 2);
     assert(MEM32(PAUSE + 0x24) == 1);
-    tick(15900, 2);
+    tick(14900, 2);
     assert(MEM32(PAUSE + 0x24) == 4);
     connected = 1;
     tick(16000, 2);
@@ -156,4 +178,5 @@ def test_native_quick_rematch(tmp_path):
         '-I', str(TOOLKIT), '-I', str(TOOLKIT / 'input'), '-I', str(TOOLKIT / 'settings'),
         str(driver), str(ROOT / 'src/hooks/pc_restart_match.c'), '-o', str(executable),
     ], check=True)
-    subprocess.run([executable], check=True)
+    for tint in ('active', 'fading', 'off'):
+        subprocess.run([executable, tint], check=True)
