@@ -1,131 +1,231 @@
-/*
- * Mod: Instant Rematch / Restart Match Shortcut (L3 + R3)
- *
- * Allows restarting the active fight in Story Mode and Battle Mode by holding
- * both thumbstick buttons (L3 + R3 / Left Stick Click + Right Stick Click)
- * for 300ms.
- *
- * Works in live combat, during pause, and on KO / match end.
- */
-
-#include "host.h"
+/* Quick Rematch uses the fight's native pause confirmation. The retail
+ * post-match movie owns result processing and can leave the fight on No. */
 #include "pc_restart_match.h"
+#include "host.h"
 #include "guest_call.h"
-#if defined(__has_include) && __has_include("pc_speech_subs.h")
-#include "pc_speech_subs.h"
-#define HAVE_SPEECH_SUBS 1
-#endif
 #include "input_host.h"
+#include "pc_ui.h"
 #include "xinput_xbox.h"
-#include "recomp/gen/recomp_funcs.h"
-#include "recomp/gen/recomp_types.h"
+
 #include <stdio.h>
-#include <stdint.h>
 
-#define GAMEDATA_SLOT     0x18u
-#define MODE_MGR_SLOT     0x17u
-#define MANAGERS          0x002FB148u
-#define REMATCH_FLAGS_VA  0x0037514Cu
-#define RESTART_HOLD_MS   300u
+extern void sub_00029680(void); /* guest allocator */
+extern void sub_00077020(void); /* request restart on the mode manager's next tick */
+extern void sub_000BD720(void); /* pause audio event */
+extern void sub_000CCF20(void); /* initialize the native pause menu */
+extern void sub_000D8DD0(void); /* venue post-effect event handler */
 
-static uint64_t g_hold_start_ms = 0;
-static int      g_triggered_while_held = 0;
+enum {
+    MODE_MANAGER = 0x002FB1A4u,
+    PAUSE_AUDIO_MANAGER = 0x002FB1BCu,
+    MATCH_STATE = 0x00376F80u,
+    MATCH_PHASE = 0x003B8F30u,
+    MATCH_FLAGS = 0x0039C0C0u,
+    REMATCH_FLAGS = 0x0037514Cu,
+    REMATCH_FLAG = 0x400u,
+    POST_EFFECT_MANAGER = 0x003A0188u,
+    POST_EFFECT_PRESET = 0x80,
+    POST_EFFECT_BLEND_TICKS = 0x84,
+    POST_EFFECT_PREVIOUS_PRESET = 0x90,
+    POST_EFFECT_BLAZIN_PRESET = 1,
+    PORT_COUNT = 4,
+    HOLD_MS = 1000,
+    PAUSE_STATE = 0x24,
+    PAUSE_ROW = 0x28,
+    PAUSE_PORT = 0x2C,
+    PAUSE_YES = 0x20,
+    PAUSE_ENABLED = 0x23,
+    PAUSE_MENU = 1,
+    PAUSE_CONFIRMATION = 4,
+    PAUSE_CONFIRM_BUTTON = 0x10,
+};
 
-static int is_mode_7a_vtable(uint32_t fight_mode)
+static struct {
+    uint64_t since;
+    int holding, fired;
+} s_hold[PORT_COUNT];
+
+static struct {
+    uint32_t screen, pause, return_port, return_row;
+    int port, accepted;
+} s_prompt;
+
+static uint32_t s_question;
+
+static int read_chord(int port, int *held)
 {
-    uint32_t vtbl = fight_mode ? MEM32(fight_mode) : 0u;
-    return vtbl && MEM32(vtbl + 0x10u) == 0x0007A8F0u;
+    if (xbox_HostInputActive()) {
+        InputRaw pad;
+        int connected = xbox_HostInputRawPad(port, &pad);
+        *held = connected && pad.src[INPUT_SRC_RIGHT_STICK_CLICK] >= 16384 &&
+                pad.src[INPUT_SRC_LEFT_SHOULDER] >= 16384 &&
+                pad.src[INPUT_SRC_RIGHT_SHOULDER] >= 16384;
+        return connected;
+    }
+
+    XBOX_INPUT_STATE pad;
+    int connected = xbox_InputGetState((DWORD)port, &pad) == ERROR_SUCCESS;
+    *held = connected && (pad.Gamepad.wButtons & XBOX_GAMEPAD_RIGHT_THUMB) &&
+            pad.Gamepad.bAnalogButtons[XBOX_BUTTON_WHITE] >= 128 &&
+            pad.Gamepad.bAnalogButtons[XBOX_BUTTON_BLACK] >= 128;
+    return connected;
 }
 
-static int is_l3_r3_held(void)
+static int prepare_question(void)
 {
-    const uint16_t combo = XBOX_GAMEPAD_LEFT_THUMB | XBOX_GAMEPAD_RIGHT_THUMB;
-    int host_active = xbox_HostInputActive();
+    static const uint16_t question[] = {'R','E','M','A','T','C','H','?',0};
+    if (!s_question) {
+        const uint32_t args[] = {sizeof(question), 0x0029D4B4u, 0};
+        s_question = guest_call(sub_00029680, 0, 3, args);
+        if (s_question)
+            for (unsigned i = 0; i < sizeof(question) / sizeof(question[0]); ++i)
+                MEM16(s_question + i * 2) = question[i];
+    }
+    return s_question != 0;
+}
 
-    if (host_active) {
-        for (int slot = 0; slot < 4; slot++) {
-            InputRaw raw;
-            if (xbox_HostInputRawPad(slot, &raw) &&
-                raw.src[INPUT_SRC_LEFT_STICK_CLICK] >= 16384 &&
-                raw.src[INPUT_SRC_RIGHT_STICK_CLICK] >= 16384) {
-                return 1;
+static void pause_audio(int paused)
+{
+    if (MEM32(PAUSE_AUDIO_MANAGER)) {
+        const uint32_t args[] = {paused ? 0xF0000000u : 0xF0000001u, 0};
+        guest_call(sub_000BD720, 0, 2, args);
+    }
+}
+
+static void open_prompt(uint32_t screen, uint32_t pause, int port)
+{
+    uint32_t state = MEM32(pause + PAUSE_STATE);
+    if (!prepare_question())
+        return;
+
+    if (!state) {
+        guest_call(sub_000CCF20, pause, 0, NULL);
+        pause_audio(1);
+    }
+
+    s_prompt.screen = screen;
+    s_prompt.pause = pause;
+    s_prompt.return_row = state ? MEM32(pause + PAUSE_ROW) : 0;
+    s_prompt.return_port = state ? MEM32(pause + PAUSE_PORT) : (uint32_t)port;
+    s_prompt.port = port;
+    s_prompt.accepted = 0;
+    MEM32(pause + PAUSE_PORT) = (uint32_t)port;
+    MEM8(pause + PAUSE_YES) = 0; /* select No by default */
+    MEM32(pause + PAUSE_STATE) = PAUSE_CONFIRMATION;
+    fprintf(stderr, "[REMATCH] prompt opened by pad %d\n", port + 1);
+}
+
+void pc_restart_match_tick(uint32_t screen, uint32_t pause_offset)
+{
+    uint32_t manager = MEM32(MODE_MANAGER);
+    uint32_t pause = MEM32(screen + pause_offset);
+    uint32_t match_state = MEM32(MATCH_STATE);
+    int eligible = manager && MEM32(manager + 0x18u) == screen &&
+                   !MEM8(manager + 0x21u) && !MEM32(manager + 0x24u) &&
+                   !MEM32(screen + 0x24u) && MEM32(MATCH_PHASE) == 1u &&
+                   (match_state == 5u || match_state == 8u) &&
+                   !(MEM32(MATCH_FLAGS) & 0x40u) && pause && MEM8(pause + PAUSE_ENABLED);
+    uint64_t now = GetTickCount64();
+    int allow_hold = eligible && !xbox_HostInputUiActive() && !pc_ui_overlay_open() &&
+                     !s_prompt.pause && MEM32(pause + PAUSE_STATE) <= PAUSE_MENU;
+    int requester = -1;
+    unsigned connected = 0;
+
+    for (int port = 0; port < PORT_COUNT; ++port) {
+        int held;
+        if (read_chord(port, &held))
+            connected |= 1u << port;
+        if (!held) {
+            s_hold[port].holding = s_hold[port].fired = 0;
+        } else if (!allow_hold) {
+            s_hold[port].fired = 1;
+        } else if (!s_hold[port].holding) {
+            s_hold[port].holding = 1;
+            s_hold[port].since = now;
+        } else if (!s_hold[port].fired && now - s_hold[port].since >= HOLD_MS) {
+            s_hold[port].fired = 1;
+            if (requester < 0)
+                requester = port;
+        }
+    }
+
+    if (s_prompt.pause) {
+        if (screen != s_prompt.screen || pause != s_prompt.pause) {
+            s_prompt.pause = 0;
+            return;
+        }
+
+        int owner_connected = (connected & (1u << s_prompt.port)) != 0;
+        if (!s_prompt.accepted && owner_connected &&
+            MEM32(pause + PAUSE_STATE) == PAUSE_CONFIRMATION)
+            return;
+
+        s_prompt.pause = 0;
+        if (s_prompt.accepted && eligible) {
+            /* The native restart reuses the pause object. An active menu
+             * gates the new match's simulation and leaves the world black. */
+            MEM32(pause + PAUSE_STATE) = 0;
+            pause_audio(0);
+            /* The restart reuses the venue effect manager. Restore its
+             * default preset if the Blazin' tint is active or fading out. */
+            if (MEM32(POST_EFFECT_MANAGER + POST_EFFECT_PRESET) == POST_EFFECT_BLAZIN_PRESET ||
+                (MEM32(POST_EFFECT_MANAGER + POST_EFFECT_BLEND_TICKS) &&
+                 MEM32(POST_EFFECT_MANAGER + POST_EFFECT_PREVIOUS_PRESET) == POST_EFFECT_BLAZIN_PRESET)) {
+                const uint32_t args[] = {0xF000000Cu, 0};
+                guest_call(sub_000D8DD0, 0, 2, args);
+            }
+            MEM32(REMATCH_FLAGS) |= REMATCH_FLAG;
+            guest_call(sub_00077020, manager, 0, NULL);
+            fprintf(stderr, "[REMATCH] confirmed restart\n");
+            return;
+        }
+
+        MEM32(pause + PAUSE_STATE) = PAUSE_MENU;
+        MEM32(pause + PAUSE_ROW) = s_prompt.return_row;
+        uint32_t return_port = s_prompt.return_port;
+        if (return_port >= PORT_COUNT || !(connected & (1u << return_port))) {
+            for (int port = 0; port < PORT_COUNT; ++port) {
+                if (connected & (1u << port)) {
+                    return_port = (uint32_t)port;
+                    break;
+                }
             }
         }
+        MEM32(pause + PAUSE_PORT) = return_port;
+        fprintf(stderr, "[REMATCH] returned to pause\n");
+        return;
     }
 
-    for (int port = 0; port < 4; port++) {
-        XBOX_INPUT_STATE state;
-        DWORD res = host_active
-            ? xbox_HostInputCurrentState(port, &state)
-            : xbox_InputGetState((DWORD)port, &state);
-        if (res == ERROR_SUCCESS && ((state.Gamepad.wButtons & combo) == combo)) {
-            return 1;
-        }
-    }
+    if (requester >= 0)
+        open_prompt(screen, pause, requester);
+}
 
+void pc_restart_match_pause_button(uint32_t pause, uint32_t button)
+{
+    if (s_prompt.pause == pause && button == PAUSE_CONFIRM_BUTTON &&
+        MEM32(pause + PAUSE_STATE) == PAUSE_CONFIRMATION && MEM8(pause + PAUSE_YES)) {
+        s_prompt.accepted = 1;
+        /* Use the native dialog's No transition. It returns to pause before
+         * the next fight tick requests a restart, without applying Quit. */
+        MEM8(pause + PAUSE_YES) = 0;
+    }
+}
+
+uint32_t pc_restart_match_pause_text(uint32_t caller)
+{
+    if (!s_prompt.pause)
+        return 0;
+    if (caller == 0x000CF3D3u) /* localized title of the native confirmation */
+        return s_question;
+    if (caller == 0x000CF4A0u) /* optional second line of the quit question */
+        return s_question + 16; /* trailing UTF-16 NUL */
     return 0;
 }
 
-static void trigger_fight_restart(uint32_t mode_mgr, uint32_t fight_mode)
+int pc_restart_match_pause_heading(uint32_t caller)
 {
-#ifdef HAVE_SPEECH_SUBS
-    pc_speech_subs_reset();
-#endif
-
-    int is_mode_7a = is_mode_7a_vtable(fight_mode);
-    /* If pause menu controller (+0x38 / +0x40) is active (+8 != 0), close it first */
-    uint32_t pause_ctrl = MEM32(fight_mode + (is_mode_7a ? 0x40u : 0x38u));
-    if (pause_ctrl != 0 && MEM32(pause_ctrl + 8u) != 0) {
-        guest_call(sub_0006BB70, pause_ctrl, 0, NULL);
-    }
-
-    /* Clear any pending fight end result and set the engine's Rematch flag (0x400) */
-    MEM32(fight_mode + 0x24u) = 0;
-    MEM32(REMATCH_FLAGS_VA) |= 0x400u;
-
-    /* Request Game Mode Manager (0x17) to tear down and re-init the active Fight Mode */
-    guest_call(sub_00077020, mode_mgr, 0, NULL);
-
-    uint32_t gd = MEM32(MANAGERS + GAMEDATA_SLOT * 4u);
-    fprintf(stderr, "[REMATCH] L3 + R3 held! Restarting fight via mode_mgr=%08X fight_mode=%08X (Mode=%u)\n",
-            mode_mgr, fight_mode, gd ? MEM32(gd + 0x344u) : 0u);
-    fflush(stderr);
-}
-
-void pc_restart_match_trigger(void)
-{
-    uint32_t mode_mgr = MEM32(MANAGERS + MODE_MGR_SLOT * 4u);
-    uint32_t fight_mode = mode_mgr ? MEM32(mode_mgr + 0x18u) : 0u;
-    if (!mode_mgr || !fight_mode) {
-        return;
-    }
-    trigger_fight_restart(mode_mgr, fight_mode);
-}
-
-void pc_restart_match_check(void)
-{
-    uint32_t mode_mgr = MEM32(MANAGERS + MODE_MGR_SLOT * 4u);
-    uint32_t fight_mode = mode_mgr ? MEM32(mode_mgr + 0x18u) : 0u;
-    int is_mode_7a = is_mode_7a_vtable(fight_mode);
-    uint32_t match_obj = fight_mode ? MEM32(fight_mode + (is_mode_7a ? 0x2Cu : 0x28u)) : 0u;
-    if (!mode_mgr || !fight_mode || !match_obj || MEM32(mode_mgr + 0x24u) != 0) {
-        g_hold_start_ms = 0;
-        g_triggered_while_held = 0;
-        return;
-    }
-
-    int held = is_l3_r3_held();
-    uint64_t now = GetTickCount64();
-
-    if (held) {
-        if (!g_hold_start_ms) {
-            g_hold_start_ms = now;
-        } else if (!g_triggered_while_held && (now - g_hold_start_ms >= RESTART_HOLD_MS)) {
-            g_triggered_while_held = 1;
-            trigger_fight_restart(mode_mgr, fight_mode);
-        }
-    } else {
-        g_hold_start_ms = 0;
-        g_triggered_while_held = 0;
-    }
+    /* The native pause painter sets the title font's X and Y scales before
+     * it measures and centres the first line. Yes, No and Select use their
+     * own font settings and the retail quit dialog uses its original scale. */
+    return s_prompt.pause && (caller == 0x000CF3FCu || caller == 0x000CF40Cu);
 }

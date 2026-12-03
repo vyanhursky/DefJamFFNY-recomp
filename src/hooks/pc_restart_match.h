@@ -1,15 +1,12 @@
-#ifndef PC_RESTART_MATCH_H
-#define PC_RESTART_MATCH_H
+#ifndef DEFJAM_PC_RESTART_MATCH_H
+#define DEFJAM_PC_RESTART_MATCH_H
 
-#ifdef __cplusplus
-extern "C" {
+#include <stdint.h>
+
+/* Run on the guest thread from the fight tick and native pause callbacks. */
+void pc_restart_match_tick(uint32_t screen, uint32_t pause_offset);
+void pc_restart_match_pause_button(uint32_t pause, uint32_t button);
+uint32_t pc_restart_match_pause_text(uint32_t caller);
+int pc_restart_match_pause_heading(uint32_t caller);
+
 #endif
-
-void pc_restart_match_check(void);
-void pc_restart_match_trigger(void);
-
-#ifdef __cplusplus
-}
-#endif
-
-#endif /* PC_RESTART_MATCH_H */

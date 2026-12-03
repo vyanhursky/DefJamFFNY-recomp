@@ -44,6 +44,7 @@
 #include "recomp_settings.h"
 #include "recorder.h"
 #include "d3d8_readback.h"
+#include "save_activity.h"
 
 /* The title sets a 640x480 mode. Matching it keeps the translator's screen
  * space and ours the same, so a vertex the title placed at 320,240 lands in
@@ -52,6 +53,7 @@
 #define TRANSLATOR_HEIGHT  480
 
 static void capture_backbuffer(IDirect3DDevice8 *dev);
+extern void photo_capture_frame(void *device);
 
 static int   s_ready;
 
@@ -216,7 +218,7 @@ static LRESULT CALLBACK translator_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM l
         s_mouse_moved = GetTickCount64();
         if (s_cursor_hidden) {
             s_cursor_hidden = 0;
-            SetCursor(LoadCursorW(NULL, IDC_ARROW));
+            SetCursor(LoadCursor(NULL, IDC_ARROW));
         }
         break;
     case WM_TIMER:
@@ -255,15 +257,22 @@ static LRESULT CALLBACK translator_wndproc(HWND h, UINT msg, WPARAM wp, LPARAM l
      * the window and leave the title running with nothing to draw into; the
      * log line keeps a deliberate close from reading like a crash. */
     if (msg == WM_CLOSE) {
-        extern void pc_fighters_finish(void);
-        pc_fighters_finish();   /* TerminateProcess bypasses atexit. */
         pc_input_stop();        /* a pad must not be left vibrating */
         fprintf(stderr, "[TRANS] window closed by the user; exiting\n");
+        /* This is the window thread; the game thread may be writing a save. Let it
+         * close the file first (a few seconds at most), so a close never truncates
+         * a profile. src/hooks/save_activity.c */
+        save_activity_wait_idle(5000);
         fflush(stderr);
         fflush(stdout);
         TerminateProcess(GetCurrentProcess(), 0);
     }
     return DefWindowProcW(h, msg, wp, lp);
+}
+
+void host_request_close(void)
+{
+    if (s_window) PostMessageW(s_window, WM_CLOSE, 0, 0);
 }
 
 static HWND make_window(void)
@@ -276,7 +285,7 @@ static HWND make_window(void)
     wc.cbSize        = sizeof(wc);
     wc.lpfnWndProc   = translator_wndproc;
     wc.hInstance     = GetModuleHandleW(NULL);
-    wc.hCursor       = LoadCursorW(NULL, IDC_ARROW);
+    wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
     /* The shield from the exe's own resources (src/defjam.rc.in, id 1): title bar, taskbar, Alt+Tab. */
     wc.hIcon         = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));
     wc.hIconSm       = (HICON)LoadImageW(wc.hInstance, MAKEINTRESOURCEW(1), IMAGE_ICON,
@@ -559,6 +568,12 @@ static void recorder_frame_done(double present_ms, double capture_ms)
         texture_pack_stats(&resident, NULL);
         in.hd_cache_bytes = resident;
     }
+    if (recorder_on()) {
+        extern int defjam_fighter_cinematic_sample(char *,size_t);
+        char pose[2048];int sample=defjam_fighter_cinematic_sample(pose,sizeof pose);
+        if (sample==1) recorder_event("cinematic_pose",pose);
+        else if (sample==2) recorder_mark("CAF cinematic finished");
+    }
     /* Where the log has got to: with this in every row, scripts/bug-bundle.py puts each
      * log line on the frames' clock without the log's format changing. Flushing once a
      * frame also keeps the log's end on disk if the process is killed. */
@@ -650,6 +665,7 @@ void d3d11_translator_frame_end(void)
     if (dev) {
         double capture_ms = 0.0, present_at = 0.0;
         int recording = recorder_on();
+        photo_capture_frame(dev);
         capture_backbuffer(dev);
         if (recording) {
             recorder_frame_begin();
