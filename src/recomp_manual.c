@@ -41,6 +41,7 @@
 #include "hooks/scene_launcher.h"
 #include "hooks/dev_module.h"
 #include "hooks/pc_speech_subs.h"
+#include "hooks/pc_restart_match.h"
 #include "patches/picture.h"
 #include "patches/cheats.h"
 #include "patches/song_store.h"
@@ -427,6 +428,8 @@ void sub_0017F080(void) {
 extern void sub_00045180_gen(void);
 void sub_00045180(void)
 {
+    uint32_t text = pc_restart_match_pause_text(MEM32(g_esp));
+    if (text) { g_eax = text; g_esp += 8; return; } /* ret 4 */
     uint32_t key = MEM32(g_esp + 4), self = g_ecx;
     sub_00045180_gen();
     g_eax = defjam_fighter_localized(key, g_eax, self);
@@ -699,6 +702,7 @@ void sub_00079B60(void)
         if (s_ws_hud_live) ws_hud_heartbeat();
         g_esp += 8; return; /* thiscall ret 4 */
     }
+    pc_restart_match_tick(g_ecx, 0x2Cu);
     sub_00079B60_gen();
 }
 extern void sub_0007A8F0_gen(void);
@@ -708,6 +712,7 @@ void sub_0007A8F0(void)
         if (s_ws_hud_live) ws_hud_heartbeat();
         g_esp += 8; return;
     }
+    pc_restart_match_tick(g_ecx, 0x34u);
     sub_0007A8F0_gen();
 }
 extern void sub_00079E40_gen(void);
@@ -737,6 +742,16 @@ void sub_0006AFD0(void)
 {
     if (photo_mode_hide_panel(g_ecx)) { g_esp += 4; return; }
     sub_0006AFD0_gen();
+}
+/* Observe Yes on our confirmation before the retail Quit handler. */
+void sub_000CD0D0_enter(void)
+{
+    pc_restart_match_pause_button(g_ecx, MEM32(g_esp + 4));
+}
+void sub_0001B0B0_enter(void)
+{
+    if (pc_restart_match_pause_heading(MEM32(g_esp)))
+        MEMF(g_esp + 12u) = 2.0f;
 }
 /* Native PauseTar quads, including the dimmer, are drawn here. Despite the
  * analysis category game_audio, this is the CCE60/CDDC0 pause object's paint.
