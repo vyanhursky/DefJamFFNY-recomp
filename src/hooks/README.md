@@ -10,6 +10,7 @@ editing it. CMake picks up every `.c` and `.cpp` file in this directory.
 | `pc_settings.c`, `pc_settings.h` | The game's start-up paths, and applying the settings to it |
 | `pc_settings_catalog.c`, `pc_settings_catalog.h` | Every player-facing setting and `settings.ini`, shared with the app (`src/app`) |
 | `pc_input.c`, `pc_input.h` | Gamepad, keyboard and mouse input and their settings |
+| `pc_restart_match.c`, `pc_restart_match.h` | One-second gamepad shortcut and native pause confirmation for Quick Rematch |
 | `pc_ui.cpp`, `pc_launcher.cpp`, `pc_ui_settings.c`, `pc_ui*.h` | The settings screen, shared by the launcher and the in-game overlay |
 | `pc_language.c`, `pc_language.h` | Language mods and `[language] game` (the game's own French): rebuild the active mod's files from the dump into the data folder's cache and serve them in place of the originals; its change to the XBE's data sections; its own HD images (a `manifest.ini` beside `language.ini`) added beneath the texture packs ([docs](../../docs/language-packs.md)). `pc_ui_model.h` lists them on the Mods page |
 | `pc_speech_subs.c`, `pc_speech_subs.h` | Timed voice subtitles (`speech_subtitles.txt` in a language mod) for fighter intros/extros, shops, taunts, tutorial and voicemail ([docs](../../docs/language-packs.md)) |
