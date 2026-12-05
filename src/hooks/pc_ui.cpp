@@ -293,6 +293,7 @@ static const char *friendly(const char *section, const char *key)
         {"cheats", "max_blazin", "Max Blazin'"},
         {"cheats", "no_regen", "No health regeneration"},
         {"cheats", "fighter_size", "Fighter size"},
+        {"cheats", "instant_ko", "Instant KO shortcut"},
         {"cheats", "story_hero", "Play Story fights as"},
     };
     for (const Label &l : labels)
@@ -2206,8 +2207,8 @@ static void page_songs(UiMode mode)
 static void page_cheats(UiMode mode)
 {
     ImGui::SeparatorText("Fights");
-    settings_group("cheats", {"infinite_health", "max_blazin", "no_regen", "fighter_size"});
-    ImGui::TextWrapped("Fight cheats apply as you change them, in every mode, and are never saved into a profile. "
+    settings_group("cheats", {"infinite_health", "max_blazin", "no_regen", "fighter_size", "instant_ko"});
+    ImGui::TextWrapped("Fight cheats apply as you change them. Instant KO wins can advance Story progress. "
                        "Max Blazin' fills the meter five seconds into a fight; start Blazin' as usual. Giant and tiny "
                        "change only the picture: reach and collision stay the same.");
     ImGui::SeparatorText("Story fights");

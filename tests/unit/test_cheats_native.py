@@ -22,12 +22,26 @@ DRIVER = r'''
 #include "recomp/gen/recomp_types.h"
 #include "recomp_settings.h"
 #include "patches/cheats.h"
+#include "input_host.h"
 
 unsigned char memory[0x500000];
 uint32_t g_eax, g_ecx = 0x55, g_edx, g_ebx, g_esp = 0x1000, g_ebp, g_esi, g_edi;
-int g_fp_top;
+int g_fp_top, g_fp_cmp;
+uint16_t g_fp_cc;
+double g_fp_stack[8];
 static int ready_calls, ready_slot = -1, gain_calls, gain_fills = 1, styles_calls;
 static uint32_t gain_record, gain_amount, styles_this;
+static int ko_calls, overlay;
+static unsigned focus_epoch;
+static uint64_t ticks = 100;
+static InputRaw pad;
+
+uint64_t mock_ticks(void) { return ticks; }
+unsigned pc_input_focus_epoch(void) { return focus_epoch; }
+int pc_ui_overlay_open(void) { return overlay; }
+int xbox_HostInputUiActive(void) { return overlay; }
+int xbox_HostInputRawPad(int port, InputRaw *raw) { assert(port == 0); *raw = pad; return 1; }
+void defjam_test_instant_ko(void) {}
 
 #define R(slot) (0x3B92E0u + (uint32_t)(slot) * 0x12E8u)
 static float getf(uint32_t va) { float f; uint32_t b = MEM32(va); memcpy(&f, &b, 4); return f; }
@@ -44,6 +58,23 @@ void sub_001A5190(void)
     g_esp += 4;
 }
 void sub_00014C20(void) { styles_calls++; styles_this = g_ecx; g_esp += 4; }
+void sub_001A50B0(void)
+{
+    assert(!g_ecx && MEM32(g_esp + 4) == R(1));
+    assert(!MEM32(g_esp + 12) && !MEM32(g_esp + 16));
+    cheats_health_change();
+    assert(getf(g_esp + 8) == -101.0f);
+    setf(R(1) + 0x350, 0.0f);
+    g_eax = 42; g_fp_top = 3; g_fp_stack[2] = 12;
+}
+void sub_001B3CA0(void)
+{
+    assert(!g_ecx && MEM32(g_esp + 4) == R(1) && MEM32(g_esp + 8) == 24);
+    assert(getf(R(1) + 0x350) == 0.0f);
+    MEM32(R(1) + 0x30) = 24;
+    g_edx = 15; g_fp_cmp = 1; g_fp_cc = 8; g_fp_stack[2] = 14;
+    ko_calls++;
+}
 
 /* sub_001A50B0(record, delta, flags, extra) as its entry hook sees it. */
 static float health_call(int slot, float delta, uint32_t ret)
@@ -67,12 +98,129 @@ static void fighter(int slot, int cpu)
     MEM8(R(slot) + 0x93E) = 0;
 }
 
+enum { KO_SCREEN = 0x18000, KO_PAUSE = 0x18100 };
+
+static void ko_tick(int held, unsigned ms)
+{
+    pad.src[INPUT_SRC_RIGHT_STICK_CLICK] = pad.src[INPUT_SRC_RIGHT_SHOULDER] = 32767;
+    pad.src[INPUT_SRC_RIGHT_TRIGGER] = held ? 32767 : 0;
+    ticks += ms;
+    cheats_instant_ko_tick(KO_SCREEN, 0x2C);
+}
+
+static void ko_hold(void)
+{
+    ko_tick(0, 0);
+    ko_tick(1, 1);
+    ko_tick(1, 1000);
+}
+
+static void test_ko(void)
+{
+    fighter(0, 0);
+    fighter(1, 1);
+    MEM32(R(0) + 0x30) = MEM32(R(1) + 0x30) = 1;
+    MEM32(R(2) + 0x28) = 0xFFFFFFFFu;
+    MEM32(0x2FB1A4) = 0x19000;
+    MEM32(0x19000 + 0x18) = KO_SCREEN;
+    MEM32(KO_SCREEN + 0x2C) = KO_PAUSE;
+    MEM32(0x376F80) = 5;
+    MEM32(0x3B8F30) = 1;
+    MEM32(0x3B9084) = 5;
+    cheats_match_start();
+    ko_hold();
+    cheats_fight_step();
+    assert(!ko_calls);                 /* off by default */
+    recomp_settings_set("cheats", "instant_ko", 1);
+    recomp_settings_set("cheats", "infinite_health", CHEAT_PLAYER1);
+    cheats_apply_settings();
+    ko_tick(1, 1500);
+    cheats_fight_step();
+    assert(!ko_calls);                 /* enabling while held needs a release */
+
+    ko_hold();
+    cheats_match_start();
+    ko_tick(1, 1500);
+    cheats_fight_step();
+    ko_hold();
+    overlay = 1;
+    cheats_fight_step();
+    overlay = 0;
+    ko_hold();
+    focus_epoch += 2;
+    cheats_fight_step();
+    ko_tick(1, 0);
+
+    const unsigned blocked[] = {KO_PAUSE + 0x24, 0x3B9084, 0x3BE624, R(1) + 0x30, R(2) + 0x28};
+    const unsigned values[] = {1, 7, 1, 31, 2};
+    for (unsigned i = 0; i < sizeof blocked / sizeof blocked[0]; i++) {
+        uint32_t before = MEM32(blocked[i]);
+        ko_hold();
+        MEM32(blocked[i]) = values[i];
+        cheats_fight_step();
+        MEM32(blocked[i]) = before;
+        assert(!ko_calls);
+    }
+
+    pad.src[INPUT_SRC_LEFT_SHOULDER] = 32767;
+    ko_hold();
+    pad.src[INPUT_SRC_LEFT_SHOULDER] = 0;
+    ko_tick(1, 1500);
+    cheats_fight_step();
+    assert(!ko_calls);                 /* four buttons go to Quick Rematch */
+
+    recomp_settings_set("cheats", "infinite_health", CHEAT_EVERYONE);
+    cheats_apply_settings();
+    ko_hold();
+    cheats_fight_step();
+    assert(!ko_calls);
+    recomp_settings_set("cheats", "infinite_health", CHEAT_PLAYER1);
+    cheats_apply_settings();
+    setf(R(1) + 0x350, 100.0f);
+    ko_tick(0, 0);
+    ko_tick(1, 1);
+    ko_tick(1, 999);
+    cheats_fight_step();
+    assert(!ko_calls);
+    ko_tick(1, 1);
+    assert(!ko_calls);                 /* only the simulation applies it */
+    MEM32(R(0) + 0x30) = 2;           /* the stock chord also starts a block */
+    g_eax = 2; g_edx = 3; g_fp_top = 6; g_fp_cmp = -1; g_fp_cc = 0x4100; g_fp_stack[2] = 19;
+    cheats_fight_step();
+    assert(ko_calls == 1 && MEM32(R(1) + 0x30) == 24 && !MEM32(0x3BE624));
+    assert(g_eax == 2 && g_ecx == 0x55 && g_edx == 3 && g_esp == 0x1000);
+    assert(g_fp_top == 6 && g_fp_cmp == -1 && g_fp_cc == 0x4100 && g_fp_stack[2] == 19);
+    fighter(1, 1);
+    MEM32(R(1) + 0x30) = 1;
+    ko_hold();
+    cheats_fight_step();
+    assert(ko_calls == 1);
+    MEM32(0x3B9084) = 21;
+    cheats_match_start();
+    MEM32(R(1) + 0x30) = 31;          /* paired move */
+    ko_hold();
+    cheats_fight_step();
+    assert(ko_calls == 1);
+    ko_tick(0, 1);
+    MEM32(R(1) + 0x30) = 1;
+    cheats_fight_step();
+    assert(ko_calls == 1);            /* a released chord expires */
+    MEM32(R(1) + 0x30) = 31;
+    ko_hold();
+    cheats_fight_step();
+    assert(ko_calls == 1);
+    MEM32(R(1) + 0x30) = 1;
+    ko_tick(1, 1);
+    cheats_fight_step();              /* same continuous hold may finish at idle */
+    assert(ko_calls == 2);
+}
+
 int main(int argc, char **argv)
 {
     RecompSetting table[8];
     size_t n = cheats_settings(table, 8);
     int slot, i;
-    assert(n == 5);
+    assert(n == 6);
     recomp_settings_register(table, n);
     recomp_settings_load(argv[1]);
     cheats_apply_settings();
@@ -82,7 +230,9 @@ int main(int argc, char **argv)
     fighter(1, 0);
     fighter(2, 0);
 
-    if (!strcmp(argv[2], "health")) {
+    if (!strcmp(argv[2], "instant-ko")) {
+        test_ko();
+    } else if (!strcmp(argv[2], "health")) {
         printf("cpu %g p1 %g p2 %g\n", health_call(0, -10, 0x1A605B), health_call(1, -10, 0x1A605B),
                health_call(2, -10, 0x1A605B));
         printf("gain %g\n", health_call(1, 5, 0x1A5807));
@@ -236,12 +386,24 @@ def cheats_tool(tmp_path_factory):
     # Guest memory is one array; the contiguous heap at 0x80000000 is folded in above 4 MiB.
     (inc / 'recomp_types.h').write_text(
         '#include <stdint.h>\nextern unsigned char memory[];\n'
-        'extern uint32_t g_eax, g_ecx, g_edx, g_ebx, g_esp, g_ebp, g_esi, g_edi;\nextern int g_fp_top;\n'
+        'extern uint32_t g_eax, g_ecx, g_edx, g_ebx, g_esp, g_ebp, g_esi, g_edi;\n'
+        'extern int g_fp_top, g_fp_cmp;\nextern uint16_t g_fp_cc;\nextern double g_fp_stack[8];\n'
         'typedef void (*recomp_func_t)(void);\n'
         '#define GUEST(a) ((uint32_t)(a) >= 0x80000000u ? (uint32_t)(a) - 0x80000000u + 0x400000u : (uint32_t)(a))\n'
         '#define MEM32(a) (*(uint32_t *)(memory + GUEST(a)))\n'
         '#define MEM8(a) (*(uint8_t *)(memory + GUEST(a)))\n')
-    (folder / 'host.h').write_text('/* No host APIs needed by this fixture. */\n')
+    (folder / 'host.h').write_text(
+        '#include <stdint.h>\n'
+        '#ifdef _WIN32\n#include <windows.h>\n#else\ntypedef int32_t LONG;\n'
+        '#define InterlockedExchange(p, v) (*(p) = (v))\n'
+        '#define InterlockedCompareExchange(p, v, c) (*(p))\n#endif\n'
+        'uint64_t mock_ticks(void);\n#define GetTickCount64 mock_ticks\n')
+    (folder / 'input_host.h').write_text(
+        '#include <stdint.h>\n'
+        'enum { INPUT_SRC_RIGHT_STICK_CLICK, INPUT_SRC_LEFT_SHOULDER, INPUT_SRC_RIGHT_SHOULDER, '
+        'INPUT_SRC_RIGHT_TRIGGER, INPUT_SRC_COUNT };\n'
+        'typedef struct { int16_t src[INPUT_SRC_COUNT]; } InputRaw;\n'
+        'int xbox_HostInputUiActive(void);\nint xbox_HostInputRawPad(int port, InputRaw *raw);\n')
     driver = folder / 'driver.c'
     driver.write_text(DRIVER)
     exe = folder / ('cheats.exe' if os.name == 'nt' else 'cheats')
@@ -276,6 +438,10 @@ def run(tool, tmp_path, case, ini='', **env_values):
                             cwd=tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout.splitlines()
+
+
+def test_instant_ko_hold_eligibility_and_guest_context(cheats_tool, tmp_path):
+    run(cheats_tool, tmp_path, 'instant-ko')
 
 
 @pytest.mark.parametrize('who,cpu,p1,p2', [

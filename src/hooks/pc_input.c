@@ -343,8 +343,19 @@ static void release_everything(void)
     for (vk = 0; vk < 256; vk++) xbox_HostInputKey(vk, 0);
 }
 
+/* Odd while unfocused. A round trip also cancels holds that span both events
+ * between two game ticks. The window thread is the only writer. */
+static volatile LONG s_focus_epoch;
+
+unsigned pc_input_focus_epoch(void)
+{
+    return (unsigned)InterlockedCompareExchange(&s_focus_epoch, 0, 0);
+}
+
 void pc_input_set_focus(int focused)
 {
+    if ((pc_input_focus_epoch() & 1u) != (unsigned)!focused)
+        InterlockedIncrement(&s_focus_epoch);
     xbox_HostInputFocus(focused);
     if (!focused) release_everything();
 }

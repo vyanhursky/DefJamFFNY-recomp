@@ -34,6 +34,16 @@ Bumper** (**R3 + L1 + R1**) for one second on one controller. Any player can
 open the confirmation. **Yes** restarts the fight. **No** returns to the pause
 menu in the current fight.
 
+## Instant KO
+
+Turn on **Instant KO shortcut** under **Cheats**. In a supported one-on-one
+fight against the CPU, hold **Right Stick Click + Right Bumper + Right
+Trigger** (**R3 + R1 + R2**) together for one second on the Player 1 controller.
+The shortcut works once per fight, when the opponent is idle and Player 1 is
+idle or starting a block. Keep holding through a grapple to use it when the
+fighters are ready. A cinematic, pause or loss of focus cancels the hold.
+The usual results follow. A Story win and its rewards can be saved as usual.
+
 ## Troubleshooting
 
 - **A pad is not seen.** Look for `[INPUT] ... pad(s) found` in `logs/run-*.log.err`. A pad that
