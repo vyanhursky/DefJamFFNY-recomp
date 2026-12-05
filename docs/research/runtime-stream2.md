@@ -14,7 +14,8 @@ attribution and adoption remain owner decisions;
 no author was contacted and no upstream PR was opened.
 
 Draft: [PR #306](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/306).
-Final fork pin: `2795b85a012b2626a1aa951c5b6149f335d2c976` on
+The original Windows figures used `2795b85a012b2626a1aa951c5b6149f335d2c976`.
+The v1.3.1 integration pins `2b15b2ab87a06a6c65719149ca35eb69f301144d` on
 `vyanhursky/xboxrecomp:perf/runtime-stream2-toolkit`. All runtime features remain
 default-off; owner other-machine acceptance is pending.
 
