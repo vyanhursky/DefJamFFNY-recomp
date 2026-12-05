@@ -2,11 +2,12 @@
 """Serial scene trials with frame statistics and whole-process CPU residency.
 
 Uses the normal save-guarded harness and recorder, without picture capture.
-Windows/Linux process CPU is summed across threads; 100% means one busy logical CPU.
+Process CPU is summed across threads; 100% means one busy logical CPU.
 Results/captures remain local under logs/. Feature flags are explicit per run.
 """
 import argparse
 import copy
+import functools
 import ctypes
 import hashlib
 import importlib.util
@@ -15,6 +16,7 @@ import os
 from pathlib import Path
 import subprocess
 import re
+import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +57,17 @@ def competing_workloads():
                 valid = k.Process32NextW(snapshot, ctypes.byref(entry))
         finally:
             k.CloseHandle(snapshot)
+    elif sys.platform == 'darwin':
+        listing = subprocess.check_output(['/bin/ps', '-axo', 'pid=,comm='], text=True)
+        for row in listing.splitlines():
+            fields = row.strip().split(None, 1)
+            if len(fields) != 2:
+                continue
+            pid, command = fields
+            name = Path(command).name
+            if (name in {'clang', 'clang++', 'ld', 'cmake', 'ninja', 'make', 'zig'} or
+                    name == 'defjam_recomp' and int(pid) not in owned):
+                busy.append(f'{name}:{pid}')
     elif Path('/proc').is_dir():
         names = {'cc1', 'cc1plus', 'gcc', 'g++', 'clang', 'clang++', 'cmake', 'ninja', 'make', 'zig'}
         for proc in Path('/proc').iterdir():
@@ -69,7 +82,34 @@ def competing_workloads():
     return busy
 
 
+@functools.lru_cache(maxsize=1)
+def mac_cpu_clock():
+    # PROC_PIDTASKINFO reports aggregate user/system time in Mach ticks.
+    libproc = ctypes.CDLL('/usr/lib/libproc.dylib')
+    libproc.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+                                     ctypes.c_void_p, ctypes.c_int]
+    timebase = (ctypes.c_uint32 * 2)()
+    if ctypes.CDLL(None).mach_timebase_info(ctypes.byref(timebase)) or not timebase[1]:
+        raise OSError('mach_timebase_info failed')
+    return libproc, timebase[0] / timebase[1] / 1e9
+
+
+class MacTaskInfo(ctypes.Structure):
+    # sys/proc_info.h, struct proc_taskinfo
+    _fields_ = [('virtual_size', ctypes.c_uint64), ('resident_size', ctypes.c_uint64),
+                ('total_user', ctypes.c_uint64), ('total_system', ctypes.c_uint64),
+                ('threads_user', ctypes.c_uint64), ('threads_system', ctypes.c_uint64),
+                ('counters', ctypes.c_int32 * 12)]
+
+
 def cpu_seconds(pid):
+    if sys.platform == 'darwin':
+        libproc, seconds_per_tick = mac_cpu_clock()
+        info = MacTaskInfo()
+        size = ctypes.sizeof(info)
+        if libproc.proc_pidinfo(pid, 4, 0, ctypes.byref(info), size) != size:
+            return None
+        return (info.total_user + info.total_system) * seconds_per_tick
     if os.name == 'posix' and Path('/proc').is_dir():
         try:
             fields = Path('/proc/%d/stat' % pid).read_text().rsplit(')', 1)[1].split()
@@ -162,15 +202,19 @@ def main():
     if not a.label.replace('-', '').replace('_', '').isalnum():
         ap.error('label must be a simple folder name')
     out = ROOT / 'logs/stream2' / a.label
-    out.mkdir(parents=True, exist_ok=False)
     env = dict(scene.PROFILES['stress'], RECOMP_RECORD='1', RECOMP_RECORD_FPS='0',
                RECOMP_PRESENT_PACING='1', RECOMP_D3D11_SHADER_CACHE='0',
                RECOMP_D3D11_STATE_CACHE='0', RECOMP_FENCE_WAIT='0', RECOMP_FENCE_HOLD='1', RECOMP_STREAM2_STATS='1')
+    overrides = {}
     for item in a.env:
         key, sep, value = item.partition('=')
         if not sep or not key.startswith('RECOMP_'):
             ap.error('--env requires RECOMP_NAME=VALUE')
-        env[key] = value
+        if key in overrides and overrides[key] != value:
+            ap.error(f'conflicting --env values for {key}')
+        overrides[key] = value
+    env.update(overrides)
+    out.mkdir(parents=True, exist_ok=False)
     runs = []
     for name in a.scenes:
         busy = competing_workloads()
@@ -178,7 +222,7 @@ def main():
             raise SystemExit('Timing trial refused competing workloads: ' + ', '.join(busy))
         guard = MeasuredScene(name)
         run = harness.run_game('stream2-' + name, secs=480, preset=harness.RELEASE_PRESET,
-                               scripted=False, quiet=True, env=dict(env, RECOMP_SCENE=name), controller=guard)
+                               scripted=False, quiet=True, inherit_recomp=False, env=dict(env, RECOMP_SCENE=name), controller=guard)
         session = scene.keep_session(scene.session_of(run.log), out / 'sessions' / name, name, False)
         entry = dict(scene=name, profile='stress', env=env, log=os.path.relpath(run.log, ROOT),
                      session=os.path.relpath(session, ROOT) if session else None,
@@ -189,6 +233,9 @@ def main():
         entry['save_ok'] = run.save_ok
         entry['unexpected_exit'] = run.unexpected_exit
         entry['identity'] = run.identity
+        effective = run.identity['environment']
+        if any(effective.get(key) != value for key, value in env.items()):
+            raise SystemExit('Invalid trial: effective environment differs from requested switches')
         entry['runtime_counters'] = runtime_counters(run.log, name)
         (out / (name + '-cpu.json')).write_text(json.dumps(guard.samples, indent=2))
         if len(guard.samples) > 1:
@@ -202,7 +249,7 @@ def main():
         if guard.reason != 'ended' or entry['faults'] or not session:
             raise SystemExit('Invalid trial (%s; %s; recorder=%s); inspect with scripts/triage.py' %
                              (guard.reason, entry['faults'], bool(session)))
-        if (os.name == 'nt' or Path('/proc').is_dir()) and len(guard.samples) < 2:
+        if (os.name == 'nt' or sys.platform == 'darwin' or Path('/proc').is_dir()) and len(guard.samples) < 2:
             raise SystemExit('Invalid trial: no process CPU evidence')
     if scene.summarize(out, audio=False):
         raise SystemExit('Invalid scene recorder evidence; see summary.json')

@@ -77,3 +77,28 @@ def test_missing_interception_is_a_failure(runner, monkeypatch, tmp_path):
     monkeypatch.setattr(sys, 'argv', ['check-runtime-stream2.py', '--only', 'm2'])
     with pytest.raises(SystemExit, match='no game runs were intercepted'):
         runner.main()
+
+
+@pytest.mark.skipif(sys.platform != 'darwin', reason='Darwin process CPU clock')
+def test_mac_cpu_clock_matches_process_time(runner):
+    import os
+    import time
+
+    before = runner.benchmark.cpu_seconds(os.getpid())
+    start = time.process_time()
+    while time.process_time() - start < 0.1:
+        pass
+    elapsed = time.process_time() - start
+    measured = runner.benchmark.cpu_seconds(os.getpid()) - before
+    assert measured == pytest.approx(elapsed, abs=0.02)
+
+
+def test_benchmark_rejects_conflicting_forwarded_switch(runner, monkeypatch, tmp_path):
+    monkeypatch.setattr(runner.benchmark, 'ROOT', tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['benchmark', '--label', 'conflict',
+                                     '--env', 'RECOMP_D3D_HLE_BULK=3',
+                                     '--env', 'RECOMP_D3D_HLE_BULK=0'])
+    with pytest.raises(SystemExit) as error:
+        runner.benchmark.main()
+    assert error.value.code == 2
+    assert not (tmp_path / 'logs').exists()
