@@ -384,7 +384,7 @@ def combat_checks(log, fighters=2, match=None, require_result=True, results_anch
       movement   a human fighter walked while a direction was held
       attack     a hit by a human fighter resolved within ATTACK_PRESS_STEPS of
                  an action press by that fighter
-      damage     that attack's target then lost health
+      damage     that attack's target then lost health in unassisted combat
       result     the game recorded one decisive, non-draw result naming a winner
                  and a loser, and its "decided" phase agreed on the winner
       eliminations  (more than two fighters) every fighter but the winner was
@@ -440,8 +440,10 @@ def combat_checks(log, fighters=2, match=None, require_result=True, results_anch
         if damage:
             damage = dict(damage, attack_step=a['step'], attacker_slot=a['slot'])
             break
-    checks.append(assertion('combat.damage', bool(damage),
-                            "the target of a human fighter's hit lost health within a few steps", event=damage))
+    instant_ko = first('instant_ko')
+    checks.append(assertion('combat.damage', bool(damage) and instant_ko is None,
+                            "the target of a human fighter's hit lost health in unassisted combat",
+                            event=damage, instant_ko=instant_ko))
 
     if humans > 1:
         walked = sorted({e['slot'] for e in mine if e.get('event') == 'movement' and e.get('slot') in humans_set})
@@ -461,7 +463,7 @@ def combat_checks(log, fighters=2, match=None, require_result=True, results_anch
     decisive = [e for e in mine if e.get('event') == 'result' and e.get('decisive')]
     result = decisive[0] if decisive else None
     over = first('match_over')
-    ok = bool(result) and len(decisive) == 1 and not result.get('draw')
+    ok = bool(result) and len(decisive) == 1 and not result.get('draw') and instant_ko is None
     winners, losers = (result or {}).get('winners', []), (result or {}).get('losers', [])
     slots = {f['slot'] for f in roster}
     ok = ok and bool(winners) and bool(losers) and set(winners) | set(losers) <= slots and not set(winners) & set(losers)
@@ -470,6 +472,8 @@ def combat_checks(log, fighters=2, match=None, require_result=True, results_anch
     summary['winner_is_human'] = bool(winners) and winners[0] in humans_set
     summary['loser_health'] = [f.get('health') for f in (result or {}).get('fighters', []) if f.get('slot') in losers]
     summary['decided_winner_slot'] = (over or {}).get('winner_slot')
+    if instant_ko is not None:
+        summary['instant_ko_step'] = instant_ko['step']
     checks.append(assertion('combat.result', ok,
                             'one decisive result with a winner and a loser, confirmed by the decided phase', **summary))
 
