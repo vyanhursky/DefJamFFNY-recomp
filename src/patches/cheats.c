@@ -87,6 +87,7 @@
 #define BLAZIN_TIME    0x44E10000u       /* 1800.0 */
 #define G_PHASE        0x003B8F30u       /* 0 starting, 1 fighting, 2 decided, 3 finished */
 #define G_PAUSE_FLAGS  0x003B9054u
+#define G_FIGHT_RULES  0x003B907Eu       /* 0x02: Team Match, 0x08: Four Way */
 #define G_MATCH_TYPE   0x003B9084u
 #define G_PAD_INDEX    0x003B9098u
 #define G_RESULTS      0x003BE624u
@@ -195,17 +196,20 @@ static int targets(int who, int slot)
  * and the whole hold state is cleared before the game builds another match. */
 enum { KO_NEEDS_RELEASE, KO_READY, KO_HOLDING };
 enum { ACTOR_IDLE = 1, ACTOR_BLOCK_START = 2, ACTOR_KO = 24 };
+enum { FIGHT_TEAM = 0x02, FIGHT_FREE_FOR_ALL = 0x08, FIGHTER_TEAM = 0x04 };
 static struct {
     uint64_t since;
     unsigned focus_epoch;
     uint32_t pending_pause;
-    int hold, applied;
+    unsigned remaining_opponents, knocked_out;
+    int hold;
 } s_ko;
 
 void cheats_instant_ko_cancel(void)
 {
     s_ko.hold = KO_NEEDS_RELEASE;
     s_ko.pending_pause = 0;
+    s_ko.remaining_opponents = 0;
 }
 
 static int ko_input_available(void)
@@ -218,13 +222,13 @@ static int ko_match_active(void)
 {
     uint32_t state = MEM32(0x00376F80u);   /* fight update states that run simulation */
     return (state == 5u || state == 8u) && MEM32(G_PHASE) == 1 &&
-           !(MEM8(G_PAUSE_FLAGS) & 0x60u) && !MEM32(G_RESULTS);
+           !(MEM8(G_PAUSE_FLAGS) & 0x60u);
 }
 
 void cheats_instant_ko_tick(uint32_t screen, uint32_t pause_offset)
 {
     s_ko.pending_pause = 0;
-    if (s_ko.applied || !ko_input_available()) {
+    if (!ko_input_available()) {
         cheats_instant_ko_cancel();
         return;
     }
@@ -243,14 +247,18 @@ void cheats_instant_ko_tick(uint32_t screen, uint32_t pause_offset)
         return;
     }
 
-    if (pad.src[INPUT_SRC_RIGHT_STICK_CLICK] < 16384 ||
-        pad.src[INPUT_SRC_RIGHT_SHOULDER] < 16384 ||
-        pad.src[INPUT_SRC_RIGHT_TRIGGER] < 16384) {
-        s_ko.hold = KO_READY;
+    int right_buttons = pad.src[INPUT_SRC_RIGHT_STICK_CLICK] >= 16384 &&
+                        pad.src[INPUT_SRC_RIGHT_SHOULDER] >= 16384;
+    if (right_buttons && pad.src[INPUT_SRC_LEFT_SHOULDER] >= 16384) {
+        cheats_instant_ko_cancel(); /* Quick Rematch takes precedence. */
         return;
     }
-    if (pad.src[INPUT_SRC_LEFT_SHOULDER] >= 16384) {
-        cheats_instant_ko_cancel(); /* Quick Rematch takes precedence. */
+    if (s_ko.remaining_opponents) {
+        s_ko.pending_pause = pause;
+        return;
+    }
+    if (!right_buttons || pad.src[INPUT_SRC_RIGHT_TRIGGER] < 16384) {
+        s_ko.hold = KO_READY;
         return;
     }
 
@@ -263,49 +271,53 @@ void cheats_instant_ko_tick(uint32_t screen, uint32_t pause_offset)
     }
 }
 
-static void apply_instant_ko(void)
+static int ko_fighter_alive(uint32_t fighter)
 {
-    uint32_t pause = s_ko.pending_pause;
-    if (!pause)
-        return;
-    s_ko.pending_pause = 0;
-    if (!ko_input_available() || pc_input_focus_epoch() != s_ko.focus_epoch ||
-        MEM32(pause + 0x24u) || !ko_match_active()) {
-        cheats_instant_ko_cancel();
-        return;
+    /* The result recorder marks losers in the high byte, even when the
+     * original defeat reason has been cleared. */
+    return !MEM8(fighter + F_DEFEAT) && !(MEM8(fighter + F_DEFEAT + 1) & 2u) &&
+           getf(fighter + F_HEALTH) > 0.0f;
+}
+
+static unsigned ko_opponents(uint32_t mode)
+{
+    if (!active(2) && !active(3)) {
+        int duel = mode == 2u || mode == 5u || mode == 21u || (mode == 9u && cheats_in_story());
+        return duel && !MEM32(G_RESULTS) && MEM32(record(1) + F_SLOT) == 1 && is_cpu(1) ? 2u : 0u;
     }
+    unsigned rules = MEM8(G_FIGHT_RULES) & (FIGHT_TEAM | FIGHT_FREE_FOR_ALL);
+    if (mode != 2u || (rules != FIGHT_TEAM && rules != FIGHT_FREE_FOR_ALL) ||
+        MEM32(record(1) + F_SLOT) != 1 || MEM32(record(2) + F_SLOT) != 2 ||
+        MEM32(record(3) + F_SLOT) != 3)
+        return 0;
 
-    uint32_t mode = MEM32(G_MATCH_TYPE);
-    uint32_t player = record(0), opponent = record(1);
-    int supported = mode == 2u || mode == 5u || mode == 21u || (mode == 9u && cheats_in_story());
-    if (!supported || MEM32(player + F_SLOT) != 0 ||
-        MEM32(opponent + F_SLOT) != 1 || active(2) || active(3) || is_cpu(0) || !is_cpu(1) ||
-        MEM8(player + F_DEFEAT) || MEM8(opponent + F_DEFEAT) || !(getf(player + F_HEALTH) > 0.0f)) {
-        cheats_instant_ko_cancel();
-        return;
+    unsigned opponents = 0, opposing_fighters = 0;
+    unsigned player_side = MEM8(record(0) + F_CONTROL) & FIGHTER_TEAM;
+    for (int slot = 1; slot < SLOTS; ++slot) {
+        unsigned side = MEM8(record(slot) + F_CONTROL) & FIGHTER_TEAM;
+        if (rules == FIGHT_FREE_FOR_ALL || side != player_side) {
+            ++opposing_fighters;
+            if (is_cpu(slot))
+                opponents |= 1u << slot;
+        }
     }
+    return rules == FIGHT_FREE_FOR_ALL || opposing_fighters == 2 ? opponents : 0;
+}
 
-    if (targets(InterlockedCompareExchange(&s_health, 0, 0), 1)) {
-        cheats_instant_ko_cancel();
-        fprintf(stderr, "[CHEAT-KO] Refused: the opponent has infinite health\n");
-        return;
-    }
+static int ko_fighter_idle(uint32_t fighter)
+{
+    return MEM32(fighter + F_STATE) == ACTOR_IDLE && !(MEM8(fighter + F_BLAZIN) & 2u);
+}
 
-    /* The chord itself puts P1 in the opening block stance on the default map.
-     * Give paired moves time to finish while the chord stays down. */
-    uint32_t player_state = MEM32(player + F_STATE);
-    if ((player_state != ACTOR_IDLE && player_state != ACTOR_BLOCK_START) ||
-        MEM32(opponent + F_STATE) != ACTOR_IDLE ||
-        ((MEM8(player + F_BLAZIN) | MEM8(opponent + F_BLAZIN)) & 2u))
-        return;
-
-    cheats_instant_ko_cancel();
+static int knock_out_opponent(int slot, uint32_t mode)
+{
+    uint32_t opponent = record(slot);
     float health = getf(opponent + F_HEALTH), capacity = getf(opponent + F_HEALTH_MAX);
     if (!isfinite(health) || !isfinite(capacity) || health <= 0.0f ||
         health > capacity || capacity > 10000.0f)
-        return;
-    s_ko.applied = 1;
-    fprintf(stderr, "[CHEAT-KO] Applying to CPU slot 1 in match type %u\n", mode);
+        return 0;
+    s_ko.knocked_out |= 1u << slot;
+    fprintf(stderr, "[CHEAT-KO] Applying to CPU slot %d in match type %u\n", slot, mode);
     double fp[8];
     memcpy(fp, g_fp_stack, sizeof fp);
     int cmp = g_fp_cmp;
@@ -313,13 +325,72 @@ static void apply_instant_ko(void)
     const uint32_t damage[] = {opponent, float_word(-health - 1.0f), 0, 0};
     guest_call(sub_001A50B0, 0, 4, damage);
     if (getf(opponent + F_HEALTH) == 0.0f) {
-        defjam_test_instant_ko();
+        defjam_test_instant_ko(slot);
         const uint32_t state[] = {opponent, ACTOR_KO};
         guest_call(sub_001B3CA0, 0, 2, state);
     }
     memcpy(g_fp_stack, fp, sizeof fp);
     g_fp_cmp = cmp;
     g_fp_cc = cc;
+    return 1;
+}
+
+static void apply_instant_ko(void)
+{
+    uint32_t pause = s_ko.pending_pause;
+    if (!pause)
+        return;
+    s_ko.pending_pause = 0;
+    uint32_t player = record(0);
+    if (!ko_input_available() || pc_input_focus_epoch() != s_ko.focus_epoch ||
+        MEM32(pause + 0x24u) || !ko_match_active() || MEM32(player + F_SLOT) != 0 ||
+        is_cpu(0) || !ko_fighter_alive(player)) {
+        cheats_instant_ko_cancel();
+        return;
+    }
+
+    uint32_t mode = MEM32(G_MATCH_TYPE);
+    unsigned opponents = ko_opponents(mode) & ~s_ko.knocked_out;
+    if (s_ko.remaining_opponents)
+        opponents &= s_ko.remaining_opponents;
+    int health_setting = InterlockedCompareExchange(&s_health, 0, 0);
+    for (int slot = 1; slot < SLOTS; ++slot) {
+        unsigned bit = 1u << slot;
+        if (!(opponents & bit))
+            continue;
+        if (!ko_fighter_alive(record(slot))) {
+            opponents &= ~bit;
+        } else if (targets(health_setting, slot)) {
+            cheats_instant_ko_cancel();
+            fprintf(stderr, "[CHEAT-KO] Refused: opposing CPUs have infinite health\n");
+            return;
+        }
+    }
+    if (!opponents) {
+        cheats_instant_ko_cancel();
+        return;
+    }
+
+    /* A completed hold in a four-fighter match requests all current targets.
+     * Let their moves finish without requiring the buttons to stay down. */
+    if (active(2) && active(3)) {
+        s_ko.hold = KO_NEEDS_RELEASE;
+        s_ko.remaining_opponents = opponents;
+    }
+
+    /* The default chord opens a block stance. Wait out paired moves and give
+     * the retail simulation a step to record each elimination before the next. */
+    uint32_t player_state = MEM32(player + F_STATE);
+    if ((player_state != ACTOR_IDLE && player_state != ACTOR_BLOCK_START) ||
+        (MEM8(player + F_BLAZIN) & 2u))
+        return;
+    for (int slot = 1; slot < SLOTS; ++slot) {
+        if ((opponents & (1u << slot)) && ko_fighter_idle(record(slot)) &&
+            knock_out_opponent(slot, mode)) {
+            s_ko.remaining_opponents &= ~(1u << slot);
+            return;
+        }
+    }
 }
 
 static int slot_of(uint32_t r)
@@ -596,7 +667,7 @@ void cheats_match_start(void)
 {
     int slot;
     cheats_instant_ko_cancel();
-    s_ko.applied = 0;
+    s_ko.knocked_out = 0;
     s_steps = s_fighting = 0;
     if (!log_enabled())
         return;

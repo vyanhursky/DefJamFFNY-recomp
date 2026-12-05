@@ -36,13 +36,18 @@ menu in the current fight.
 
 ## Instant KO
 
-Turn on **Instant KO shortcut** under **Cheats**. In a supported one-on-one
-fight against the CPU, hold **Right Stick Click + Right Bumper + Right
-Trigger** (**R3 + R1 + R2**) together for one second on the Player 1 controller.
-The shortcut works once per fight, when the opponent is idle and Player 1 is
-idle or starting a block. Keep holding through a grapple to use it when the
-fighters are ready. A cinematic, pause or loss of focus cancels the hold.
-The usual results follow. A Story win and its rewards can be saved as usual.
+Turn on **Instant KO shortcut** under **Cheats**, then hold **Right Stick
+Click + Right Bumper + Right Trigger** (**R3 + R1 + R2**) together for one second
+on the Player 1 controller. The shortcut targets the CPU in supported duels,
+every opposing CPU in Four Way Free For All, and only opposing CPUs in 2v2
+Team Match. The shortcut spares human fighters and teammates.
+
+Each KO happens when Player 1 is idle or starting a block and the target is
+idle. In a duel, keep holding through busy moves. In four-player matches, a
+completed hold targets all eligible CPUs and lets busy moves finish after
+you release the buttons. A cinematic, pause or loss of focus cancels the
+request. The game records the eliminations and handles the results. Story
+wins and rewards can be saved as usual.
 
 ## Troubleshooting
 

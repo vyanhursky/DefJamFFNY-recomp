@@ -23,8 +23,8 @@ size_t cheats_settings(RecompSetting *out, size_t max)
     ADD("cheats", "fighter_size", RECOMP_SETTING_ENUM, 0, 0, 0, k_sizes, "RECOMP_CHEAT_FIGHTER_SIZE", 0,
         "Cheat: giant or tiny fighters. Only the picture changes: reach and collision stay as they are.");
     ADD("cheats", "instant_ko", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, "RECOMP_CHEAT_INSTANT_KO", 0,
-        "Hold R3 + R1 + R2 for one second on the Player 1 controller to knock out the CPU in a supported "
-        "one-on-one fight. Story wins and rewards can be saved as usual.");
+        "Hold R3 + R1 + R2 for one second on the Player 1 controller to knock out opposing CPUs in supported "
+        "duels, Four Way Free For All and 2v2 Team Match. Story wins and rewards can be saved as usual.");
     ADD("cheats", "story_hero", RECOMP_SETTING_INT, -1, -1, CHEAT_FIGHTER_MAX, NULL, "RECOMP_CHEAT_STORY_HERO", 0,
         "Cheat: in Story fights, play as another fighter, with that fighter's look and moves, instead of your "
         "created fighter. The fighter's ID from fighter.xml; -1 is off. Only fights change: cutscenes, the crib "

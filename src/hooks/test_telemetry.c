@@ -556,10 +556,11 @@ void defjam_test_damage(int defender, float before, float after)
 }
 
 /* sub_001A6A80(winners, losers, code): the game records a result. */
-void defjam_test_instant_ko(void)
+void defjam_test_instant_ko(int slot)
 {
     if (!defjam_test_observations_enabled() || !s_in_match) return;
     begin_line("TEST-EVENT", "instant_ko");
+    put(",\"slot\":%d", slot);
     end_line();
 }
 

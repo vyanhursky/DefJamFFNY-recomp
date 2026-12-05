@@ -107,8 +107,8 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by
   Blazin' (for player 1, every player or everyone), no health regeneration, and giant or tiny fighters.
   Max Blazin' fills the meter five seconds into a fight; start Blazin' as usual. Infinite health keeps
   you standing, but a fight with a time limit is still decided on points when the clock runs out.
-- **Instant KO shortcut** lets Player 1 hold **R3 + R1 + R2** for one second to knock out the CPU in
-  supported one-on-one fights. A Story win and its rewards can be saved as usual.
+- **Instant KO shortcut** lets Player 1 hold **R3 + R1 + R2** for one second to knock out opposing CPUs in
+  supported duels, Four Way Free For All and 2v2 Team Match. A Story win and its rewards can be saved as usual.
   [Controller shortcuts](10-input.md#instant-ko)
 - **Play Story fights as** swaps your created fighter for another fighter, with their look and moves, in
   Story fights only. Cutscenes, the crib and the shops still show your own fighter, and nothing is saved.
