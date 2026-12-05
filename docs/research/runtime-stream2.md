@@ -50,10 +50,10 @@ MSVC 19.29 / CMake 3.20 / Ninja 1.10.2, release preset (`RelWithDebInfo`).
 Isolated game/toolkit worktrees and private saves/cache; extracted dump shared
 read-only. All game trials are serial. Do not run another game, build or benchmark
 at the same time. Shared-desktop observations are not low-spec predictions.
-On Windows/Linux the driver detects a defined list of compiler/build process
+On Windows, macOS and Linux the driver detects a defined list of compiler/build process
 names and foreign game processes at launch and every two seconds during a trial.
 The local queue additionally waits for other pytest, native-fixture and regression
-jobs. Unlisted workloads may escape detection; macOS has no workload inventory.
+jobs. Unlisted workloads may escape detection.
 This does not make the desktop an isolated lab.
 
 `scripts/benchmark-runtime-stream2.py` uses the existing save-guarded harness and
@@ -65,7 +65,8 @@ identity/environment, not just the requested overrides. It records
 frame distributions, scene-load frames, audio underruns, and process CPU sampled
 across all threads during scene playback. CPU percent uses one logical CPU as
 100%; it is not total-machine utilization or GPU time. Windows uses GetProcessTimes,
-Linux uses `/proc/PID/stat`; macOS still reports frame results without CPU residency.
+Linux uses `/proc/PID/stat` and macOS converts the total user and system Mach ticks
+from `proc_pidinfo(PROC_PIDTASKINFO)` to seconds.
 CPU intervals and sampling cadence use a monotonic clock and one owned game PID.
 Recorder summary errors, unexpected exits, shared fault-policy failures and failed
 save restoration invalidate a trial. Periodic/sparse runtime counters are the
@@ -300,3 +301,49 @@ root into this lane's private test-baseline directory; originals are unchanged.
   direct guest writes prevent relying on notifications alone.
 - D-new: Preserve stock fixture failures and shared-host limitations alongside
   successful new tests. This is not release qualification.
+
+## Apple Silicon fence comparison, 2026-12-05
+
+On an M1 Pro with MoltenVK, turning on `RECOMP_FENCE_WAIT` cut game-process CPU by
+43.7% in sc00 and 58.3% in sc07b. Bulk packet batching was off in both arms.
+The same v1.3.1-based RelWithDebInfo executable was used throughout (SHA-256
+`dcafeb693d81f8bf90d981f9a3ae6a880cb7afbdb09cbeb4c5fc38f5b7aa83bf`;
+integrated toolkit `0471f2ee954be1e955fdd4989798ee5b1ad2ec67` includes #322).
+The host reported 1920×1080, 120 Hz, render scale 3, vsync on. CPU percentages
+below use one logical core as 100%.
+
+| Scene | Wait off, first / last | Wait on, first / second | Mean reduction |
+|---|---:|---:|---:|
+| sc00 | 135.17 / 135.12 | 76.04 / 76.06 | 43.7% |
+| sc07b | 134.12 / 133.45 | 55.64 / 55.92 | 58.3% |
+
+Run order was control, fence, bulk, bulk, fence, control after one separate
+diagnostic warm-up on both scenes. The 12 measured playbacks held 60.0 FPS,
+with p99 frame intervals of 18.34–18.36 ms and zero audio-dry increments.
+Counter logging and present-pacing diagnostics were off for measurement.
+The native runner excludes inherited RECOMP overrides, checks the effective
+settings and samples the owned process's total CPU during scene playback.
+Local per-run reports are under `logs/stream2/mac-{control,fence,batch}{1,2}`.
+The game had exclusive use of the shared test window and used a disposable
+copy of the native save. This comparison measures CPU demand in two cutscenes.
+
+The dedicated fence fixture passed on macOS with two parked guest waiters and
+failed with the broadcast removed from a scratch build. The production build
+omits the fixture's parked-waiter counter.
+
+With fence waits and bulk batching both enabled, all seven focused Mac checks
+passed (`logs/regress-20261205-125015.txt`). Loading, title and menu matched
+the established goldens. The one-on-one fight held a median of 120 presents
+per two seconds over 120 seconds (minimum 118). FFA held 120 over 150 seconds
+(minimum 120). Replay and two fresh repeats each matched 80 golden records
+over 1,800 steps using the preserved native Options fixture. All eight game
+processes restored the guarded save byte-for-byte and reported zero faults.
+The separate approved Story-tour image comparison was unavailable locally.
+
+Two additional runs with both features enabled averaged 69.68% of one core
+in sc00 and 51.47% in sc07b, reductions of 48.4% and 61.5% from the two
+control runs. The individual readings were 69.57 / 69.78 and 51.41 / 51.54.
+These combined confirmations ran after the interleaved individual comparisons
+and the correctness checks. Across all 16 measured playbacks the mean frame
+rate was 60.0 FPS, p99 ranged from 18.34 to 18.38 ms, and audio-dry increments
+were zero. Local reports: `logs/stream2/mac-stack{1,2}/summary.json`.
