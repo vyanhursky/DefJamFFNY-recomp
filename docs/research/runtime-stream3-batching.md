@@ -44,9 +44,9 @@ Repeat B then A with fresh labels to reduce order/temperature effects. Fence
 waits are off in both commands. D3D11 cache flags affect Windows; Vulkan uses
 its existing shader/pipeline cache. Share the JSON summaries, machine/GPU,
 driver and effective settings; do not publish logs containing private data.
-The CPU sampler supports Windows and Linux. On macOS CPU is unavailable in this
-runner; frame-time measurements still work and missing CPU is not zero usage.
-Native Linux/macOS gameplay and performance remain owner qualification items.
+The scene and fight samplers measure game-process CPU on Windows, Linux and
+macOS. The December 5 results below cover Apple Silicon. Native Linux hardware
+gameplay and performance remain open.
 
 ## Evidence
 
@@ -97,3 +97,45 @@ Retained historical qualifications: the story visual reference gate was 2/4 in
 all modes, although candidate/control screenshots were byte-identical. One
 unseeded combat assertion failed in a combined experimental mode; a bulk-only
 rerun and seeded controls passed. Never update the references to hide a failure.
+
+
+## Apple Silicon packet batching, 2026-12-05
+
+On an M1 Pro using MoltenVK, bulk=3 reduced process CPU by 6.4% in sc00 and
+4.8% in sc07b compared with bulk=0. Fence waits stayed off in both arms.
+The diagnostic warm-up confirmed that both constant and index packets took
+the fast paths. Diagnostics, including pacing counters, were off for timing.
+
+| Scene | Bulk off, first / last | Bulk on, first / second | Mean CPU reduction |
+|---|---:|---:|---:|
+| sc00 | 135.17 / 135.12 | 126.19 / 126.70 | 6.4% |
+| sc07b | 134.12 / 133.45 | 127.28 / 127.38 | 4.8% |
+
+Numbers are game-process CPU as a percentage of one logical core. Serial
+run order was control, fence, bulk, bulk, fence, control using the same
+v1.3.1-based executable, toolkit `0471f2ee954be1e955fdd4989798ee5b1ad2ec67`,
+and executable SHA-256
+`dcafeb693d81f8bf90d981f9a3ae6a880cb7afbdb09cbeb4c5fc38f5b7aa83bf`.
+On the 120 Hz display at 1920×1080, scale 3 and vsync on, the 12 measured
+playbacks held 60.0 FPS, p99 18.34–18.36 ms, and zero audio-dry increments.
+Per-arm reports live under `logs/stream2/mac-{control,fence,batch}{1,2}`
+in the integration worktree. The seven packet-walk, shader and executor
+fixture cases passed on the integrated toolkit. Native Linux game timings
+remain open.
+
+With fence waits and bulk batching both enabled, all seven focused Mac checks
+passed (`logs/regress-20261205-125015.txt`). Loading, title and menu matched
+the established goldens. The one-on-one fight held a median of 120 presents
+per two seconds over 120 seconds (minimum 118). FFA held 120 over 150 seconds
+(minimum 120). Replay and two fresh repeats each matched 80 golden records
+over 1,800 steps using the preserved native Options fixture. All eight game
+processes restored the guarded save byte-for-byte and reported zero faults.
+The separate approved Story-tour image comparison was unavailable locally.
+
+Two additional runs with both features enabled averaged 69.68% of one core
+in sc00 and 51.47% in sc07b, reductions of 48.4% and 61.5% from the two
+control runs. The individual readings were 69.57 / 69.78 and 51.41 / 51.54.
+These combined confirmations ran after the interleaved individual comparisons
+and the correctness checks. Across all 16 measured playbacks the mean frame
+rate was 60.0 FPS, p99 ranged from 18.34 to 18.38 ms, and audio-dry increments
+were zero. Local reports: `logs/stream2/mac-stack{1,2}/summary.json`.

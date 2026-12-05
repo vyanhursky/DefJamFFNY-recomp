@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import time
 from runtime_benchmark_affinity import affinity_mask, apply_owned_affinity
 
@@ -119,6 +120,8 @@ def main():
         key, sep, value = item.partition('=')
         if not sep or not key.startswith('RECOMP_'):
             parser.error('--env requires RECOMP_NAME=VALUE')
+        if key in {'RECOMP_D3D_HLE', 'RECOMP_D3D_HLE_BULK'} and base_env[key] != value:
+            parser.error(f'{key} conflicts with --hle or --bulk')
         base_env[key] = value
     results = []
     bb = benchmark.scene.load('bug-bundle')
@@ -159,7 +162,7 @@ def main():
                  not monitor.interference and len(monitor.fighters)==expected_fighters and
                  monitor.events['attack'] and monitor.events['damage'] and monitor.events['movement'] and
                  row.get('frames',{}).get('frames',0)>=100)
-        if (os.name=='nt' or Path('/proc').is_dir()) and len(monitor.samples)<2:
+        if (os.name == 'nt' or sys.platform == 'darwin' or Path('/proc').is_dir()) and len(monitor.samples) < 2:
             valid = False
         if 'cpu' in row and (row['cpu']['window_s'] < 20 or len(monitor.samples) < 20 or
                              monitor.samples[-1]['step']-monitor.samples[0]['step'] < 1500):
