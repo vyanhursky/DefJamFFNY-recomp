@@ -348,3 +348,11 @@ These combined confirmations ran after the interleaved individual comparisons
 and the correctness checks. Across all 16 measured playbacks the mean frame
 rate was 60.0 FPS, p99 ranged from 18.34 to 18.38 ms, and audio-dry increments
 were zero. Local reports: `logs/stream2/mac-stack{1,2}/summary.json`.
+
+## Steam Deck native qualification, 2026-12-06
+
+See [the full Deck report](runtime-stream2-deck.md) for the source-only results,
+independent and stacked comparisons, the #98 control and isolated replay gates,
+and the fence-only pacing qualification. The tested game/toolkit pins are
+`45a2941`/`0471f2e` (stacked #322), with each switch isolated. No source fix was
+needed; physical Game Mode play-test still pending.
