@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.3.2: ⏳ four-feature RC (#338, #339, #306, #322), toolkit `0471f2e`. Fence waits and both packet batches default on across all platforms. Updated-candidate checks pending in #340 (D518).
+- v1.3.2: ⏳ four-feature RC (#338, #339, #306, #322), toolkit `c42f50d`. Fence waits and both packet batches default on across all platforms. Updated-candidate checks are tracked in #340 (D518–D519).
 
 - v1.3.1: ✅ published stable/Latest at 2026-12-04T16:25:47Z, annotated tag at `0b7957d`. Quick Rematch only (#262 via #335, linked issue #120 closed), toolkit `372b899`. Mac 21 checks qualified after focused replay and input retries, owner controller playtest passed, Mac packaged fresh install and Clean Update passed with 15 save/settings files preserved. CI 35/35, tagged workflow 37/37, nine assets verified, Pages 47376012061 passed. Windows and Steam Deck/Linux native checks and Windows install/update waived by the owner. See D504–D511.
 
@@ -680,6 +680,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D516 | 2026-12-06 | The owner selected #338 and #339 for v1.3.2. The candidate keeps toolkit `372b899`. | Both exact feature heads use the same published toolkit commit. |
 | D517 | 2026-12-06 | The owner approved shipping v1.3.2 with the macOS evidence and his Steam Deck Story hair-dye play-test. | The owner waived the automated Windows and Steam Deck/Linux native regressions and the Windows fresh-install and Clean Update checks for v1.3.2. Candidate CI and the tagged app verification remain required. |
 | D518 | 2026-12-06 | Expand v1.3.2 to #338, #339, #306 and #322. Default fence waiting and both packet batches on for Windows, macOS and Linux, preserving independent environment overrides. | Owner selected the stack after a solid 60 FPS Powerplant FFA and smooth menu on Steam Deck. Mac and Deck timing and historical #98 qualifications are recorded on the feature PRs. Another agent will qualify the expanded RC. |
+| D519 | 2026-12-06 | Advance the v1.3.2 toolkit pin to `c42f50d` for a Windows D3D8 test-fixture header fix. | LLVM-MinGW rejected the undeclared anisotropy API in `test_states.c`. The test includes the existing API declaration. The toolkit delta from the tested `0471f2e` is restricted to the Windows test source, so the game runtime and lift inputs carry forward. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
