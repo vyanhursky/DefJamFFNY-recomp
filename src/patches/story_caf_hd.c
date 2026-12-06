@@ -13,7 +13,7 @@
 #include <ctype.h>
 #define SHADOWS 192
 #define HOST_LIMIT (96u*1024u*1024u)
-typedef struct Shadow { uint32_t bitmap; char id[65]; StoryCafImage image,native; int raw,failed; } Shadow;
+typedef struct Shadow { uint32_t bitmap; char id[65]; StoryCafImage image,native; int raw,failed,hair; } Shadow;
 static Shadow s_images[SHADOWS];
 static uint32_t s_visual;
 static int s_failed;
@@ -132,6 +132,14 @@ static int decode_palette(uint32_t p,StoryCafImage *out,const void *palette,unsi
     story_caf_image_free(out);*out=(StoryCafImage){pixels,d.width,d.height,1,0};return 1;
 }
 static int decode(uint32_t p,StoryCafImage *out) {return decode_palette(p,out,NULL,0);}
+static int haircut_source(const char *resource) {
+    const char *leaf=resource;
+    for(const char *p=resource;*p;p++)
+        if(*p=='/'||*p=='|')leaf=p+1;
+    /* Retail part 210 includes both the scalp and its strand textures.
+     * Facial hair (220) and other indexed materials have their own rules. */
+    return !strncmp(leaf,"v2cp_210_",9);
+}
 void story_caf_lookup(uint32_t p,uint32_t view,uint32_t name) {
     if(!s_visual||s_failed)return;
     RecompTextureSource d;uint32_t flags;
@@ -157,12 +165,33 @@ void story_caf_lookup(uint32_t p,uint32_t view,uint32_t name) {
             }
         }
     }
-    if(memo)strcpy(s->id,memo->id);
+    if(memo){
+        strcpy(s->id,memo->id);
+        s->hair=haircut_source(resource);
+    }
     else if(!texture_pack_hash(&d,s->id)){s->failed=1;return;}
     /* Keep the unpainted baseline in all four channels. Layer alpha can carry
      * the artwork itself (tattoo ink, facial hair), not just material coverage. */
     if(!decode_palette(p,&s->image,memo?memo->palette:NULL,memo?memo->count:0))s->failed=1;
     budget();
+}
+static unsigned hair_luma(const uint8_t *bgra) {
+    /* Integer BT.709 weights with a 16-level bias to bound dark ratios. */
+    return 19u*bgra[0]+183u*bgra[1]+54u*bgra[2]+16u*256u;
+}
+static void recolor_hair(uint8_t *hd,const uint8_t *original,const uint8_t *painted) {
+    unsigned reference=hair_luma(original);
+    unsigned gain=(hair_luma(hd)*256u+reference/2u)/reference;
+    if(gain<179)gain=179;  /* 0.70x */
+    if(gain>333)gain=333;  /* 1.30x */
+
+    /* Transfer brightness detail without changing the dyed RGB ratios.
+     * Cap the shared gain before any one channel would clip. */
+    unsigned peak=painted[0];
+    if(painted[1]>peak)peak=painted[1];
+    if(painted[2]>peak)peak=painted[2];
+    if(peak*gain>255u*256u)gain=255u*256u/peak;
+    for(unsigned c=0;c<3;c++)hd[c]=(uint8_t)((painted[c]*gain+128u)>>8);
 }
 static int materialize(Shadow *s,StoryCafImage *out) {
     if(!s||s->failed)return 0;
@@ -178,7 +207,18 @@ static int materialize(Shadow *s,StoryCafImage *out) {
         unsigned alpha_detail=0;
         for(unsigned y=0;y<h;y++)for(unsigned x=0;x<w;x++) {
             size_t at=((size_t)(y/scale)*d.width+x/scale)*4,hi=((size_t)y*w+x)*4;
-            if(s->image.pixels)for(unsigned c=0;c<4;c++){int v=(int)hd[hi+c]+painted.pixels[at+c]-s->image.pixels[at+c];hd[hi+c]=(uint8_t)(v<0?0:v>255?255:v);}
+            if(s->image.pixels){
+                const uint8_t *original=s->image.pixels+at,*dyed=painted.pixels+at;
+                unsigned first=0;
+                if(s->hair && memcmp(original,dyed,3)){
+                    recolor_hair(hd+hi,original,dyed);
+                    first=3; /* Alpha still follows the native delta. */
+                }
+                for(unsigned c=first;c<4;c++){
+                    int v=(int)hd[hi+c]+dyed[c]-original[c];
+                    hd[hi+c]=(uint8_t)(v<0?0:v>255?255:v);
+                }
+            }
             if(hd[hi+3]!=painted.pixels[at+3])alpha_detail++;
         }
         const char *trace=getenv("RECOMP_STORY_HD_TRACE");
