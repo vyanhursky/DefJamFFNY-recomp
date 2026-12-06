@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.3.2: ⏳ candidate preparation for #338 and #339, toolkit `372b899`. Candidate regression, platform and package qualification, and owner play-test pending. See D512–D516.
+- v1.3.2: ⏳ release approved for #338 and #339, toolkit `372b899`. macOS has passing evidence for 21/21 checks; the owner confirmed the hair fix in a Steam Deck play-test. See D512–D517 for qualifications and the publication gate.
 
 - v1.3.1: ✅ published stable/Latest at 2026-12-04T16:25:47Z, annotated tag at `0b7957d`. Quick Rematch only (#262 via #335, linked issue #120 closed), toolkit `372b899`. Mac 21 checks qualified after focused replay and input retries, owner controller playtest passed, Mac packaged fresh install and Clean Update passed with 15 save/settings files preserved. CI 35/35, tagged workflow 37/37, nine assets verified, Pages 47376012061 passed. Windows and Steam Deck/Linux native checks and Windows install/update waived by the owner. See D504–D511.
 
@@ -678,6 +678,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D514 | 2026-12-06 | In supported four-fighter modes, Instant KO queues opposing CPUs by native team sides (#338). | A single hold completes targeting while preserving humans, teammates and native eliminations. |
 | D515 | 2026-12-06 | Transfer bounded luminance detail for recolored retail part 210 RGB (#339). | The dyed native hue is preserved and existing alpha, authored fighter and unrelated palette paths keep their behavior. |
 | D516 | 2026-12-06 | The owner selected #338 and #339 for v1.3.2. The candidate keeps toolkit `372b899`. | Both exact feature heads use the same published toolkit commit. |
+| D517 | 2026-12-06 | The owner approved shipping v1.3.2 with the macOS evidence and his Steam Deck Story hair-dye play-test. | The owner waived the automated Windows and Steam Deck/Linux native regressions and the Windows fresh-install and Clean Update checks for v1.3.2. Candidate CI and the tagged app verification remain required. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -727,7 +728,7 @@ defjam-recomp/
 
 ## 5. Open questions for Vlad
 
-- v1.3.2 candidate qualification is pending. The owner will need to verify the final controller and Story behavior on the candidate before the release merge and tag.
+- The owner approved publishing v1.3.2 under D517. Any further play-test reports go to the linked feature PRs or GitHub issues.
 
 - v1.3.1 is published (D511). The platform waiver is in D509. The next milestone is v1.4.0.
 
@@ -769,7 +770,8 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-03 11:41 — D504–D507: v1.3.1 Quick Rematch only (#262). Follow-up merged into JJales's branch as a585591 and into release/v1.3.1 as 58e4522. Feature macOS quick 5/5, Versus 27/27, consecutive matches 36/36, live Blazin' reset and 0.6 s / 1.35 s hold boundary passed. Toolkit 372b899; candidate and owner playtest pending. Receipts regress-20261203-100002.txt, regress-20261203-101510.txt and rematch-review/blazin-cpu-reset.txt.
 - 2026-12-04 07:52 — D508–D510: owner accepted the 1.3.1 rematch controls and tint reset, waived Windows and Steam Deck/Linux native and Windows install/update checks. Mac 19/21 aggregate, replay 80/1800 and input 20/20 per phase with preserved Options, all 21 supported. CI 35/35; all three candidate app hashes verified; fresh Mac package 235.6 s and Press Start. Clean Update evidence goes in #335. Logs regress-20261204-103544.txt, -103932.txt, -104449.txt and qualification-macos-install-v1.3.1.txt.
 - 2026-12-04 09:25 — D511: published v1.3.1 at 2026-12-04T16:25:47Z; #335 merged `0b7957d`, toolkit `372b899`. Source 47372667590 37/37, nine digests/checksums/provenance verified. Pages 47376012061 passed. Mac fresh 235.6 s, previous 223.9 s, Clean Update 111.8 s, three title boots, 15 protected files byte-identical. Mac install receipt `logs/qualification-apps/macos-real-install-receipt.json`.
-- 2026-12-06 07:44 — D512–D516: prepared v1.3.2 with #338 at d3b9420 and #339 at 3995460, toolkit 372b899. macOS hair adapter 12/12, seven Ultra and seven original dye captures with byte-identical save restoration (run-20261206-093555.log.err and run-20261206-093758.log.err). Combined release qualification pending.
+- 2026-12-06 07:44 — D512–D516: prepared v1.3.2 with #338 at d3b9420 and #339 at 3995460, toolkit 372b899. macOS hair adapter 12/12, seven Ultra and seven original dye captures with byte-identical save restoration (run-20261206-093555.log.err and run-20261206-093758.log.err). Combined release qualification below.
+- 2026-12-06 — D517: candidate `bce87af`, toolkit `372b899`, native macOS arm64 `posix-release` stock regression 19/21 first pass (`regress-20261206-104053.txt`). M2 hit D441 and Intro met an existing AAA save. Both passed with a fresh isolated save root (`regress-20261206-140447.txt`), leaving passing evidence for all 21. Hosted CI 36/36 and the three candidate apps and sidecars verified. The owner confirmed the hair-dye fix on Steam Deck and approved shipping with the documented coverage.
 
 ## 7. Hand-off
 
@@ -777,4 +779,4 @@ Upstream PR submissions still need the owner's separate approval.
 
 Milestone v1.3.2 (#23) contains the Instant KO shortcut (#338, `d3b9420`) and the Story hair-color fix (#339, `3995460`). Both were merged into `release/v1.3.2` with merge commits. Toolkit pin remains `372b899`. v1.3.1 is still stable/Latest.
 
-Build and qualify this candidate in `posix-release` on macOS and the relevant release presets on Windows and Steam Deck/Linux. Track hosted CI, native candidate reports, package install and Clean Update, and owner play-test in the release PR. Merge it to `main` before creating the annotated `v1.3.2` tag at the merge commit. Follow the source-release workflow and verify all nine game-free assets.
+Release PR #340 holds the qualification evidence and the D517 decision. Merge it to `main` after final CI, then create the annotated `v1.3.2` tag at the merge commit. Verify all nine game-free assets from the tagged Source release workflow before publishing the draft as stable/Latest. Keep the initial macOS report and its focused retry together as the native acceptance record.
