@@ -699,20 +699,24 @@ extern void sub_00079B60_gen(void);
 void sub_00079B60(void)
 {
     if (photo_mode_freeze(g_ecx)) {
+        cheats_instant_ko_cancel();
         if (s_ws_hud_live) ws_hud_heartbeat();
         g_esp += 8; return; /* thiscall ret 4 */
     }
     pc_restart_match_tick(g_ecx, 0x2Cu);
+    cheats_instant_ko_tick(g_ecx, 0x2Cu);
     sub_00079B60_gen();
 }
 extern void sub_0007A8F0_gen(void);
 void sub_0007A8F0(void)
 {
     if (photo_mode_freeze(g_ecx)) {
+        cheats_instant_ko_cancel();
         if (s_ws_hud_live) ws_hud_heartbeat();
         g_esp += 8; return;
     }
     pc_restart_match_tick(g_ecx, 0x34u);
+    cheats_instant_ko_tick(g_ecx, 0x34u);
     sub_0007A8F0_gen();
 }
 extern void sub_00079E40_gen(void);

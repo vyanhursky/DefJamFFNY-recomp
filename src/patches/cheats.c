@@ -52,6 +52,10 @@
 
 #include "recomp/gen/recomp_types.h"
 #include "hooks/guest_call.h"
+#include "hooks/pc_input.h"
+#include "hooks/pc_ui.h"
+#include "hooks/test_observations.h"
+#include "input_host.h"
 #include "cheats.h"
 
 #define MANAGERS       0x002FB148u
@@ -70,16 +74,23 @@
 #define STRIDE         0x12E8u
 #define SLOTS          4
 #define F_SLOT         0x28u
+#define F_STATE        0x30u
 #define F_HEALTH       0x350u
 #define F_HEALTH_MAX   0x354u
 #define F_HEALTH_TANK  0x358u
 #define F_METER        0x364u
 #define F_BLAZIN_TIME  0x368u
 #define F_CONTROL      0x937u            /* bit 0: CPU */
+#define F_DEFEAT       0x932u
 #define F_BLAZIN       0x93Eu            /* bit 0 ready, bit 1 active */
 #define METER_READY    0x42C60000u       /* 99.0 */
 #define BLAZIN_TIME    0x44E10000u       /* 1800.0 */
 #define G_PHASE        0x003B8F30u       /* 0 starting, 1 fighting, 2 decided, 3 finished */
+#define G_PAUSE_FLAGS  0x003B9054u
+#define G_FIGHT_RULES  0x003B907Eu       /* 0x02: Team Match, 0x08: Four Way */
+#define G_MATCH_TYPE   0x003B9084u
+#define G_PAD_INDEX    0x003B9098u
+#define G_RESULTS      0x003BE624u
 #define BLAZIN_AFTER   300               /* fighting steps (five seconds) before max_blazin starts */
 #define REGEN_RETURN   0x001A5807u       /* sub_001A5730's call to sub_001A50B0 that gives health back */
 
@@ -90,12 +101,15 @@
 
 extern void sub_000B0130(void);          /* Blazin' ready: HUD and sound (slot, 1) */
 extern void sub_001A5190(void);          /* momentum gain (record, amount) */
+extern void sub_001A50B0(void);          /* health change (record, delta, flags, extra) */
+extern void sub_001B3CA0(void);          /* actor state transition (record, state) */
 extern void sub_00014C20(void);          /* thiscall on a profile slot, after a style change */
 
 static const char *const k_targets[] = { "off", "player 1", "every player", "everyone", NULL };
 static const char *const k_sizes[] = { "normal", "giant", "tiny", NULL };
 
-static volatile int s_health, s_blazin, s_no_regen, s_size, s_hero = -1;
+static volatile int s_blazin, s_no_regen, s_size, s_hero = -1;
+static volatile LONG s_health, s_instant_ko;
 static int s_log = -1, s_probe = -1, s_verbose;
 static volatile int s_in_story;
 
@@ -116,16 +130,18 @@ void cheats_apply_settings(void)
 {
     static int logged = -1;
     int key;
-    s_health = recomp_settings_get("cheats", "infinite_health", 0);
+    int health = recomp_settings_get("cheats", "infinite_health", 0);
+    InterlockedExchange(&s_health, health);
+    InterlockedExchange(&s_instant_ko, recomp_settings_get("cheats", "instant_ko", 0));
     s_blazin = recomp_settings_get("cheats", "max_blazin", 0);
     s_no_regen = recomp_settings_get("cheats", "no_regen", 0);
     s_size = recomp_settings_get("cheats", "fighter_size", 0);
     s_hero = recomp_settings_get("cheats", "story_hero", -1);
-    key = s_health | s_blazin << 4 | s_no_regen << 8 | s_size << 12 | (s_hero + 1) << 16;
+    key = health | s_blazin << 4 | s_no_regen << 8 | s_size << 12 | (s_hero + 1) << 16;
     if (key != logged) {
         logged = key;
         fprintf(stderr, "[CHEAT] infinite_health=%s max_blazin=%s no_regen=%d fighter_size=%s story_hero=%d\n",
-                k_targets[s_health & 3], k_targets[s_blazin & 3], s_no_regen, k_sizes[s_size % 3], s_hero);
+                k_targets[health & 3], k_targets[s_blazin & 3], s_no_regen, k_sizes[s_size % 3], s_hero);
     }
 }
 
@@ -143,12 +159,14 @@ static float getf(uint32_t va)
     return f;
 }
 
-static void setf(uint32_t va, float f)
+static uint32_t float_word(float f)
 {
     uint32_t bits;
     memcpy(&bits, &f, sizeof bits);
-    MEM32(va) = bits;
+    return bits;
 }
+
+static void setf(uint32_t va, float f) { MEM32(va) = float_word(f); }
 
 /* A guest pointer worth following: the image and its data, or the contiguous heap at 0x80000000. */
 static int guest_ptr(uint32_t v)
@@ -172,6 +190,207 @@ static int targets(int who, int slot)
         if (active(i) && !is_cpu(i))
             return 0;
     return 1;
+}
+
+/* Both hooks run on the game thread. The request lives for one screen tick
+ * and the whole hold state is cleared before the game builds another match. */
+enum { KO_NEEDS_RELEASE, KO_READY, KO_HOLDING };
+enum { ACTOR_IDLE = 1, ACTOR_BLOCK_START = 2, ACTOR_KO = 24 };
+enum { FIGHT_TEAM = 0x02, FIGHT_FREE_FOR_ALL = 0x08, FIGHTER_TEAM = 0x04 };
+static struct {
+    uint64_t since;
+    unsigned focus_epoch;
+    uint32_t pending_pause;
+    unsigned remaining_opponents, knocked_out;
+    int hold;
+} s_ko;
+
+void cheats_instant_ko_cancel(void)
+{
+    s_ko.hold = KO_NEEDS_RELEASE;
+    s_ko.pending_pause = 0;
+    s_ko.remaining_opponents = 0;
+}
+
+static int ko_input_available(void)
+{
+    return InterlockedCompareExchange(&s_instant_ko, 0, 0) &&
+           !xbox_HostInputUiActive() && !pc_ui_overlay_open();
+}
+
+static int ko_match_active(void)
+{
+    uint32_t state = MEM32(0x00376F80u);   /* fight update states that run simulation */
+    return (state == 5u || state == 8u) && MEM32(G_PHASE) == 1 &&
+           !(MEM8(G_PAUSE_FLAGS) & 0x60u);
+}
+
+void cheats_instant_ko_tick(uint32_t screen, uint32_t pause_offset)
+{
+    s_ko.pending_pause = 0;
+    if (!ko_input_available()) {
+        cheats_instant_ko_cancel();
+        return;
+    }
+
+    unsigned focus = pc_input_focus_epoch();
+    uint32_t manager = MEM32(0x002FB1A4u);
+    uint32_t pause = MEM32(screen + pause_offset);
+    InputRaw pad;
+    if (focus != s_ko.focus_epoch || (focus & 1u) || !manager ||
+        MEM32(manager + 0x18u) != screen || MEM8(manager + 0x21u) ||
+        MEM32(manager + 0x24u) || MEM32(screen + 0x24u) || !pause ||
+        MEM32(pause + 0x24u) || !ko_match_active() ||
+        MEM32(G_PAD_INDEX) != 0 || !xbox_HostInputRawPad(0, &pad)) {
+        s_ko.focus_epoch = focus;
+        cheats_instant_ko_cancel();
+        return;
+    }
+
+    int right_buttons = pad.src[INPUT_SRC_RIGHT_STICK_CLICK] >= 16384 &&
+                        pad.src[INPUT_SRC_RIGHT_SHOULDER] >= 16384;
+    if (right_buttons && pad.src[INPUT_SRC_LEFT_SHOULDER] >= 16384) {
+        cheats_instant_ko_cancel(); /* Quick Rematch takes precedence. */
+        return;
+    }
+    if (s_ko.remaining_opponents) {
+        s_ko.pending_pause = pause;
+        return;
+    }
+    if (!right_buttons || pad.src[INPUT_SRC_RIGHT_TRIGGER] < 16384) {
+        s_ko.hold = KO_READY;
+        return;
+    }
+
+    uint64_t now = GetTickCount64();
+    if (s_ko.hold == KO_READY) {
+        s_ko.hold = KO_HOLDING;
+        s_ko.since = now;
+    } else if (s_ko.hold == KO_HOLDING && now - s_ko.since >= 1000) {
+        s_ko.pending_pause = pause;
+    }
+}
+
+static int ko_fighter_alive(uint32_t fighter)
+{
+    /* The result recorder marks losers in the high byte, even when the
+     * original defeat reason has been cleared. */
+    return !MEM8(fighter + F_DEFEAT) && !(MEM8(fighter + F_DEFEAT + 1) & 2u) &&
+           getf(fighter + F_HEALTH) > 0.0f;
+}
+
+static unsigned ko_opponents(uint32_t mode)
+{
+    if (!active(2) && !active(3)) {
+        int duel = mode == 2u || mode == 5u || mode == 21u || (mode == 9u && cheats_in_story());
+        return duel && !MEM32(G_RESULTS) && MEM32(record(1) + F_SLOT) == 1 && is_cpu(1) ? 2u : 0u;
+    }
+    unsigned rules = MEM8(G_FIGHT_RULES) & (FIGHT_TEAM | FIGHT_FREE_FOR_ALL);
+    if (mode != 2u || (rules != FIGHT_TEAM && rules != FIGHT_FREE_FOR_ALL) ||
+        MEM32(record(1) + F_SLOT) != 1 || MEM32(record(2) + F_SLOT) != 2 ||
+        MEM32(record(3) + F_SLOT) != 3)
+        return 0;
+
+    unsigned opponents = 0, opposing_fighters = 0;
+    unsigned player_side = MEM8(record(0) + F_CONTROL) & FIGHTER_TEAM;
+    for (int slot = 1; slot < SLOTS; ++slot) {
+        unsigned side = MEM8(record(slot) + F_CONTROL) & FIGHTER_TEAM;
+        if (rules == FIGHT_FREE_FOR_ALL || side != player_side) {
+            ++opposing_fighters;
+            if (is_cpu(slot))
+                opponents |= 1u << slot;
+        }
+    }
+    return rules == FIGHT_FREE_FOR_ALL || opposing_fighters == 2 ? opponents : 0;
+}
+
+static int ko_fighter_idle(uint32_t fighter)
+{
+    return MEM32(fighter + F_STATE) == ACTOR_IDLE && !(MEM8(fighter + F_BLAZIN) & 2u);
+}
+
+static int knock_out_opponent(int slot, uint32_t mode)
+{
+    uint32_t opponent = record(slot);
+    float health = getf(opponent + F_HEALTH), capacity = getf(opponent + F_HEALTH_MAX);
+    if (!isfinite(health) || !isfinite(capacity) || health <= 0.0f ||
+        health > capacity || capacity > 10000.0f)
+        return 0;
+    s_ko.knocked_out |= 1u << slot;
+    fprintf(stderr, "[CHEAT-KO] Applying to CPU slot %d in match type %u\n", slot, mode);
+    double fp[8];
+    memcpy(fp, g_fp_stack, sizeof fp);
+    int cmp = g_fp_cmp;
+    uint16_t cc = g_fp_cc;
+    const uint32_t damage[] = {opponent, float_word(-health - 1.0f), 0, 0};
+    guest_call(sub_001A50B0, 0, 4, damage);
+    if (getf(opponent + F_HEALTH) == 0.0f) {
+        defjam_test_instant_ko(slot);
+        const uint32_t state[] = {opponent, ACTOR_KO};
+        guest_call(sub_001B3CA0, 0, 2, state);
+    }
+    memcpy(g_fp_stack, fp, sizeof fp);
+    g_fp_cmp = cmp;
+    g_fp_cc = cc;
+    return 1;
+}
+
+static void apply_instant_ko(void)
+{
+    uint32_t pause = s_ko.pending_pause;
+    if (!pause)
+        return;
+    s_ko.pending_pause = 0;
+    uint32_t player = record(0);
+    if (!ko_input_available() || pc_input_focus_epoch() != s_ko.focus_epoch ||
+        MEM32(pause + 0x24u) || !ko_match_active() || MEM32(player + F_SLOT) != 0 ||
+        is_cpu(0) || !ko_fighter_alive(player)) {
+        cheats_instant_ko_cancel();
+        return;
+    }
+
+    uint32_t mode = MEM32(G_MATCH_TYPE);
+    unsigned opponents = ko_opponents(mode) & ~s_ko.knocked_out;
+    if (s_ko.remaining_opponents)
+        opponents &= s_ko.remaining_opponents;
+    int health_setting = InterlockedCompareExchange(&s_health, 0, 0);
+    for (int slot = 1; slot < SLOTS; ++slot) {
+        unsigned bit = 1u << slot;
+        if (!(opponents & bit))
+            continue;
+        if (!ko_fighter_alive(record(slot))) {
+            opponents &= ~bit;
+        } else if (targets(health_setting, slot)) {
+            cheats_instant_ko_cancel();
+            fprintf(stderr, "[CHEAT-KO] Refused: opposing CPUs have infinite health\n");
+            return;
+        }
+    }
+    if (!opponents) {
+        cheats_instant_ko_cancel();
+        return;
+    }
+
+    /* A completed hold in a four-fighter match requests all current targets.
+     * Let their moves finish without requiring the buttons to stay down. */
+    if (active(2) && active(3)) {
+        s_ko.hold = KO_NEEDS_RELEASE;
+        s_ko.remaining_opponents = opponents;
+    }
+
+    /* The default chord opens a block stance. Wait out paired moves and give
+     * the retail simulation a step to record each elimination before the next. */
+    uint32_t player_state = MEM32(player + F_STATE);
+    if ((player_state != ACTOR_IDLE && player_state != ACTOR_BLOCK_START) ||
+        (MEM8(player + F_BLAZIN) & 2u))
+        return;
+    for (int slot = 1; slot < SLOTS; ++slot) {
+        if ((opponents & (1u << slot)) && ko_fighter_idle(record(slot)) &&
+            knock_out_opponent(slot, mode)) {
+            s_ko.remaining_opponents &= ~(1u << slot);
+            return;
+        }
+    }
 }
 
 static int slot_of(uint32_t r)
@@ -222,12 +441,13 @@ static void apply_size(void)
 void cheats_fight_step(void)
 {
     int slot;
+    int health = InterlockedCompareExchange(&s_health, 0, 0);
     s_steps++;
     if (MEM32(G_PHASE) == 1)
         s_fighting++;
     for (slot = 0; slot < SLOTS; slot++) {
         uint32_t r = record(slot);
-        if (targets(s_health, slot) && getf(r + F_HEALTH) > 0.0f) {
+        if (targets(health, slot) && getf(r + F_HEALTH) > 0.0f) {
             MEM32(r + F_HEALTH_TANK) = MEM32(r + F_HEALTH_MAX);
             MEM32(r + F_HEALTH) = MEM32(r + F_HEALTH_MAX);
         }
@@ -253,6 +473,7 @@ void cheats_fight_step(void)
         }
     }
     apply_size();
+    apply_instant_ko();
     if (log_enabled() && (s_steps % 60 == 1 || (s_verbose && s_steps % 10 == 0))) {
         char line[512];
         size_t len = (size_t)snprintf(line, sizeof line, "[CHEAT] step %lld phase %u", s_steps, MEM32(G_PHASE));
@@ -276,7 +497,7 @@ void cheats_health_change(void)
     int slot = slot_of(r);
     if (slot < 0)
         return;
-    if (delta < 0.0f && targets(s_health, slot))
+    if (delta < 0.0f && targets(InterlockedCompareExchange(&s_health, 0, 0), slot))
         setf(g_esp + 8, 0.0f);
     else if (delta > 0.0f && s_no_regen && MEM32(g_esp) == REGEN_RETURN)
         setf(g_esp + 8, 0.0f);
@@ -445,6 +666,8 @@ void cheats_on_funccall(const char *text)
 void cheats_match_start(void)
 {
     int slot;
+    cheats_instant_ko_cancel();
+    s_ko.knocked_out = 0;
     s_steps = s_fighting = 0;
     if (!log_enabled())
         return;

@@ -34,6 +34,21 @@ Bumper** (**R3 + L1 + R1**) for one second on one controller. Any player can
 open the confirmation. **Yes** restarts the fight. **No** returns to the pause
 menu in the current fight.
 
+## Instant KO
+
+Turn on **Instant KO shortcut** under **Cheats**, then hold **Right Stick
+Click + Right Bumper + Right Trigger** (**R3 + R1 + R2**) together for one second
+on the Player 1 controller. The shortcut targets the CPU in supported duels,
+every opposing CPU in Four Way Free For All, and only opposing CPUs in 2v2
+Team Match. The shortcut spares human fighters and teammates.
+
+Each KO happens when Player 1 is idle or starting a block and the target is
+idle. In a duel, keep holding through busy moves. In four-player matches, a
+completed hold targets all eligible CPUs and lets busy moves finish after
+you release the buttons. A cinematic, pause or loss of focus cancels the
+request. The game records the eliminations and handles the results. Story
+wins and rewards can be saved as usual.
+
 ## Troubleshooting
 
 - **A pad is not seen.** Look for `[INPUT] ... pad(s) found` in `logs/run-*.log.err`. A pad that
