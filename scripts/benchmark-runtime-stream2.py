@@ -204,7 +204,7 @@ def main():
     out = ROOT / 'logs/stream2' / a.label
     env = dict(scene.PROFILES['stress'], RECOMP_RECORD='1', RECOMP_RECORD_FPS='0',
                RECOMP_PRESENT_PACING='1', RECOMP_D3D11_SHADER_CACHE='0',
-               RECOMP_D3D11_STATE_CACHE='0', RECOMP_FENCE_WAIT='0', RECOMP_FENCE_HOLD='1', RECOMP_STREAM2_STATS='1')
+               RECOMP_D3D11_STATE_CACHE='0', RECOMP_D3D_HLE_BULK='0', RECOMP_FENCE_WAIT='0', RECOMP_FENCE_HOLD='1', RECOMP_STREAM2_STATS='1')
     overrides = {}
     for item in a.env:
         key, sep, value = item.partition('=')

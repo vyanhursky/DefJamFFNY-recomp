@@ -60,7 +60,7 @@ def main():
     ap.add_argument('--scenario', action='store_true', help='forward remaining arguments to scenario_suite.py instead of regress.py')
     args, forward = ap.parse_known_args()
     flags = dict(RECOMP_D3D11_STATE_CACHE='1', RECOMP_D3D11_SHADER_CACHE='1',
-                 RECOMP_FENCE_WAIT='0', RECOMP_FENCE_HOLD='1', RECOMP_STREAM2_STATS='1')
+                 RECOMP_D3D_HLE_BULK='0', RECOMP_FENCE_WAIT='0', RECOMP_FENCE_HOLD='1', RECOMP_STREAM2_STATS='1')
     for item in args.env:
         name, sep, value = item.partition('=')
         if not sep or not name.startswith('RECOMP_'):

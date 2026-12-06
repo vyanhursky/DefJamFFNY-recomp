@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.3.2: ⏳ release approved for #338 and #339, toolkit `372b899`. macOS has passing evidence for 21/21 checks; the owner confirmed the hair fix in a Steam Deck play-test. See D512–D517 for qualifications and the publication gate.
+- v1.3.2: ⏳ four-feature RC (#338, #339, #306, #322), toolkit `0471f2e`. Fence waits and both packet batches default on across all platforms. Updated-candidate checks pending in #340 (D518).
 
 - v1.3.1: ✅ published stable/Latest at 2026-12-04T16:25:47Z, annotated tag at `0b7957d`. Quick Rematch only (#262 via #335, linked issue #120 closed), toolkit `372b899`. Mac 21 checks qualified after focused replay and input retries, owner controller playtest passed, Mac packaged fresh install and Clean Update passed with 15 save/settings files preserved. CI 35/35, tagged workflow 37/37, nine assets verified, Pages 47376012061 passed. Windows and Steam Deck/Linux native checks and Windows install/update waived by the owner. See D504–D511.
 
@@ -679,6 +679,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D515 | 2026-12-06 | Transfer bounded luminance detail for recolored retail part 210 RGB (#339). | The dyed native hue is preserved and existing alpha, authored fighter and unrelated palette paths keep their behavior. |
 | D516 | 2026-12-06 | The owner selected #338 and #339 for v1.3.2. The candidate keeps toolkit `372b899`. | Both exact feature heads use the same published toolkit commit. |
 | D517 | 2026-12-06 | The owner approved shipping v1.3.2 with the macOS evidence and his Steam Deck Story hair-dye play-test. | The owner waived the automated Windows and Steam Deck/Linux native regressions and the Windows fresh-install and Clean Update checks for v1.3.2. Candidate CI and the tagged app verification remain required. |
+| D518 | 2026-12-06 | Expand v1.3.2 to #338, #339, #306 and #322. Default fence waiting and both packet batches on for Windows, macOS and Linux, preserving independent environment overrides. | Owner selected the stack after a solid 60 FPS Powerplant FFA and smooth menu on Steam Deck. Mac and Deck timing and historical #98 qualifications are recorded on the feature PRs. Another agent will qualify the expanded RC. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -728,7 +729,7 @@ defjam-recomp/
 
 ## 5. Open questions for Vlad
 
-- The owner approved publishing v1.3.2 under D517. Any further play-test reports go to the linked feature PRs or GitHub issues.
+- The four-feature v1.3.2 candidate is awaiting the assigned test pass (D518). See release PR #340 for the build and test handoff.
 
 - v1.3.1 is published (D511). The platform waiver is in D509. The next milestone is v1.4.0.
 
@@ -763,7 +764,6 @@ Upstream PR submissions still need the owner's separate approval.
 
 > Recent entries only; older entries remain unchanged in the local `docs/worklog/` archive.
 
-- 2026-11-29 00:05 — D500: v1.3.0 candidate #329 macOS-qualified (M1 Pro, macOS 26.7.3, Apple Clang 21, posix-release). Full regress 17/21 (regress-20261128-215419.txt): m2/launcher = known non-code 0x81000344 @0x0027EC6E (D441) on the first two boots after a build, both pass on rerun, 0 in 20-boot soak; crib/gym had no prepared fixture, then 2/2 on logs/fixtures/mac-story-aaa. Repeat 80/1800 golden. 50-min idle: 21 attract loops, no stall, 30 MB log. Photo probes 5/5 + default ~/Pictures write. Mac optimize apply implemented (D500). CI 35/35 at 4741ee2; CI app: v1.2.4 install 223 s, update 107 s (22 files identical), app Optimize 5.26 GB→15.4 MB identical, refusals with 1.3.0/1.2.4 running, game waits on lock, uninstall backup 1.2 MB, restore→m4a+fight, fresh install 221 s, full-volume/killed backups keep everything.
 - 2026-11-29 20:00 — D501: v1.3.0 candidate #329 Linux/Steam Deck-qualified (SteamOS, `posix-release`, bundled Zig 0.17.0, headless gamescope 1280x800). Full regress 18/21 (replay 79 vs 80 = #98; crib/gym needed a prepared fixture, then 2/2); repeat 691 = #98, replay+repeat `--isolate-crowd` 2/2 golden; two-matches 35/36 (D479); combat 28/28, versus 27/27. 51-min idle: 22 attract loops, 31 MB log, no hang. Photo probes 5/5 + default XDG Pictures write. Real installs through the CI-built app: fresh 535 s, update 530 s (14 files identical), Optimize 5.24 GB -> 1.2 MB identical (Linux apply enabled, D501), uninstall backup identical/1.2 MB, restore into a path with an accent + Play, SIGKILL and write-failure backups kept everything.
 - 2026-11-30 11:10 — D502: v1.3.0 final Windows re-test at `5ef7fcb`. LLVM 6/6 (regress-20261129-203251.txt), MSVC 4/4 (-204503), Photo controller/entrance, disk tests 31 passed/4 skipped, unit 3,046/72/0, CI 36/36. CI app (SHA-256 ba0eed70…): fresh install `e1 Café` 403 s, v1.2.4→1.3.0 + Optimize 5.24 GB→1,222,218 B identical. Clean VM (Windows 11 25H2 eval, offline, standard user, no VS/SDK/CMake): setup 700 s, Play started the game. Two earlier VM attempts never booted (host-side bcdboot c0000035), no release evidence. VM deleted. Play-test waived by the owner; #331 opened for D441.
 - 2026-11-30 12:10 — D503: v1.3.0 stable/Latest published 2026-11-30T18:53:55Z; #329 merged 67ce243, annotated tag, Source release 46483097962 37/37 (one rerun: macOS runner never assigned), nine assets verified (digests, sidecars, provenance, game-free inventories), Pages 46489444353 from main, milestone 18 closed, v1.4.0 opened, #290/#300/#301/#303/#313 merged, #331 opened (D441), #330 commented and open, `v1.3.0-rc.1-issue330` and tag deleted.
@@ -772,11 +772,10 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-04 09:25 — D511: published v1.3.1 at 2026-12-04T16:25:47Z; #335 merged `0b7957d`, toolkit `372b899`. Source 47372667590 37/37, nine digests/checksums/provenance verified. Pages 47376012061 passed. Mac fresh 235.6 s, previous 223.9 s, Clean Update 111.8 s, three title boots, 15 protected files byte-identical. Mac install receipt `logs/qualification-apps/macos-real-install-receipt.json`.
 - 2026-12-06 07:44 — D512–D516: prepared v1.3.2 with #338 at d3b9420 and #339 at 3995460, toolkit 372b899. macOS hair adapter 12/12, seven Ultra and seven original dye captures with byte-identical save restoration (run-20261206-093555.log.err and run-20261206-093758.log.err). Combined release qualification below.
 - 2026-12-06 — D517: candidate `bce87af`, toolkit `372b899`, native macOS arm64 `posix-release` stock regression 19/21 first pass (`regress-20261206-104053.txt`). M2 hit D441 and Intro met an existing AAA save. Both passed with a fresh isolated save root (`regress-20261206-140447.txt`), leaving passing evidence for all 21. Hosted CI 36/36 and the three candidate apps and sidecars verified. The owner confirmed the hair-dye fix on Steam Deck and approved shipping with the documented coverage.
+- 2026-12-06 15:36 — D518: expanded #340 from two to four features with #306 and #322, toolkit 0471f2e. Mac and Deck combined scene CPU reductions 48–62% and 36–49%; owner confirmed Powerplant FFA at 60 FPS on the installed Deck playtest. Updated RC testing handed off separately.
 
 ## 7. Hand-off
 
-### v1.3.2 release candidate — 2026-12-06
+### v1.3.2 four-feature candidate — 2026-12-06
 
-Milestone v1.3.2 (#23) contains the Instant KO shortcut (#338, `d3b9420`) and the Story hair-color fix (#339, `3995460`). Both were merged into `release/v1.3.2` with merge commits. Toolkit pin remains `372b899`. v1.3.1 is still stable/Latest.
-
-Release PR #340 holds the qualification evidence and the D517 decision. Merge it to `main` after final CI, then create the annotated `v1.3.2` tag at the merge commit. Verify all nine game-free assets from the tagged Source release workflow before publishing the draft as stable/Latest. Keep the initial macOS report and its focused retry together as the native acceptance record.
+Test `release/v1.3.2` from PR #340 with recursive toolkit `0471f2e`. #338 and #339 are joined by #306 and #322. Ordinary game startup supplies RECOMP_FENCE_WAIT=1 and RECOMP_D3D_HLE_BULK=3 on all platforms. Exercise the unset defaults and each explicit zero independently. Validate the packaged build, Instant KO in a Powerplant FFA with the stack enabled, Story hair dye, replay and save restoration. Record the actual commit, effective flags and results in #340. Preserve the two-feature candidate evidence under D517 and the known Linux #98 replay qualification. Publication follows qualification of the expanded candidate.
