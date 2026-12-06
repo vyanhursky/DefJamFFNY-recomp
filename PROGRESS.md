@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.3.2: ⏳ four-feature RC (#338, #339, #306, #322), toolkit `c42f50d`. Fence waits and both packet batches default on across all platforms. Updated-candidate checks are tracked in #340 (D518–D519).
+- v1.3.2: ⏳ #338, #339, #306 and #322 qualified on macOS (21/21), with the owner's four-PR Steam Deck play-test. Toolkit `c42f50d`. Release evidence and publication are tracked in #340 (D518–D520).
 
 - v1.3.1: ✅ published stable/Latest at 2026-12-04T16:25:47Z, annotated tag at `0b7957d`. Quick Rematch only (#262 via #335, linked issue #120 closed), toolkit `372b899`. Mac 21 checks qualified after focused replay and input retries, owner controller playtest passed, Mac packaged fresh install and Clean Update passed with 15 save/settings files preserved. CI 35/35, tagged workflow 37/37, nine assets verified, Pages 47376012061 passed. Windows and Steam Deck/Linux native checks and Windows install/update waived by the owner. See D504–D511.
 
@@ -681,6 +681,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D517 | 2026-12-06 | The owner approved shipping v1.3.2 with the macOS evidence and his Steam Deck Story hair-dye play-test. | The owner waived the automated Windows and Steam Deck/Linux native regressions and the Windows fresh-install and Clean Update checks for v1.3.2. Candidate CI and the tagged app verification remain required. |
 | D518 | 2026-12-06 | Expand v1.3.2 to #338, #339, #306 and #322. Default fence waiting and both packet batches on for Windows, macOS and Linux, preserving independent environment overrides. | Owner selected the stack after a solid 60 FPS Powerplant FFA and smooth menu on Steam Deck. Mac and Deck timing and historical #98 qualifications are recorded on the feature PRs. Another agent will qualify the expanded RC. |
 | D519 | 2026-12-06 | Advance the v1.3.2 toolkit pin to `c42f50d` for a Windows D3D8 test-fixture header fix. | LLVM-MinGW rejected the undeclared anisotropy API in `test_states.c`. The test includes the existing API declaration. The toolkit delta from the tested `0471f2e` is restricted to the Windows test source, so the game runtime and lift inputs carry forward. |
+| D520 | 2026-12-06 | The owner tested a build with all four PRs on Steam Deck and requested release after a full native Mac regression. | The Apple Silicon `posix-release` run on `0cb5607` and toolkit `0471f2e` passed 21/21. The published toolkit pin `c42f50d` adds only the D519 Windows test-fixture declaration. Windows has hosted build and fixture coverage. Steam Deck coverage for the combined candidate is the owner's play-test. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -730,7 +731,7 @@ defjam-recomp/
 
 ## 5. Open questions for Vlad
 
-- The four-feature v1.3.2 candidate is awaiting the assigned test pass (D518). See release PR #340 for the build and test handoff.
+- The owner approved the four-feature v1.3.2 release after the Mac regression (D520). See release PR #340 for the candidate and package evidence.
 
 - v1.3.1 is published (D511). The platform waiver is in D509. The next milestone is v1.4.0.
 
@@ -774,9 +775,12 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-06 07:44 — D512–D516: prepared v1.3.2 with #338 at d3b9420 and #339 at 3995460, toolkit 372b899. macOS hair adapter 12/12, seven Ultra and seven original dye captures with byte-identical save restoration (run-20261206-093555.log.err and run-20261206-093758.log.err). Combined release qualification below.
 - 2026-12-06 — D517: candidate `bce87af`, toolkit `372b899`, native macOS arm64 `posix-release` stock regression 19/21 first pass (`regress-20261206-104053.txt`). M2 hit D441 and Intro met an existing AAA save. Both passed with a fresh isolated save root (`regress-20261206-140447.txt`), leaving passing evidence for all 21. Hosted CI 36/36 and the three candidate apps and sidecars verified. The owner confirmed the hair-dye fix on Steam Deck and approved shipping with the documented coverage.
 - 2026-12-06 15:36 — D518: expanded #340 from two to four features with #306 and #322, toolkit 0471f2e. Mac and Deck combined scene CPU reductions 48–62% and 36–49%; owner confirmed Powerplant FFA at 60 FPS on the installed Deck playtest. Updated RC testing handed off separately.
+- 2026-12-06 — D519–D520: four-feature arm64 `posix-release` build `0cb5607`, toolkit `0471f2e`, passed 21/21 stock checks in 47 minutes (`regress-20261206-163152.txt`). Passed three reference frames, combat 28/28, Versus 27/27, replay 80 records over 1,800 steps, Story intro and existing-profile routes, three boots and input trace. The disposable Story and Intro saves were restored. The owner played all four features on Steam Deck. Hosted CI passed on the test-only pin `c42f50d`.
 
 ## 7. Hand-off
 
-### v1.3.2 four-feature candidate — 2026-12-06
+### v1.3.2 release gate — 2026-12-06
 
-Test `release/v1.3.2` from PR #340 with recursive toolkit `0471f2e`. #338 and #339 are joined by #306 and #322. Ordinary game startup supplies RECOMP_FENCE_WAIT=1 and RECOMP_D3D_HLE_BULK=3 on all platforms. Exercise the unset defaults and each explicit zero independently. Validate the packaged build, Instant KO in a Powerplant FFA with the stack enabled, Story hair dye, replay and save restoration. Record the actual commit, effective flags and results in #340. Preserve the two-feature candidate evidence under D517 and the known Linux #98 replay qualification. Publication follows qualification of the expanded candidate.
+Release PR #340 contains #338, #339, #306 and #322. The combined Mac runtime passed all 21 regression checks before the D519 Windows fixture-only correction. Toolkit `c42f50d` is on `defjam/release-1.3.2`. The owner's Steam Deck play-test covered a build with all four PRs. See D518–D520 and PR #340 for qualification.
+
+Merge #340 with a merge commit after its checks and create the annotated v1.3.2 tag at that commit. Verify all nine game-free assets from the tagged Source release workflow before publishing them as stable/Latest. Use the passing native report without rerunning it for release records or the tag.
