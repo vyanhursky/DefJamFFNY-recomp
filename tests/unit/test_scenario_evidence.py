@@ -252,6 +252,13 @@ def test_combat_passes_on_the_shape_of_a_real_fight():
     assert result['metrics']['winner_is_human'] is False and result['metrics']['loser_health'] == [0]
 
 
+def test_instant_ko_is_excluded_from_unassisted_combat():
+    events = played_fight()
+    events.insert(5, dict(event='instant_ko', match=1, step=17319))
+    checks = statuses(ev.combat_checks(fight_log(events)))
+    assert checks['combat.damage'] == checks['combat.result'] == 'fail'
+
+
 @pytest.mark.parametrize('name,change', [
     ('combat.setup', lambda e: e[1]['fighters'].pop()),                       # a fighter record missing
     ('combat.setup', lambda e: [f.update(cpu=1) for f in e[1]['fighters']]),  # nobody human

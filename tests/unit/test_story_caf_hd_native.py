@@ -29,7 +29,7 @@ static uint32_t word(const uint8_t *p){uint32_t n;memcpy(&n,p,4);return n;}
 static void stop(const char *why){(void)why;abort();}
 static void face_trace(uint32_t visual,uint32_t participant){(void)visual;(void)participant;abort();}
 @OWNERSHIP@
-static int source_alpha_pattern,expect_alpha_pattern;
+static int source_alpha_pattern,expect_alpha_pattern,source_hair_sample;
 static unsigned calls,clears,scale=3,hashes;static int enabled=1,missing=0,indexed;
 int texture_pack_active(void){return enabled;}
 int texture_pack_compositor(const char *kind){assert(!strcmp(kind,"story-caf-v1"));return enabled;}
@@ -39,6 +39,7 @@ uint8_t *texture_pack_source_png(const char *id,uint32_t nw,uint32_t nh,uint32_t
  uint8_t *p=allocate((size_t)*w**h*4);if(!p)return NULL;
  for(unsigned i=0;i<*w**h;i++){p[i*4]=40;p[i*4+1]=80;p[i*4+2]=120;p[i*4+3]=0;
   if(source_alpha_pattern){p[i*4]=p[i*4+1]=p[i*4+2]=0;p[i*4+3]=(uint8_t)((i%*w)*255/(*w-1));}
+  if(source_hair_sample){p[i*4]=8;p[i*4+1]=9;p[i*4+2]=123;p[i*4+3]=60;}
  }return p;
 }
 uint32_t xbox_PhysRamName(uint32_t p){return p+0x4000000;}
@@ -116,6 +117,36 @@ int main(int argc,char **argv){
  assert(story_caf_begin(0x10000));story_caf_resource_data(777,3,output);assert(!s_archive_count);
  story_caf_resource_data(778,3,output);assert(s_archive_count==1);story_caf_end();
  story_caf_resource_reset(778);assert(!s_handle_count);
+ /* Dark-brown dye on a red source: additive RGB would give (32,44,42)
+  * in RGB order. Only indexed retail haircut resources use the dyed hue. */
+ const char *grooming[]={"V2CP_210_0027_A01_01.xsh","V2CP_220_0040_A01_01.xsh","V2CP_141_0001_A01_01.xsh"};
+ const uint8_t unpainted[]={8,9,123,60},hair[]={39,41,48,70},other[]={42,44,32,70};
+ source_hair_sample=1;
+ for(unsigned i=0;i<3;i++){
+  strcpy((char *)XBOX_PTR(path),"assets/v2cp_0.viv|");
+  strcat((char *)XBOX_PTR(path),grooming[i]);
+  MEM32(name)=i==0?0x31303030:0x30303030; /* Exercise a haircut strand entry. */
+  MEM32(pal+16)=0x78900a09;
+  assert(story_caf_begin(0x10000));
+  story_caf_resource_open(777,3,path);story_caf_resource_data(777,3,output);
+  story_caf_lookup(raw,view,name);assert(find(raw)->hair==(i==0));
+  story_caf_convert(raw,0x200000);s=find(0x200000);
+  assert(s && !s->failed && !memcmp(s->image.pixels,unpainted,4));
+  MEM32(pal+16)=0x82352d2b;
+  story_caf_convert(raw,0x200000);s=find(0x200000);
+  assert(s && !s->failed && !memcmp(s->image.pixels,i==0?hair:other,4));
+  story_caf_end();story_caf_resource_close(777,3);
+ }
+ source_hair_sample=0;
+ /* A bright strand caps the shared gain at the dyed colour's headroom. */
+ uint8_t bright[]={170,180,205,99};
+ const uint8_t source[]={20,25,30},dyed[]={125,200,250},bright_result[]={127,204,255,99};
+ recolor_hair(bright,source,dyed);
+ assert(!memcmp(bright,bright_result,4));
+ uint8_t black[]={190,190,190,99};
+ const uint8_t zero[]={0,0,0},black_result[]={0,0,0,99};
+ recolor_hair(black,zero,zero);
+ assert(!memcmp(black,black_result,4));
  /* A real native operation must agree with the independently replayed witness.
   * An unexpected write fails this atlas closed instead of publishing HD RGB. */
  uint32_t layer=0x500000,place=0x510000;bitmap(layer,1,1);

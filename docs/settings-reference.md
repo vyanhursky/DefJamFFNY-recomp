@@ -61,9 +61,9 @@ line turns it on for one run. Every key here is read at start-up.
 ## [cheats]
 
 Cheats for issue [#71](https://github.com/vyanhursky/DefJamFFNY-recomp/issues/71), on the **Cheats** page of
-the launcher and the in-game overlay. All are off by default and apply as they change. None of them is ever
-saved into a profile; the Story one-shots that do change the profile are buttons in the overlay, not
-settings (see [Launcher and overlay](launcher-and-overlay.md#cheats)). [How they work](research/cheat-menu.md).
+the launcher and the in-game overlay. All are off by default and apply as they change. Settings live in
+`settings.ini`. Instant KO wins and Story profile one-shots can affect saved progress.
+[Launcher and overlay](launcher-and-overlay.md#cheats) · [How they work](research/cheat-menu.md)
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -71,6 +71,7 @@ settings (see [Launcher and overlay](launcher-and-overlay.md#cheats)). [How they
 | `max_blazin` | `off` | The momentum meter stays full and Blazin' is always ready for the same choice of fighters; start it as usual. It fills five seconds into a fight. Env `RECOMP_CHEAT_MAX_BLAZIN`. |
 | `no_regen` | `false` | No fighter gets health back by itself during a fight. Env `RECOMP_CHEAT_NO_REGEN`. |
 | `fighter_size` | `normal` | `giant` or `tiny` fighters. Only the picture changes: reach and collision stay the same. Env `RECOMP_CHEAT_FIGHTER_SIZE`. |
+| `instant_ko` | `false` | Let Player 1 hold R3 + R1 + R2 for one second to knock out opposing CPUs in supported duels, Four Way Free For All and 2v2 Team Match. Env `RECOMP_CHEAT_INSTANT_KO`. |
 | `story_hero` | `-1` | In Story fights, play as another fighter, with that fighter's look and moves, instead of your created fighter: the fighter's `<ID>` from `fighter.xml` (the launcher lists them by name), `-1` off. Cutscenes, the crib and the shops still show your own fighter. Env `RECOMP_CHEAT_STORY_HERO`. |
 
 ## [display]

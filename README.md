@@ -119,6 +119,8 @@ the older [setup installers](docs/setup-installer.md) remain available on earlie
 [Build and play](docs/build-and-play.md) for Windows or
 [Build on macOS and Linux](docs/build-macos-linux.md).
 
+[v1.3.2](docs/releases/v1.3.2.md) reduces CPU use with fence waiting and packet batching on all three platforms, adds an opt-in Instant KO shortcut, and fixes dyed hair streaks in Story HD textures.
+
 [v1.3.1](docs/releases/v1.3.1.md) adds a one-second controller shortcut to confirm a Quick Rematch during a fight.
 
 [v1.3.0](docs/releases/v1.3.0.md) removes the Build Tools requirement on Windows, installs into one folder there, reclaims unused save space and adds a controller Photo Mode.

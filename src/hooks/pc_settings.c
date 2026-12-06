@@ -279,6 +279,11 @@ static void supply_runtime_defaults(void)
     for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
         if (!getenv(names[i]))
             _putenv_s(names[i], "1");
+    /* Fence notifications and both packet batches are independently overridable. */
+    if (!getenv("RECOMP_FENCE_WAIT"))
+        _putenv_s("RECOMP_FENCE_WAIT", "1");
+    if (!getenv("RECOMP_D3D_HLE_BULK"))
+        _putenv_s("RECOMP_D3D_HLE_BULK", "3");
     /* The 64 MiB contiguous window, where this title keeps textures and vertex
      * data, is a bump allocator that never frees unless reclaim is on. A long
      * session ran it dry (576 "[CONTIG] arena exhausted" lines across a match

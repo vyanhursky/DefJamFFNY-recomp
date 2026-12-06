@@ -54,7 +54,12 @@ opacity controls its blend into the host RGB image. The current native palette
 delta relative to the retained original palette is applied to RGBA, so palette
 selection remains native without discarding subtexel ink. Source images already
 held at native alpha therefore retain that alpha after palette adjustment.
-Host RGB retains the selected PNG detail. Registration uses
+For recolored indexed haircut sources tracked by their retail part 210 resource
+names, the dyed native RGB supplies the hue. A bounded luminance ratio transfers
+the selected PNG's strand detail onto that color, with a shared gain cap to
+prevent a single channel from clipping. This covers scalp and strand maps.
+The existing per-channel delta applies to other source RGB and to layer alpha.
+Registration uses
 `xbox_PhysRamName` on the actual final pixel allocation, with its native format
 and dimensions; native texture coordinates and allocation sizes remain intact.
 Mipmaps use independent channels. The existing explicit added-fighter HD recipe

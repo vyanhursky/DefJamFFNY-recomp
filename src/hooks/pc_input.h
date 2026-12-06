@@ -54,6 +54,8 @@ void pc_input_host_wheel(int notches);
 
 /* Tell the layer whether the window has the focus right now (at creation). */
 void pc_input_set_focus(int focused);
+/* Focus generation for in-game holds, odd while the window lacks focus. */
+unsigned pc_input_focus_epoch(void);
 
 /* The virtual-key code a key message is for, with Shift, Ctrl and Alt resolved to the
  * side that was pressed (VK_LSHIFT and so on). Used to learn a key for a binding. */

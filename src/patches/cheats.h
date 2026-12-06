@@ -51,6 +51,8 @@ uint32_t cheats_style_table_index(int main_style, int hybrid1, int hybrid2);
 
 /* Guest hooks (src/recomp_manual.c). */
 void cheats_fight_step(void);                    /* sub_00087700_enter: one simulation step */
+void cheats_instant_ko_tick(uint32_t screen, uint32_t pause_offset);
+void cheats_instant_ko_cancel(void);             /* photo mode freezes the fight screen */
 void cheats_health_change(void);                 /* sub_001A50B0_enter: health += delta */
 void cheats_match_start(void);                   /* sub_001A4D90_enter: the match is being built */
 void cheats_game_tick(void);                     /* sub_00077040_enter: the module manager, every frame */

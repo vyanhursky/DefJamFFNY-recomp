@@ -8,8 +8,8 @@ static const char *const k_sizes[] = { "normal", "giant", "tiny", NULL };
 size_t cheats_settings(RecompSetting *out, size_t max)
 {
     size_t n = 0;
-    if (max < 5) return 0;
-    memset(out, 0, sizeof(*out) * 5);
+    if (max < 6) return 0;
+    memset(out, 0, sizeof(*out) * 6);
 #define ADD(...) do { RecompSetting s_ = { __VA_ARGS__ }; out[n++] = s_; } while (0)
     ADD("cheats", "infinite_health", RECOMP_SETTING_ENUM, 0, 0, 0, k_targets, "RECOMP_CHEAT_INFINITE_HEALTH", 0,
         "Cheat: fighters who lose no health. Player 1 is the first fighter on a pad or the keyboard; every player "
@@ -22,6 +22,9 @@ size_t cheats_settings(RecompSetting *out, size_t max)
         "Cheat: no fighter gets health back by itself during a fight. Never saved into a profile.");
     ADD("cheats", "fighter_size", RECOMP_SETTING_ENUM, 0, 0, 0, k_sizes, "RECOMP_CHEAT_FIGHTER_SIZE", 0,
         "Cheat: giant or tiny fighters. Only the picture changes: reach and collision stay as they are.");
+    ADD("cheats", "instant_ko", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, "RECOMP_CHEAT_INSTANT_KO", 0,
+        "Hold R3 + R1 + R2 for one second on the Player 1 controller to knock out opposing CPUs in supported "
+        "duels, Four Way Free For All and 2v2 Team Match. Story wins and rewards can be saved as usual.");
     ADD("cheats", "story_hero", RECOMP_SETTING_INT, -1, -1, CHEAT_FIGHTER_MAX, NULL, "RECOMP_CHEAT_STORY_HERO", 0,
         "Cheat: in Story fights, play as another fighter, with that fighter's look and moves, instead of your "
         "created fighter. The fighter's ID from fighter.xml; -1 is off. Only fights change: cutscenes, the crib "
