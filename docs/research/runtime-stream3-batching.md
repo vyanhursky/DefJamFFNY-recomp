@@ -140,3 +140,14 @@ These combined confirmations ran after the interleaved individual comparisons
 and the correctness checks. Across all 16 measured playbacks the mean frame
 rate was 60.0 FPS, p99 ranged from 18.34 to 18.38 ms, and audio-dry increments
 were zero. Local reports: `logs/stream2/mac-stack{1,2}/summary.json`.
+
+## Steam Deck native qualification, 2026-12-06
+
+The [Deck qualification report](runtime-stream2-deck.md) records the shared
+stacked executable and all arms. Bulk alone reduced process CPU by 9.6% / 8.2%
+(sc00/sc07b); both switches together reduced it by 36.4% / 48.8%. Measured
+p99 remained 17.13–17.17 ms with bulk alone, 17.04–17.08 ms with both.
+All three goldens and both fights passed; plain replay/repeat retain the
+known Deck #98 qualification, while all four isolated replays and two stacked
+repeats matched the existing 79-record golden. Native packet fixtures passed;
+no new runtime defect requiring a patch. Physical Game Mode remains pending.
