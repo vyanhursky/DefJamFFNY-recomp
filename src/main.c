@@ -963,6 +963,15 @@ int main(int argc, char **argv)
     (void)argv;
     return WinMain(GetModuleHandle(NULL), NULL, GetCommandLineA(), SW_SHOW);
 #else
+#if defined(__linux__)
+    /* Owner's Deck playtest build: enable both independently switchable runtime
+     * experiments by default. Explicit environment overrides (including 0)
+     * remain authoritative for A/B testing and emergency fallback. */
+    setenv("RECOMP_FENCE_WAIT", "1", 0);
+    setenv("RECOMP_D3D_HLE_BULK", "3", 0);
+    fprintf(stderr, "[DECK-PLAYTEST] RECOMP_FENCE_WAIT=%s RECOMP_D3D_HLE_BULK=%s\n",
+            getenv("RECOMP_FENCE_WAIT"), getenv("RECOMP_D3D_HLE_BULK"));
+#endif
     pc_settings_set_args(argc, argv);
     {
         /* The window, if there is one, needs this thread; see host_posix.c. */
