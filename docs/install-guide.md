@@ -205,6 +205,10 @@ Open **Help** on Home.
 If setup stops, it tells you why and offers **Try again**, **Change setup options** and **Open log**. Your installed
 game, if you have one, stays unchanged and playable.
 
+The expected SHA-256 of `default.xbe` from the supported USA Xbox release is
+`31cc0d11f7c656b1a6f337fdf7d9bbaac9df11c324a2fb881f7eb639d4be00c2`.
+Compare it with the executable inside your extracted game folder.
+
 See [troubleshooting](troubleshooting.md), then
 [report the problem](https://github.com/vyanhursky/DefJamFFNY-recomp/issues/new/choose) and include the setup log.
 Please don't attach F9 bug bundles, game files or dumps.
