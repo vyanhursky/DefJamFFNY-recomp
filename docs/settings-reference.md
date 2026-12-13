@@ -98,6 +98,17 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 | `color_tint` | `100` | Strength of the colour tint venues and scenes put over the picture (the warm, sepia grade of most fights), 0-100 percent of the game's own; 0 shows the picture untinted. Applies at once. Env `RECOMP_COLOR_TINT`. |
 | `scratches` | `true` | The film scratches some scenes draw over the picture. `false` removes them. Applies at once. Env `RECOMP_SCRATCHES` (`1` on, `0` off). |
 
+## [audio]
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| output | Stereo | Windows only. In **Settings → Interface → Sound**, choose **5.1** for discrete PCM on the default Windows output. The game uses stereo if the endpoint cannot open 5.1. Restart. Env: RECOMP_AUDIO_OUTPUT. |
+
+Configure the default Windows playback device for 5.1 and use its speaker test
+before starting the game. The F1 overlay shows the active output under
+**Interface → Sound**. The game log records whether XAudio2 opened **5.1 PCM**
+or fell back to stereo. Dolby Digital bitstream output is outside this setting.
+
 ## [language]
 
 | Key | Default | Meaning |

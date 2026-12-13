@@ -474,6 +474,10 @@ int pc_settings_init(void)
 
     /* Settings read once at start-up by code that looks at the environment (after the launcher,
      * which may have changed them). */
+#if defined(_WIN32)
+    if (!getenv("RECOMP_AUDIO_OUTPUT") && recomp_settings_get("audio", "output", 0) == 1)
+        _putenv_s("RECOMP_AUDIO_OUTPUT", "5.1");
+#endif
     if (!getenv("RECOMP_GAMMA") && !pc_display("gamma", 1))
         _putenv_s("RECOMP_GAMMA", "0");
 
