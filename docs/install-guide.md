@@ -157,6 +157,10 @@ If you choose **Cancel**, you can run setup again later and it picks up the work
 
 When it finishes, the app tells you the version it installed and offers **Play**.
 
+Setup checks your copy as soon as you choose it. Follow the message under the game-copy
+field if it asks you to extract an archive, convert a compressed image or choose the
+folder that holds `default.xbe`. Setup verifies the full extracted copy before it builds.
+
 ## 4. Play
 
 Home is where the app opens from now on. From here you can open **Settings**, **Controls**, **Mods** and **Help**,

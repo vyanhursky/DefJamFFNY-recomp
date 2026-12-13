@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -29,6 +30,16 @@ def inventory(folder):
             for p in folder.rglob('*') if p.is_file()}
 
 
+def synthetic_xbe():
+    content = bytearray(0x200 + 0xa4)
+    content[:4] = b'XBEH'
+    struct.pack_into('<I', content, 0x104, 0x10000)
+    struct.pack_into('<I', content, 0x118, 0x10200)
+    struct.pack_into('<I', content, 0x208, 0x45410049)
+    struct.pack_into('<I', content, 0x2a0, 1)
+    return bytes(content)
+
+
 def make_fixture(base, target, version, contract):
     target.mkdir()
     for path in base.iterdir():
@@ -44,9 +55,16 @@ def make_fixture(base, target, version, contract):
     (source / 'src/recomp/gen').mkdir(parents=True)
     (source / 'cmake').mkdir()
     shutil.copyfile(base / 'source/cmake/llvm-mingw-x64.cmake', source / 'cmake/llvm-mingw-x64.cmake')
-    (source / 'config/dump-manifest.json').write_text('{}')
+    xbe = synthetic_xbe()
+    (source / 'config/dump-manifest.json').write_text(json.dumps({
+        'title_id': '0x45410049', 'required_paths': ['default.xbe'],
+        'xbe': {'filename': 'default.xbe', 'size': len(xbe), 'sha256': hashlib.sha256(xbe).hexdigest()},
+    }))
+    shutil.copyfile(base / 'source/scripts/dump_preflight.py', source / 'scripts/dump_preflight.py')
     (source / 'scripts/verify-dump.py').write_text(
-        "def verify(root, manifest):\n from pathlib import Path\n return [] if (Path(root)/'default.xbe').read_bytes()==b'synthetic setup fixture' else ['wrong fixture']\n")
+        "def verify(root, manifest):\n import hashlib\n from pathlib import Path\n"
+        " return [] if hashlib.sha256((Path(root)/'default.xbe').read_bytes()).hexdigest()"
+        "==manifest['xbe']['sha256'] else ['wrong fixture']\n")
     (source / 'scripts/pipeline.py').write_text(
         "import sys\nfrom pathlib import Path\nPath(sys.argv[1]+'.state').write_text('verified')\n")
     (source / 'scripts/pipeline-state.py').write_text(
@@ -107,7 +125,7 @@ def main():
     b = make_fixture(base, work / 'payload-b', '0.0.2', contract)
     app, data, dump = (work / name for name in ('app', 'data', 'dump'))
     dump.mkdir()
-    (dump / 'default.xbe').write_bytes(b'synthetic setup fixture')
+    (dump / 'default.xbe').write_bytes(synthetic_xbe())
     (data / 'save').mkdir(parents=True)
     (data / 'save/profile').write_bytes(b'preserve synthetic current progress')
     (data / 'settings.ini').write_bytes(b'; user comments\r\n[controls]\r\ncustom=keep\r\n')
