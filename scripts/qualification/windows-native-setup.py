@@ -12,10 +12,11 @@ import os
 from pathlib import Path
 import platform
 import shutil
-import struct
 import subprocess
 import sys
 import time
+
+from setup_fixture import stage_dump_check, synthetic_xbe
 
 
 def load(name, path):
@@ -28,16 +29,6 @@ def load(name, path):
 def inventory(folder):
     return {p.relative_to(folder).as_posix(): inventory_file(p)
             for p in folder.rglob('*') if p.is_file()}
-
-
-def synthetic_xbe():
-    content = bytearray(0x200 + 0xa4)
-    content[:4] = b'XBEH'
-    struct.pack_into('<I', content, 0x104, 0x10000)
-    struct.pack_into('<I', content, 0x118, 0x10200)
-    struct.pack_into('<I', content, 0x208, 0x45410049)
-    struct.pack_into('<I', content, 0x2a0, 1)
-    return bytes(content)
 
 
 def make_fixture(base, target, version, contract):
@@ -55,16 +46,7 @@ def make_fixture(base, target, version, contract):
     (source / 'src/recomp/gen').mkdir(parents=True)
     (source / 'cmake').mkdir()
     shutil.copyfile(base / 'source/cmake/llvm-mingw-x64.cmake', source / 'cmake/llvm-mingw-x64.cmake')
-    xbe = synthetic_xbe()
-    (source / 'config/dump-manifest.json').write_text(json.dumps({
-        'title_id': '0x45410049', 'required_paths': ['default.xbe'],
-        'xbe': {'filename': 'default.xbe', 'size': len(xbe), 'sha256': hashlib.sha256(xbe).hexdigest()},
-    }))
-    shutil.copyfile(base / 'source/scripts/dump_preflight.py', source / 'scripts/dump_preflight.py')
-    (source / 'scripts/verify-dump.py').write_text(
-        "def verify(root, manifest):\n import hashlib\n from pathlib import Path\n"
-        " return [] if hashlib.sha256((Path(root)/'default.xbe').read_bytes()).hexdigest()"
-        "==manifest['xbe']['sha256'] else ['wrong fixture']\n")
+    stage_dump_check(base / 'source', source)
     (source / 'scripts/pipeline.py').write_text(
         "import sys\nfrom pathlib import Path\nPath(sys.argv[1]+'.state').write_text('verified')\n")
     (source / 'scripts/pipeline-state.py').write_text(

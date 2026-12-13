@@ -13,6 +13,7 @@ from test_setup_engine import ROOT, engine, installer, load, payload
 probe = load('dump_preflight', ROOT / 'scripts/dump_preflight.py')
 XDVDFS = ROOT / 'tools/xboxrecomp/tools/xiso/xdvdfs.py'
 SECTOR = 2048
+requires_xiso = pytest.mark.skipif(not XDVDFS.is_file(), reason='requires recursive checkout')
 
 
 def xbe(title_id=0x45410049, title='Header fixture', region=1):
@@ -73,11 +74,13 @@ def iso9660(name, folder=False, boot=b''):
     (b'Rar!\x1a\x07\x01\x00', 'RAR archive'),
     (b'CCIM', 'compressed disc image (CCI)'),
     (b'CISO', 'compressed disc image (CSO)'),
-    (b'\0' * 28 + b'\xc2\x33\x9f\x3d', 'GameCube disc image'),
-    (iso9660(b'PSP_GAME', folder=True), 'PSP disc image'),
-    (iso9660(b'SYSTEM.CNF;1', boot=b'BOOT2 = cdrom0:\\SLUS_123.45;1\r\n'), 'PlayStation 2 disc image'),
-    (iso9660(b'SYSTEM.CNF;1', boot=b'BOOT = cdrom:\\SLUS_123.45;1\r\n'), 'could not recognize'),
-    (b'unknown', 'could not recognize'),
+    pytest.param(b'\0' * 28 + b'\xc2\x33\x9f\x3d', 'GameCube disc image', marks=requires_xiso),
+    pytest.param(iso9660(b'PSP_GAME', folder=True), 'PSP disc image', marks=requires_xiso),
+    pytest.param(iso9660(b'SYSTEM.CNF;1', boot=b'BOOT2 = cdrom0:\\SLUS_123.45;1\r\n'),
+                 'PlayStation 2 disc image', marks=requires_xiso),
+    pytest.param(iso9660(b'SYSTEM.CNF;1', boot=b'BOOT = cdrom:\\SLUS_123.45;1\r\n'),
+                 'could not recognize', marks=requires_xiso),
+    pytest.param(b'unknown', 'could not recognize', marks=requires_xiso),
 ])
 def test_file_format_is_identified_by_contents(tmp_path, manifest, header, message):
     path = tmp_path / 'arbitrary-name.iso'
@@ -93,7 +96,7 @@ def test_file_format_is_identified_by_contents(tmp_path, manifest, header, messa
     (xbe(region=2), 'Japanese'),
     (xbe(title='Other Revision'), 'different or damaged game executable'),
 ])
-@pytest.mark.parametrize('as_image', [False, True])
+@pytest.mark.parametrize('as_image', [False, pytest.param(True, marks=requires_xiso)])
 def test_xbox_game_region_and_revision(tmp_path, manifest, body, message, as_image):
     if as_image:
         path = tmp_path / 'game.iso'
@@ -106,6 +109,7 @@ def test_xbox_game_region_and_revision(tmp_path, manifest, body, message, as_ima
     assert message in str(error.value)
 
 
+@requires_xiso
 def test_xbox_images_supported_layouts_and_incomplete_image(tmp_path, manifest):
     path = tmp_path / 'game.iso'
     for base in (0, 0x30600):
