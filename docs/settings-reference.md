@@ -102,11 +102,11 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| output | Stereo | Windows only. In **Settings → Interface → Sound**, choose **5.1** for discrete PCM on the default Windows output. The game uses stereo if the endpoint cannot open 5.1. Restart. Env: RECOMP_AUDIO_OUTPUT. |
+| output | Stereo | Windows only. In **Settings → Language & access → Sound**, choose **5.1** for discrete PCM on the default Windows output. The game uses stereo if the endpoint cannot open 5.1. Restart. Env: RECOMP_AUDIO_OUTPUT. |
 
 Configure the default Windows playback device for 5.1 and use its speaker test
 before starting the game. The F1 overlay shows the active output under
-**Interface → Sound**. The game log records whether XAudio2 opened **5.1 PCM**
+**Language & access → Sound**. The game log records whether XAudio2 opened **5.1 PCM**
 or fell back to stereo. Dolby Digital bitstream output is outside this setting.
 
 ## [language]
