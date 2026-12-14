@@ -38,6 +38,8 @@ def validate(value, recipe):
     keys = {'schema','template_sha256','basis','meshes'}
     if type(value) is dict and value.get('schema') == 'caf-face-coordinates-2':keys.add('neck_normals')
     if type(value) is dict and 'refinement' in value:
+        require(value.get('schema') == 'caf-face-coordinates-2' and value.get('neck_normals'),
+                'Private refinement needs neck normals on the same outfit')
         import base64
         keys.add('refinement')
         encoded = value['refinement']

@@ -247,7 +247,7 @@ def encode(entries,report):
                 binding = (report['bindings'][key]['selection_key'], payload)
                 refinements[binding] = refinements.get(binding, 0) | (1 << index)
     if refinements:
-        require(len(refinements) == 1 and normals_count, 'Private refinement needs one fighter and bound neck normals')
+        require(len(refinements) == 1, 'Private refinement needs one fighter and one payload')
         ((selection, payload), mask), = refinements.items()
         raw = bytearray(raw + struct.pack('<II', selection, mask) + base64.b64decode(payload, validate=True))
         struct.pack_into('<I', raw, 4, 3)

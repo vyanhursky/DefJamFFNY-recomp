@@ -77,6 +77,10 @@ int main(int argc,char **argv) {
  FILE *file=fopen(argv[1],"rb");assert(file);static uint8_t rows[CAF_FACE_STRIDE*4u+16];
  size_t size=fread(rows,1,sizeof rows,file);fclose(file);assert(size==(size_t)count*CAF_FACE_STRIDE);
  for(unsigned i=0;i<6;++i) {static const unsigned slots[]={0,5,6,9,10,11};uint32_t v=i?1:0;memcpy(recipe+CAF_ROW_VALUE_AT(slots[i]),&v,4);}
+ if(!strcmp(mode,"live-accessory")){
+  ref_asset=rows;ref_mask=1;ref_selection=100;leases[0].replacement[15]=1;
+  head_apply(0x10000,0,100,0);return 0;
+ }
  if(!strcmp(mode,"bad-read")) {assert(!defjam_caf_faces_start(lookup,rows,count));return 0;}
  assert(defjam_caf_faces_start(lookup,rows,count));assert(s_count==1);
  make_head(0x10000,0x100000,s_data);make_head(0x30000,0x200000,s_data);
@@ -130,7 +134,7 @@ def run(tool,tmp_path,payload,count,mode):
     return subprocess.run([str(tool),str(path),str(count),mode],capture_output=True,text=True)
 
 
-@pytest.mark.parametrize('mode,error',[('good',None),('reference','template differs'),('alias','alias another'),('result','result differs')])
+@pytest.mark.parametrize('mode,error',[('good',None),('live-accessory','head still live'),('reference','template differs'),('alias','alias another'),('result','result differs')])
 def test_real_native_adapter_bounds_reference_output_isolation_and_lifetime(tool,tmp_path,mode,error):
     count,payload=raw()
     result=run(tool,tmp_path,payload,count,mode)

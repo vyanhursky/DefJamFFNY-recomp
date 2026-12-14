@@ -57,3 +57,15 @@ def test_fighters_are_projected_for_managed_launch_as_one_container(tmp_path):
 def test_v4_rejects_invalid_outfit_shapes_before_descriptor_traversal(outfits):
     with pytest.raises(ValueError,match='bounded outfit collection'):
         load_recipe(None,{'outfits':outfits},None,None)
+
+
+def test_refinement_cannot_borrow_another_outfits_neck_normals():
+    from fighter_caf_face import encode_normals
+    first, recipe = fixture()
+    first.update(schema='caf-face-coordinates-2', neck_normals=[
+        dict(slot=3, rm=0, vertex=0, position=[0, 18, 0], original=1023, replacement=1023)])
+    second, _ = fixture()
+    second['refinement'] = 'fixture'
+    entries = {'a/b': {'outfits': [dict(recipe=recipe, face=f) for f in (first, second)]}}
+    with pytest.raises(ValueError, match='same outfit'):
+        encode_normals(entries, {'bindings': {'a/b': {'selection_key': 100}}})

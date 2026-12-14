@@ -312,15 +312,17 @@ static void head_release(uint32_t visual,unsigned slot) {
 static void head_apply(uint32_t visual,unsigned participant,unsigned selection,unsigned outfit) {
     if(!ref_asset||selection!=ref_selection||outfit>2||!(ref_mask&(1u<<outfit)))return;
     HeadLease *lease=&leases[participant];
-    if(lease->replacement[2]||lease->replacement[3]||lease->replacement[5])stop("head still live");
+    static const unsigned slots[] = {2, 3, 5, 15};
+    for(unsigned i=0;i<sizeof slots/sizeof slots[0];++i)
+        if(lease->replacement[slots[i]])stop("head still live");
     if(!lease->arena){
         uint32_t args[]={REF_ARENA,0x298908,0x100};
         lease->arena=guest_call(sub_000296B0,0,3,args);
     }
     if(!span(lease->arena,REF_ARENA))stop("head allocation");
     lease->blank=0;lease->blankSelector=0;memset(lease->sourcePosition,0,sizeof lease->sourcePosition);lease->used=lease->draws=lease->streams=0;lease->visual=visual;lease->eyeCopy=head_space(lease,94*64);memset(lease->seen,0,sizeof lease->seen);
-    for(unsigned slot=2;slot<=15;slot++){
-        if(slot!=2&&slot!=3&&slot!=5&&slot!=15)continue;
+    for(unsigned i=0;i<sizeof slots/sizeof slots[0];++i){
+        unsigned slot=slots[i];
         uint32_t field=visual+0x140+slot*0x420+0x12c,model=MEM32(field);
         uint32_t clone=head_copy(lease,model,0xd8),table=MEM32(model+0xcc),groups=MEM32(model+0x9c);
         if(!span(table,4)||MEM32(table)||groups>16)stop("head material groups");
@@ -459,6 +461,14 @@ int defjam_caf_normals_start(const uint8_t *rows,uint32_t count) {
         const uint8_t *r=rows+(size_t)i*CAF_NORMAL_STRIDE;
         if(!find(word(r),word(r+4))||!normal_records_valid(r+8))return 0;
         for(unsigned j=0;j<i;++j)if(!memcmp(r,rows+(size_t)j*CAF_NORMAL_STRIDE,8))return 0;
+    }
+    if(ref_asset){
+        unsigned covered=0;
+        for(unsigned i=0;i<count;++i){
+            const uint8_t *row=rows+(size_t)i*CAF_NORMAL_STRIDE;
+            if(word(row)==ref_selection && word(row+4)<3)covered|=1u<<word(row+4);
+        }
+        if((covered&ref_mask)!=ref_mask)return 0;
     }
     s_normal_data=rows;s_normal_count=count;
     fprintf(stderr,"[FIGHTERS] validated %u CAF normal corrections\n",count);return 1;
