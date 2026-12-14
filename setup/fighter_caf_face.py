@@ -12,7 +12,7 @@ import re
 import struct
 from pathlib import Path
 
-from fighter_caf_layout import FACE_STRIDE
+from fighter_caf_layout import FACE_STRIDE, REFINEMENT_DIGESTS
 from fighter_resource_files import require
 from mods import ordinary_path, safe_relative
 
@@ -42,7 +42,7 @@ def validate(value, recipe):
         keys.add('refinement')
         encoded = value['refinement']
         require(type(encoded) is str and len(encoded) == 1001568, 'Invalid refinement length')
-        require(hashlib.sha256(base64.b64decode(encoded, validate=True)).hexdigest() == 'd904c8ef6498bb90b7b3eb8c286d69db493970ea96629401d60c0f2635934a79', 'Unknown private head revision')
+        require(hashlib.sha256(base64.b64decode(encoded, validate=True)).hexdigest() in REFINEMENT_DIGESTS, 'Unknown private head revision')
         require(value.get('template_sha256') == '5ce163ad1bf5238a2a36dd8df1077c8f8dc25e95a0c3495a0fffa1e3b47355bc', 'Head template differs')
     require(type(value) is dict and set(value)==keys,'Invalid CAF sculpt fields')
     if value['schema']=='caf-face-coordinates-2':

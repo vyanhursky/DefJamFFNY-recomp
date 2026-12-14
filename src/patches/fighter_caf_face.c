@@ -164,7 +164,8 @@ int head_start(const uint8_t *p,size_t len) {
     if(len!=8+REF_BYTES || !p || !word(p+4) || word(p+4)>7)return 0;
     uint8_t digest[32];char name[65];
     sha256(p+8,REF_BYTES,digest);hex(digest,name);
-    if(strcmp(name,"d904c8ef6498bb90b7b3eb8c286d69db493970ea96629401d60c0f2635934a79"))return 0;
+    if(strcmp(name,"d904c8ef6498bb90b7b3eb8c286d69db493970ea96629401d60c0f2635934a79") &&
+       strcmp(name,"460a734d62a28df1a92149416dd03a6da4b6fc03c65482537a3fc01b1944b8ad"))return 0;
     ref_selection=word(p);ref_mask=word(p+4);ref_asset=p+8;return 1;
 }
 static uint32_t head_space(HeadLease *lease,unsigned size) {

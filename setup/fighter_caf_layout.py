@@ -13,6 +13,11 @@ and must tile the file exactly. The C side reads these names through `src/patche
 """
 import struct
 
+REFINEMENT_DIGESTS = frozenset((
+    'd904c8ef6498bb90b7b3eb8c286d69db493970ea96629401d60c0f2635934a79',
+    '460a734d62a28df1a92149416dd03a6da4b6fc03c65482537a3fc01b1944b8ad',
+))
+
 MAGIC = b'FCAF'
 VERSION = 1
 NORMAL_VERSION = 2
@@ -108,7 +113,7 @@ def split(raw):
                            header['hd_count'], header['hd_bytes'], header['faces_count'], header.get('normals_count', 0))
     if struct.unpack_from('<I', raw, 4)[0] == 3:
         import hashlib
-        if len(raw) != struct.unpack_from('<I', expected, 48)[0] + 751184 or hashlib.sha256(raw[-751176:]).hexdigest() != 'd904c8ef6498bb90b7b3eb8c286d69db493970ea96629401d60c0f2635934a79':
+        if len(raw) != struct.unpack_from('<I', expected, 48)[0] + 751184 or hashlib.sha256(raw[-751176:]).hexdigest() not in REFINEMENT_DIGESTS:
             return None
         expected = bytearray(expected)
         struct.pack_into('<I', expected, 4, 3)
