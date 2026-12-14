@@ -5,14 +5,15 @@ render programs and state objects. Only separately checked geometry, skin data,
 rig transforms and texture identities are copied. Native acceptance is a separate
 gate; this module does not authorize activation of its output.
 """
+from dataclasses import dataclass
 import re
 import struct
 
 from fighter_elf import Model, ModelError, MAX_BYTES
-from fighter_geometry import Geometry
+from fighter_geometry import Geometry, MAX_INDICES
 from fighter_render import RenderProgram
 from fighter_rig import Skeleton, RECORD_BYTES
-from fighter_skin import Skin
+from fighter_skin import Skin, palette_rows, palette_slot
 
 
 def require(value, message):
@@ -63,17 +64,74 @@ def shape_bindings(model, geometry):
     return result
 
 
+@dataclass(frozen=True)
+class SkinnedBatch:
+    """Native little-endian vertex streams, u16 triangle strip, and three-weight palette."""
+    streams: tuple[bytes, ...]
+    strip: bytes
+    palette: bytes
+
+    @property
+    def vertex_count(self):
+        return len(self.streams[0]) // 12
+
+
+def compile_donor_mesh(template, batches, native_name=None):
+    """Replace draws by retail render-mesh index. None suppresses a draw; omitted draws survive."""
+    return _compile_geometry(template, template, native_name, batches)
+
+
+def validate_batches(batches, model, geometry, skin):
+    require(isinstance(batches, dict), 'Expected donor batches keyed by render mesh')
+    for index, batch in batches.items():
+        prefix = f'Render mesh {index}: '
+        require(type(index) is int and 0 <= index < len(geometry.meshes), prefix + 'unknown donor draw')
+        mesh = geometry.meshes[index]
+        strides = mesh['strides']
+        symbol = f'__RM:::__GP_RM_{geometry.name}_{index}'
+        program = RenderProgram(model, model.export_offset(symbol))
+        require(strides == [12, 8, 4, 4, 2] and symbol in skin.vertex_selectors and
+                len(program.matching(2)) == 1 and [cmd.arguments for cmd in program.matching(9)] ==
+                [(0, i, stride) for i, stride in enumerate(strides)],
+                prefix + 'expected a skinned surface with its own draw count and five stream bindings')
+        if batch is None:
+            continue
+        require(isinstance(batch, SkinnedBatch) and isinstance(batch.streams, tuple) and
+                len(batch.streams) == len(strides) and all(isinstance(s, bytes) for s in batch.streams),
+                prefix + 'expected five packed vertex streams')
+        count = batch.vertex_count
+        require(0 < count <= 65536 and
+                all(len(s) == count * stride for s, stride in zip(batch.streams, strides)),
+                prefix + 'stream lengths disagree or vertex count exceeds the u16 range')
+        require(isinstance(batch.strip, bytes) and 6 <= len(batch.strip) <= MAX_INDICES * 2 and
+                len(batch.strip) % 2 == 0 and all(v < count for v, in struct.iter_unpack('<H', batch.strip)),
+                prefix + 'invalid u16 strip length or out-of-range vertex')
+        try:
+            rows = palette_rows(batch.palette, len(skin.skeleton.rows))
+            require(all(palette_slot(v) < len(rows) for v, in struct.iter_unpack('<h', batch.streams[4])),
+                    'selector exceeds the supplied palette')
+        except ModelError as exc:
+            raise ModelError(prefix + str(exc)) from exc
+
+
 def compile_geometry(source, template, native_name=None):
     """The caller must obtain template bytes from its hash-verified own dump."""
-    source_geometry, target_geometry = Geometry(source), Geometry(template)
+    return _compile_geometry(source, template, native_name, {})
+
+
+def _compile_geometry(source, template, native_name, batches):
+    source_geometry = Geometry(source)
+    target_geometry = source_geometry if template is source else Geometry(template)
     name = source_geometry.name if native_name is None else native_name + '_alpha'
     require(re.fullmatch(r'[A-Za-z0-9_]{1,64}', name), 'Invalid compiled model namespace')
-    source_skin, target_skin = Skin(source), Skin(template)
+    source_skin = Skin(source)
+    target_skin = source_skin if template is source else Skin(template)
     source_rig, target_rig = source_skin.skeleton, target_skin.skeleton
     require(layout(source_geometry) == layout(target_geometry),
             'Geometry needs a retail template with the same material and render layout')
     require(source_rig.topology_sha256 == target_rig.topology_sha256
             and source_rig.permutation == target_rig.permutation, 'Geometry template rig differs')
+    validate_batches(batches, template, target_geometry, target_skin)
     start, length = template.sections[1][4:6]
     payload = bytearray(template.data[start:start + length])
     pointers = {at: dict(pointer) for at, pointer in template.pointers.items()}
@@ -123,8 +181,11 @@ def compile_geometry(source, template, native_name=None):
         # Native op9 derives the VB header by subtracting20 from its data pointer.
         require(existing['data'] == old + 20, 'Template stream has unsupported header adjacency')
         header = bytearray(template.data[template.data_range(old, 20):template.data_range(old, 20) + 20])
-        struct.pack_into('<I', header, 4, incoming['bytes'])
-        new = allocate(header + scalar(source, source_geometry, incoming['data'], incoming['bytes']))
+        batch = batches.get(key[0])
+        chunk = (batch.streams[key[1]] if batch is not None else
+                 scalar(source, source_geometry, incoming['data'], incoming['bytes']))
+        struct.pack_into('<I', header, 4, len(chunk))
+        new = allocate(header + chunk)
         moved[old], moved[existing['data']] = new, new + 20
         local(new, template.local_pointer(old, 8))
         local(new + 16, new + 20)
@@ -132,6 +193,10 @@ def compile_geometry(source, template, native_name=None):
     source_rms = resources(source, 'rm', source_geometry.name)
     target_rms = resources(template, 'rm', target_geometry.name)
     for index, old in sorted(target_rms.items()):
+        batch = batches.get(index)
+        strip = None
+        if index in batches:
+            strip = batch.strip if batch is not None else bytes(6)
         before = RenderProgram(template, old)
         after = RenderProgram(source, source_rms[index])
         for target, incoming in zip(before.commands, after.commands):
@@ -144,12 +209,21 @@ def compile_geometry(source, template, native_name=None):
                 # The source Skin check bounds count and every selector.
                 size = count * (2 if target.opcode == 14 else 16)
                 data = source.local_pointer(incoming.parameter + 4, size)
-                replacement = allocate(scalar(source, source_geometry, data, size))
+                chunk = scalar(source, source_geometry, data, size)
+                if target.opcode == 14 and strip is not None:
+                    chunk = strip
+                    count = len(strip) // 2
+                elif target.opcode == 31 and batch is not None:
+                    chunk = batch.palette
+                    count = len(chunk) // 16
+                replacement = allocate(chunk)
                 word(target.parameter, count); local(target.parameter + 4, replacement)
             elif target.opcode == 2:
                 # Geometry already checks this four-word draw header against op14.
                 data = source.local_pointer(incoming.parameter + 4, 16)
-                replacement = allocate(scalar(source, source_geometry, data, 16))
+                header = (struct.pack('<4I', len(strip) // 2, 0, 0, 0) if strip is not None else
+                          scalar(source, source_geometry, data, 16))
+                replacement = allocate(header)
                 local(target.parameter + 4, replacement)
             elif target.opcode == 9:
                 require(target.arguments[0] == 0, 'Unsupported template stream instance')
@@ -158,7 +232,7 @@ def compile_geometry(source, template, native_name=None):
                 old_data = target_geometry.vertex_buffer(target_vbs[index, stream])['data']
                 require(template.local_pointer(target.parameter + 4, 1) == old_data,
                         'Template stream command does not reference its own VB')
-                word(target.parameter, source_geometry.meshes[index]['vertex_count'])
+                word(target.parameter, batch.vertex_count if batch is not None else source_geometry.meshes[index]['vertex_count'])
             elif target.opcode == 15:
                 a, b = template.pointers[target.parameter + 4], source.pointers[incoming.parameter + 4]
                 require(a['imported'] and b['imported'] and a['symbol'].startswith('__EAGL::TAR:::')
