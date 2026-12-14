@@ -74,7 +74,7 @@ static void make_head(uint32_t visual,uint32_t base,const uint8_t *source) {
 }
 /* Build a small synthetic refinement with the same four-slot lifecycle as a
  * real one. Its final donor fails only after the earlier slots were copied. */
-static void refinement_lifecycle(void) {
+static void refinement_lifecycle(int reject_normals) {
  enum { batches=76, record_bytes=28+16+3*28+8 };
  static uint32_t packed[(12+batches*record_bytes)/4];
  packed[0]=0x4b30314d;packed[1]=batches;packed[2]=batches*record_bytes;
@@ -112,6 +112,27 @@ static void refinement_lifecycle(void) {
  leases[1].arena=0x900000;leases[1].visual=0x30000;leases[1].replacement[2]=0x920000;
  MEM32(0x920000)=0x12345678;HeadLease peer=leases[1];
  leases[0].arena=0x700000;
+ if(reject_normals){
+  /* All four donors can bind. The live donor lacks the required normal VB header. */
+  HeadLease probe={0};probe.arena=leases[0].arena;assert(head_build(&probe,visual));
+  make_head(visual,0x300000,s_data);
+  MEM32(models[0]+0xb8)=MEM32(0x300000+0xb8);MEM32(fields[0])=models[0];
+  make_head(0x30000,0x400000,s_data);
+  defjam_caf_faces_apply(0x30000,1,101,0,recipe);
+  uint32_t peer_hash=hash_bytes(s_live[1][1],s_sizes[1][1]);
+  static uint32_t normal[CAF_NORMAL_STRIDE/4];
+  normal[0]=100;normal[2]=1;normal[3]=3;
+  float y=19.f;memcpy(normal+7,&y,sizeof y);
+  normal[9]=normal[10]=1023; /* Two valid packed unit normals. */
+  ref_mask=1;assert(defjam_caf_normals_start((const uint8_t *)normal,1));
+  s_normals[0].arena=0x980000;
+  defjam_caf_faces_apply(visual,0,100,0,recipe);
+  assert(calls==1 && s_normals[0].blocked && !leases[0].draws);
+  for(unsigned k=0;k<4;k++)assert(MEM32(fields[k])==models[k]);
+  assert(!memcmp(&peer,&leases[1],sizeof peer) && MEM32(0x920000)==0x12345678);
+  assert(peer_hash==hash_bytes(s_live[1][1],s_sizes[1][1]));
+  return;
+ }
  MEM32(last_param)--;
  head_apply(visual,0,100,0);
  assert(!leases[0].draws && !leases[0].visual);
@@ -134,9 +155,10 @@ int main(int argc,char **argv) {
  FILE *file=fopen(argv[1],"rb");assert(file);static uint8_t rows[CAF_FACE_STRIDE*4u+16];
  size_t size=fread(rows,1,sizeof rows,file);fclose(file);assert(size==(size_t)count*CAF_FACE_STRIDE);
  for(unsigned i=0;i<6;++i) {static const unsigned slots[]={0,5,6,9,10,11};uint32_t v=i?1:0;memcpy(recipe+CAF_ROW_VALUE_AT(slots[i]),&v,4);}
- if(!strcmp(mode,"refinement-lifecycle")){refinement_lifecycle();return 0;}
+ if(!strcmp(mode,"refinement-lifecycle")){refinement_lifecycle(0);return 0;}
  if(!strcmp(mode,"bad-read")) {assert(!defjam_caf_faces_start(lookup,rows,count));return 0;}
  assert(defjam_caf_faces_start(lookup,rows,count));assert(s_count==1);
+ if(!strcmp(mode,"reject-normals")){g_esp=0xB00000;refinement_lifecycle(1);return 0;}
  make_head(0x10000,0x100000,s_data);make_head(0x30000,0x200000,s_data);
  g_esp=0xB00000;test_suppressed_skin();g_eax=123;g_ecx=456;
  if(!strncmp(mode,"odd-",4))MEM32(0x100000+0x100+8)=9; /* participant 0's head has an unsupported channel layout */
@@ -194,6 +216,15 @@ def test_partial_refinement_and_live_accessory_retry(tool,tmp_path):
     assert result.returncode==0,result.stderr
     assert result.stderr.count('refinement skipped')==1
     assert result.stderr.count('[HEAD] bound')==2
+
+
+def test_live_normal_rejection_retains_base_sculpt(tool,tmp_path):
+    count,payload=raw()
+    result=run(tool,tmp_path,payload,count,'reject-normals')
+    assert result.returncode==0,result.stderr
+    assert 'neck normals rejected' in result.stderr
+    assert 'peer-buffers=unchanged' in result.stderr
+    assert '[HEAD] bound' not in result.stderr
 
 
 @pytest.mark.parametrize('mode,error',[('good',None),('reference','template differs'),('alias','alias another'),('result','result differs')])

@@ -424,10 +424,10 @@ static void head_note_draw(uint32_t parameter) {
         }
     }
 }
-static void normals_apply(uint32_t visual,unsigned participant,const uint8_t *source) {
+static int normals_apply(uint32_t visual,unsigned participant,const uint8_t *source) {
     const uint8_t *entry=NULL;const char *reason="normal construction failed";
     for(unsigned i=0;i<s_normal_count;++i){const uint8_t *r=s_normal_data+(size_t)i*CAF_NORMAL_STRIDE;if(!memcmp(r,source,8)){entry=r;break;}}
-    if(!entry||s_normals[participant].blocked)return;
+    if(!entry||s_normals[participant].blocked)return 0;
     const uint8_t *rows=entry+12;unsigned count=word(entry+8),changed=0;
     if(s_normals[participant].clone[0]||s_normals[participant].clone[1]){reason="normal clone still live at construction";goto reject;};
     if(!s_normals[participant].arena){uint32_t args[]={NORMAL_ARENA,0x298908,0x100};s_normals[participant].arena=guest_call(sub_000296B0,0,3,args);}
@@ -486,10 +486,11 @@ static void normals_apply(uint32_t visual,unsigned participant,const uint8_t *so
         MEM32(s_normals[participant].part[i]+0x12c)=s_normals[participant].clone[i];s_normals[participant].published[i]=1;
     }
     fprintf(stderr,"[FIGHTERS] neck normals participant=%u vertices=%u private-bytes=%u shared-source=unchanged\n",participant,changed,s_normals[participant].used);
-    return;
+    return 1;
 reject:
     normal_rollback(participant,1);
     fprintf(stderr,"[FIGHTERS] neck normals rejected participant=%u reason=%s; native parts retained\n",participant,reason);
+    return 0;
 }
 
 static const uint8_t *find(uint32_t selection,uint32_t outfit) {
@@ -626,8 +627,8 @@ void defjam_caf_faces_apply(uint32_t visual,uint32_t participant,uint32_t select
     }
     for(unsigned peer=0;peer<4;++peer)if(peer!=participant)for(unsigned j=0;j<10;++j)
         if(s_live[peer][j]&&peers[peer][j]!=hash_bytes(s_live[peer][j],s_sizes[peer][j]))stop("sculpt changed another participant");
-    normals_apply(visual,participant,source);
-    head_apply(visual,participant,selection,outfit);
+    if(normals_apply(visual,participant,source))
+        head_apply(visual,participant,selection,outfit);
     fprintf(stderr,"[FIGHTERS] face sculpt participant=%u logical=%u outfit=%u vertices=710 max-error=%.8g peer-buffers=unchanged\n",participant,selection,outfit,max_error);
 }
 
