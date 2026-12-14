@@ -27,8 +27,8 @@ def load(root, descriptor, recipe):
     require(type(descriptor['sha256']) is str and re.fullmatch('[0-9a-f]{64}',descriptor['sha256']), 'CAF face needs SHA-256')
     root=ordinary_path(Path(root));path=ordinary_path(root.joinpath(*safe_relative(descriptor['path'])))
     require(path.is_relative_to(root),'CAF face leaves its package')
-    with path.open('rb') as stream:raw=stream.read(256*1024+1)
-    require(len(raw)<=256*1024 and hashlib.sha256(raw).hexdigest()==descriptor['sha256'],'CAF face hash/size differs')
+    with path.open('rb') as stream:raw=stream.read((1024*1024+53120)+1)
+    require(len(raw)<=(1024*1024+53120) and hashlib.sha256(raw).hexdigest()==descriptor['sha256'],'CAF face hash/size differs')
     from fighter_build import unique,non_finite
     value=json.loads(raw,object_pairs_hook=unique,parse_constant=non_finite)
     return validate(value,recipe)
@@ -37,6 +37,13 @@ def load(root, descriptor, recipe):
 def validate(value, recipe):
     keys = {'schema','template_sha256','basis','meshes'}
     if type(value) is dict and value.get('schema') == 'caf-face-coordinates-2':keys.add('neck_normals')
+    if type(value) is dict and 'refinement' in value:
+        import base64
+        keys.add('refinement')
+        encoded = value['refinement']
+        require(type(encoded) is str and len(encoded) == 1001568, 'Invalid refinement length')
+        require(hashlib.sha256(base64.b64decode(encoded, validate=True)).hexdigest() == 'd904c8ef6498bb90b7b3eb8c286d69db493970ea96629401d60c0f2635934a79', 'Unknown private head revision')
+        require(value.get('template_sha256') == '5ce163ad1bf5238a2a36dd8df1077c8f8dc25e95a0c3495a0fffa1e3b47355bc', 'Head template differs')
     require(type(value) is dict and set(value)==keys,'Invalid CAF sculpt fields')
     if value['schema']=='caf-face-coordinates-2':
         from fighter_neck_normals import validate as validate_normals

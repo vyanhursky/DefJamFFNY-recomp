@@ -27,6 +27,21 @@ static uint8_t recipe[CAF_ROW_STRIDE];
 static unsigned calls;
 static int wrong_result;
 static const uint8_t *lookup(uint32_t selection,uint32_t outfit) {return selection==100&&outfit==0?recipe:NULL;}
+static unsigned selector_binds;
+void sub_00119950(void) {
+ assert(MEM32(g_esp+4)==4 && MEM32(g_esp+8)==0x52000);
+ ++selector_binds;
+ g_esp+=8;
+}
+static void test_suppressed_skin(void) {
+ uint32_t cmd=0x53000,param=0x53100;
+ ref_asset=(const uint8_t *)"fixture";
+ HeadLease *l=&leases[0];l->replacement[2]=1;l->blank=0x51014;l->blankSelector=0x52000;l->arena=0x700000;
+ MEM32(cmd+8)=4;MEM32(cmd+12)=2;MEM32(param)=54;MEM32(l->blank-20)=0x54000;
+ MEM32(0x3a6e20)=0x54004;assert(!private_head_bind(cmd,param));
+ MEM32(0x3a6e20)=0x54000;assert(private_head_bind(cmd,param) && selector_binds==1);
+ memset(l,0,sizeof *l);ref_asset=NULL;
+}
 void sub_0021BB10(void) {assert(!"unexpected stream unbind");}
 void sub_000296B0(void) {assert(MEM32(g_esp+4)==0x4000);g_eax=0x600000;g_esp+=4;}
 void sub_00026140(void) {
@@ -65,7 +80,7 @@ int main(int argc,char **argv) {
  if(!strcmp(mode,"bad-read")) {assert(!defjam_caf_faces_start(lookup,rows,count));return 0;}
  assert(defjam_caf_faces_start(lookup,rows,count));assert(s_count==1);
  make_head(0x10000,0x100000,s_data);make_head(0x30000,0x200000,s_data);
- g_esp=0xB00000;g_eax=123;g_ecx=456;
+ g_esp=0xB00000;test_suppressed_skin();g_eax=123;g_ecx=456;
  if(!strncmp(mode,"odd-",4))MEM32(0x100000+0x100+8)=9; /* participant 0's head has an unsupported channel layout */
  defjam_caf_faces_apply(0x10000,0,101,0,recipe);assert(!calls);
  if(!strcmp(mode,"odd-head")) {

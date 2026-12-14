@@ -2318,3 +2318,13 @@ void sub_00118030(void) {
     if(defjam_caf_normals_stream(MEM32(0x3a597c),MEM32(0x3a5978)))sub_00118030_gen();
     else {g_eax=MEM32(0x3a5388);MEM32(0x3a5978)+=8;g_esp+=4;} /* native parameter advance and ret */
 }
+
+/* Supply a participant-local copy of the skin matrices for the private eye rig. */
+extern void sub_00118E30_gen(void);
+extern uint32_t private_eye_palette(uint32_t,uint32_t);
+void sub_00118E30(void) {
+    uint32_t arg=g_esp+28, original=MEM32(arg);
+    MEM32(arg)=private_eye_palette(MEM32(g_esp+4),original);
+    sub_00118E30_gen();
+    MEM32(arg)=original;
+}

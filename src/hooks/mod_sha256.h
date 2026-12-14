@@ -132,7 +132,7 @@ static int valid_digest(const char *text)
     return 1;
 }
 
-static int mod_file_matches(const char *path, const char *expected) {
+static inline int mod_file_matches(const char *path, const char *expected) {
     char actual[65];
     return path && *path && strlen(path) < 2048 && valid_digest(expected)
         && file_digest(path, 1, actual) && !strcmp(actual, expected);

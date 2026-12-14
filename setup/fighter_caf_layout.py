@@ -106,6 +106,13 @@ def split(raw):
         return None
     expected = pack_header(header['recipe_count'], header['extras_count'], header['extras_bytes'],
                            header['hd_count'], header['hd_bytes'], header['faces_count'], header.get('normals_count', 0))
+    if struct.unpack_from('<I', raw, 4)[0] == 3:
+        import hashlib
+        if len(raw) != struct.unpack_from('<I', expected, 48)[0] + 751184 or hashlib.sha256(raw[-751176:]).hexdigest() != 'd904c8ef6498bb90b7b3eb8c286d69db493970ea96629401d60c0f2635934a79':
+            return None
+        expected = bytearray(expected)
+        struct.pack_into('<I', expected, 4, 3)
+        struct.pack_into('<I', expected, 48, len(raw))
     if raw[:HEADER_BYTES] != expected:
         return None
     extras, hd, faces = header['extras_offset'], header['hd_offset'], header['faces_offset']
@@ -117,10 +124,10 @@ def unpack_header(raw):
     if len(raw) < HEADER_BYTES:
         return None
     magic, version, *words = struct.unpack_from(HEADER_FORMAT, raw)
-    if magic != MAGIC or version not in (VERSION, NORMAL_VERSION):
+    if magic != MAGIC or version not in (VERSION, NORMAL_VERSION, 3):
         return None
     result = dict(zip(HEADER, words))
-    if version == NORMAL_VERSION:
+    if version in (NORMAL_VERSION, 3):
         result.update(zip(NORMAL_HEADER, struct.unpack_from('<3I', raw, 52)))
         if not result['normals_count']:
             return None
@@ -134,4 +141,4 @@ def normal_rows(raw):
     if sections is None:
         return None
     header = sections[0]
-    return raw[header['normals_offset']:] if header.get('normals_count') else b''
+    return raw[header['normals_offset']:header['normals_offset']+header['normals_bytes']] if header.get('normals_count') else b''
