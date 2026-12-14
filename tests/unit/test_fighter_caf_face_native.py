@@ -72,15 +72,69 @@ static void make_head(uint32_t visual,uint32_t base,const uint8_t *source) {
   }
  }
 }
+/* Build a small synthetic refinement with the same four-slot lifecycle as a
+ * real one. Its final donor fails only after the earlier slots were copied. */
+static void refinement_lifecycle(void) {
+ enum { batches=76, record_bytes=28+16+3*28+8 };
+ static uint32_t packed[(12+batches*record_bytes)/4];
+ packed[0]=0x4b30314d;packed[1]=batches;packed[2]=batches*record_bytes;
+ const unsigned counts[]={54,40,118,156}, strides[]={12,8,4,4,2};
+ uint32_t visual=0x10000, fields[4], models[4], last_param=0;
+ for(unsigned k=0;k<4;k++){
+  uint32_t model=0x100000+k*0x10000, table=model+0x100, rm=model+0x200;
+  uint32_t program=model+0x600, pair=rm+0x3c, stream_data=model+0x1000;
+  fields[k]=visual+0x140+head_slots[k]*0x420+0x12c;models[k]=model;
+  MEM32(fields[k])=model;MEM32(model+0xcc)=table;MEM32(model+0x9c)=1;
+  MEM32(table)=0;MEM32(table+4)=1;MEM32(table+8)=rm+0x38;
+  MEM32(rm)=program;MEM32(rm+8)=program+108;MEM32(rm+0x38)=rm;
+  const unsigned binding_ops[]={31,14,2};
+  for(unsigned j=0;j<3;j++){
+   MEM32(program+8*j)=(binding_ops[j]<<16)|2;
+   MEM32(pair)=1;MEM32(pair+4)=model+0x880;pair+=8;
+  }
+  for(unsigned stream=0;stream<5;stream++){
+   uint32_t at=program+24+16*stream,src=stream_data+0x1000*stream;
+   MEM32(at)=(9<<16)|4;MEM32(at+4)=0;MEM32(at+8)=stream;MEM32(at+12)=strides[stream];
+   MEM32(pair)=counts[k];MEM32(pair+4)=src;MEM32(src-20)=model+0x900;
+   last_param=pair;pair+=8;
+  }
+ }
+ for(unsigned b=0;b<batches;b++){
+  unsigned k=b<73?0:b-72;
+  uint32_t *r=packed+3+b*(record_bytes/4);
+  r[0]=head_slots[k];r[1]=0;r[2]=counts[k];r[3]=3;r[4]=1;r[5]=3;r[6]=record_bytes-28;
+ }
+ ref_asset=(const uint8_t *)packed;ref_selection=100;ref_mask=3;
+ assert(head_records_valid(ref_asset,sizeof packed));
+ assert(!head_records_valid(ref_asset,sizeof packed-4));
+ packed[3+5]=0xffffffffu;assert(!head_records_valid(ref_asset,sizeof packed));packed[3+5]=3;
+ /* The peer's live lease and its actual stream bytes are sentinels. */
+ leases[1].arena=0x900000;leases[1].visual=0x30000;leases[1].replacement[2]=0x920000;
+ MEM32(0x920000)=0x12345678;HeadLease peer=leases[1];
+ leases[0].arena=0x700000;
+ MEM32(last_param)--;
+ head_apply(visual,0,100,0);
+ assert(!leases[0].draws && !leases[0].visual);
+ for(unsigned k=0;k<4;k++)assert(MEM32(fields[k])==models[k] && !leases[0].replacement[head_slots[k]]);
+ assert(!memcmp(&peer,&leases[1],sizeof peer) && MEM32(0x920000)==0x12345678);
+ MEM32(last_param)++;
+ head_apply(visual,0,100,0);assert(leases[0].draws==76);
+ for(unsigned k=0;k<3;k++)head_release(visual,head_slots[k]);
+ HeadLease live=leases[0];uint32_t bytes=hash_bytes(live.arena,live.used);
+ head_apply(visual,0,100,1);
+ assert(!memcmp(&live,&leases[0],sizeof live) && hash_bytes(live.arena,live.used)==bytes);
+ assert(MEM32(fields[3])==live.replacement[15]);
+ head_release(visual,15);assert(MEM32(fields[3])==models[3]);
+ head_apply(visual,0,100,1);
+ for(unsigned k=0;k<4;k++)assert(MEM32(fields[k])!=models[k] && MEM32(fields[k])==leases[0].replacement[head_slots[k]]);
+ assert(!memcmp(&peer,&leases[1],sizeof peer) && MEM32(0x920000)==0x12345678);
+}
 int main(int argc,char **argv) {
  assert(argc==4);const char *mode=argv[3];uint32_t count=(uint32_t)strtoul(argv[2],NULL,10);
  FILE *file=fopen(argv[1],"rb");assert(file);static uint8_t rows[CAF_FACE_STRIDE*4u+16];
  size_t size=fread(rows,1,sizeof rows,file);fclose(file);assert(size==(size_t)count*CAF_FACE_STRIDE);
  for(unsigned i=0;i<6;++i) {static const unsigned slots[]={0,5,6,9,10,11};uint32_t v=i?1:0;memcpy(recipe+CAF_ROW_VALUE_AT(slots[i]),&v,4);}
- if(!strcmp(mode,"live-accessory")){
-  ref_asset=rows;ref_mask=1;ref_selection=100;leases[0].replacement[15]=1;
-  head_apply(0x10000,0,100,0);return 0;
- }
+ if(!strcmp(mode,"refinement-lifecycle")){refinement_lifecycle();return 0;}
  if(!strcmp(mode,"bad-read")) {assert(!defjam_caf_faces_start(lookup,rows,count));return 0;}
  assert(defjam_caf_faces_start(lookup,rows,count));assert(s_count==1);
  make_head(0x10000,0x100000,s_data);make_head(0x30000,0x200000,s_data);
@@ -134,7 +188,15 @@ def run(tool,tmp_path,payload,count,mode):
     return subprocess.run([str(tool),str(path),str(count),mode],capture_output=True,text=True)
 
 
-@pytest.mark.parametrize('mode,error',[('good',None),('live-accessory','head still live'),('reference','template differs'),('alias','alias another'),('result','result differs')])
+def test_partial_refinement_and_live_accessory_retry(tool,tmp_path):
+    count,payload=raw()
+    result=run(tool,tmp_path,payload,count,'refinement-lifecycle')
+    assert result.returncode==0,result.stderr
+    assert result.stderr.count('refinement skipped')==1
+    assert result.stderr.count('[HEAD] bound')==2
+
+
+@pytest.mark.parametrize('mode,error',[('good',None),('reference','template differs'),('alias','alias another'),('result','result differs')])
 def test_real_native_adapter_bounds_reference_output_isolation_and_lifetime(tool,tmp_path,mode,error):
     count,payload=raw()
     result=run(tool,tmp_path,payload,count,mode)

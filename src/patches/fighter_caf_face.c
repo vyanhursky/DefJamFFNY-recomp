@@ -159,6 +159,29 @@ typedef struct {
     unsigned draws,streams,seen[96],sourcePosition[11],sourceCount[11],blank,blankSelector,eyeCopy;
 } HeadLease;
 static HeadLease leases[4];
+/* Check the packed records before a participant ever borrows their data. */
+static int head_records_valid(const uint8_t *data,size_t size) {
+    if(size<12 || memcmp(data,"M10K",4) || word(data+4)!=76 || word(data+8)!=size-12)return 0;
+    size_t offset=12;
+    for(unsigned b=0;b<76;b++){
+        if(size-offset<28)return 0;
+        const uint8_t *r=data+offset;
+        unsigned slot=word(r),mesh=word(r+4),original=word(r+8),n=word(r+12);
+        unsigned palette=word(r+16),indices=word(r+20),bytes=word(r+24);
+        if(slot==2){
+            if(mesh>9 || mesh==8 || original!=s_counts[mesh==9?8:mesh])return 0;
+        }else if(mesh || !((slot==3 && original==40) || (slot==5 && original==118) ||
+                           (slot==15 && original==156)))return 0;
+        if(!n || n>65535 || !palette || palette>40 || indices<3 || indices>65535)return 0;
+        unsigned content=16*palette+28*n+2*indices;
+        if(bytes!=((content+3u)&~3u) || bytes>size-offset-28)return 0;
+        const uint8_t *strip=r+28+16*palette+28*n;
+        for(unsigned j=0;j<indices;j++)
+            if((unsigned)(strip[2*j]|strip[2*j+1]<<8)>=n)return 0;
+        offset+=28+bytes;
+    }
+    return offset==size;
+}
 int head_start(const uint8_t *p,size_t len) {
     ref_asset=NULL;
     if(!len)return 1;
@@ -167,17 +190,19 @@ int head_start(const uint8_t *p,size_t len) {
     sha256(p+8,REF_BYTES,digest);hex(digest,name);
     if(strcmp(name,"d904c8ef6498bb90b7b3eb8c286d69db493970ea96629401d60c0f2635934a79") &&
        strcmp(name,"460a734d62a28df1a92149416dd03a6da4b6fc03c65482537a3fc01b1944b8ad"))return 0;
+    if(!head_records_valid(p+8,REF_BYTES))return 0;
     ref_selection=word(p);ref_mask=word(p+4);ref_asset=p+8;return 1;
 }
 static uint32_t head_space(HeadLease *lease,unsigned size) {
     unsigned offset=(lease->used+15u)&~15u;
-    if(offset>REF_ARENA || size>REF_ARENA-offset)stop("head buffer capacity");
+    if(offset>REF_ARENA || size>REF_ARENA-offset)return 0;
     lease->used=offset+size;
     return lease->arena+offset;
 }
 static uint32_t head_copy(HeadLease *lease,uint32_t source,unsigned size) {
-    if(!span(source,size))stop("head source range");
+    if(!span(source,size))return 0;
     uint32_t address=head_space(lease,size);
+    if(!address)return 0;
     memcpy((void*)XBOX_PTR(address),(const void*)XBOX_PTR(source),size);
     return address;
 }
@@ -217,37 +242,47 @@ static uint32_t head_batch(HeadLease *lease,uint32_t rm,const uint8_t *record) {
     unsigned original=word(record+8),count=word(record+12),palette=word(record+16),indices=word(record+20);
     const uint8_t *weights=record+28,*vertices=weights+palette*16,*strip=vertices+28*count;
     uint32_t pos,norm,n,bytes=normal_streams(rm,&pos,&norm,&n);
-    if(!bytes||n!=original)stop("refinement vertex layout differs");
+    if(!bytes||n!=original)return 0;
     /* Remember the original stream of this participant. The retail duplicate
      * pass shares it even when its parameter block is a different allocation. */
     unsigned slot=word(record), mesh=word(record+4);
     if(slot!=15){
         unsigned index=slot==2?(mesh==9?8:mesh):(slot==3?9:10);
-        if(index>=11)stop("refinement source mesh index");
+        if(index>=11)return 0;
         lease->sourcePosition[index]=pos;
         lease->sourceCount[index]=n;
     }
     uint32_t clone=head_copy(lease,rm,bytes),start=MEM32(rm),size=MEM32(rm+8)-start;
     uint32_t program=head_copy(lease,start,size);
+    if(!clone || !program)return 0;
     MEM32(clone)=program;MEM32(clone+8)=program+size;MEM32(clone+0x38)=clone;
-    unsigned streams=0;uint32_t pair=clone+0x3c;
+    unsigned streams=0,bindings=0;uint32_t pair=clone+0x3c;
     for(uint32_t at=program;at<program+size && MEM32(at);at+=(MEM32(at)&65535)*4){
         unsigned op=MEM32(at)>>16;
         if(op==4||op==25||op==26)continue;
+        /* A usable skin draw needs one palette, one index strip and one draw header. */
+        if(op==31||op==14||op==2){
+            unsigned binding=op==31?1u:op==14?2u:4u;
+            if(bindings&binding)return 0;
+            bindings|=binding;
+        }
         if(op==31||op==14){
             unsigned len=op==31?palette*16:indices*2;
             uint32_t block=head_space(lease,len);
+            if(!block)return 0;
             memcpy((void*)XBOX_PTR(block),op==31?weights:strip,len);
             MEM32(pair)=op==31?palette:indices;MEM32(pair+4)=block;
         }else if(op==2){
             uint32_t header=head_copy(lease,MEM32(pair+4),16);
+            if(!header)return 0;
             MEM32(header)=indices;MEM32(pair+4)=header;
         }else if(op==9){
             unsigned stream=MEM32(at+8),stride=MEM32(at+12);
             static const unsigned strides[]={12,8,4,4,2};
             uint32_t src=MEM32(pair+4);
-            if(stream>=5||stride!=strides[stream]||!span(src-20,20+stride*original)||MEM32(pair)!=original||lease->streams>=480)stop("head stream mismatch");
+            if(stream>=5||(streams&(1u<<stream))||stride!=strides[stream]||!span(src-20,20+stride*original)||MEM32(pair)!=original||lease->streams>=480)return 0;
             uint32_t vb=head_space(lease,20+stride*count),gpu=head_copy(lease,MEM32(src-20),12);
+            if(!vb || !gpu)return 0;
             memcpy((void*)XBOX_PTR(vb),(const void*)XBOX_PTR(src-20),20);
             MEM32(vb)=gpu;MEM32(vb+4)=stride*count;MEM32(vb+16)=vb+20;
             MEM32(gpu)=(MEM32(gpu)&~0x78ffffu)|1;MEM32(gpu+4)=(vb+20)&0x7fffffffu;MEM32(gpu+8)=0;
@@ -266,7 +301,9 @@ static uint32_t head_batch(HeadLease *lease,uint32_t rm,const uint8_t *record) {
             if(stream==0){
                 lease->parameters[lease->draws]=pair;
                 if(!lease->blank && count>=218){
-                    uint32_t base=head_space(lease,20+218*12),buffer=base+20,resource=head_copy(lease,gpu,12);memcpy((void*)XBOX_PTR(base),(void*)XBOX_PTR(vb),20);
+                    uint32_t base=head_space(lease,20+218*12),buffer=base+20,resource=head_copy(lease,gpu,12);
+                    if(!base || !resource)return 0;
+                    memcpy((void*)XBOX_PTR(base),(void*)XBOX_PTR(vb),20);
                     memset((void*)XBOX_PTR(buffer),0,218*12);
                     MEM32(base)=resource;MEM32(base+4)=218*12;MEM32(base+16)=buffer;
                     MEM32(resource+4)=buffer&0x7fffffffu;
@@ -277,6 +314,7 @@ static uint32_t head_batch(HeadLease *lease,uint32_t rm,const uint8_t *record) {
                 const unsigned blank_vertices=218;
                 uint32_t base=head_space(lease,20+blank_vertices*2);
                 uint32_t resource=head_copy(lease,gpu,12);
+                if(!base || !resource)return 0;
                 memcpy((void*)XBOX_PTR(base),(void*)XBOX_PTR(vb),20);
                 MEM32(base)=resource;MEM32(base+4)=blank_vertices*2;MEM32(base+16)=base+20;
                 MEM32(resource+4)=(base+20)&0x7fffffffu;
@@ -284,11 +322,11 @@ static uint32_t head_batch(HeadLease *lease,uint32_t rm,const uint8_t *record) {
                 lease->resources[lease->streams++]=resource;
                 lease->blankSelector=base;
             }
-            streams++;
+            streams|=1u<<stream;
         }
         pair+=8;
     }
-    if(streams!=5||pair!=clone+bytes)stop("head stream set");
+    if(streams!=31||bindings!=7||pair!=clone+bytes)return 0;
     lease->draws++;return clone+0x38;
 }
 static void head_release(uint32_t visual,unsigned slot) {
@@ -296,8 +334,10 @@ static void head_release(uint32_t visual,unsigned slot) {
     for(unsigned i=0;i<4;i++){
         HeadLease *lease=&leases[i];if(lease->visual!=visual||!lease->replacement[slot])continue;
         uint32_t field=visual+0x140+slot*0x420+0x12c;
-        if(MEM32(field)!=lease->replacement[slot])stop("head lease changed");
-        MEM32(field)=lease->original[slot];lease->replacement[slot]=0;
+        if(MEM32(field)==lease->replacement[slot])MEM32(field)=lease->original[slot];
+        lease->replacement[slot]=0;
+        if(lease->replacement[2] || lease->replacement[3] ||
+           lease->replacement[5] || lease->replacement[15])continue;
         for(unsigned j=0;j<lease->streams;j++)for(unsigned k=0;k<16;k++){
             if(MEM32(0x236c18+k*12)==lease->resources[j]){
                 uint32_t args[]={k,0,0};guest_call(sub_0021BB10,0,3,args);
@@ -308,37 +348,37 @@ static void head_release(uint32_t visual,unsigned slot) {
         }
     }
 }
-static void head_apply(uint32_t visual,unsigned participant,unsigned selection,unsigned outfit) {
-    if(!ref_asset||selection!=ref_selection||outfit>2||!(ref_mask&(1u<<outfit)))return;
-    HeadLease *lease=&leases[participant];
-    static const unsigned slots[] = {2, 3, 5, 15};
-    for(unsigned i=0;i<sizeof slots/sizeof slots[0];++i)
-        if(lease->replacement[slots[i]])stop("head still live");
-    if(!lease->arena){
-        uint32_t args[]={REF_ARENA,0x298908,0x100};
-        lease->arena=guest_call(sub_000296B0,0,3,args);
-    }
-    if(!span(lease->arena,REF_ARENA))stop("head allocation");
-    lease->blank=0;lease->blankSelector=0;memset(lease->sourcePosition,0,sizeof lease->sourcePosition);lease->used=lease->draws=lease->streams=0;lease->visual=visual;lease->eyeCopy=head_space(lease,94*64);memset(lease->seen,0,sizeof lease->seen);
-    for(unsigned k=0;k<sizeof slots/sizeof slots[0];++k){
-        unsigned slot=slots[k];
-        uint32_t field=visual+0x140+slot*0x420+0x12c,model=MEM32(field);
+static const unsigned head_slots[]={2,3,5,15};
+
+/* All writes during construction target an unpublished participant-private arena. */
+static int head_build(HeadLease *lease,uint32_t visual) {
+    lease->eyeCopy=head_space(lease,94*64);
+    if(!lease->eyeCopy)return 0;
+    for(unsigned k=0;k<sizeof head_slots/sizeof head_slots[0];++k){
+        unsigned slot=head_slots[k];
+        uint32_t field=visual+0x140+slot*0x420+0x12c;
+        if(!span(field,4) || !span(MEM32(field),0xd8))return 0;
+        uint32_t model=MEM32(field);
         uint32_t clone=head_copy(lease,model,0xd8),table=MEM32(model+0xcc),groups=MEM32(model+0x9c);
-        if(!span(table,4)||MEM32(table)||groups>16)stop("head material groups");
-        uint32_t out=head_space(lease,512);MEM32(clone+0xcc)=out;MEM32(out)=0;out+=4;table+=4;
+        if(!clone||!span(table,4)||MEM32(table)||!groups||groups>16)return 0;
+        uint32_t out=head_space(lease,512);
+        if(!out)return 0;
+        MEM32(clone+0xcc)=out;MEM32(out)=0;out+=4;table+=4;
         unsigned index=0;
         for(unsigned g=0;g<groups;g++){
-            if(!span(table,4))stop("head group count");
+            if(!span(table,4))return 0;
             unsigned num=MEM32(table);table+=4;
-            if(!num||num>16-index||!span(table,num*4))stop("head group size");
+            if(!num||num>16-index||!span(table,num*4))return 0;
             uint32_t pop=out;MEM32(pop)=0;out+=4;
             for(unsigned i=0;i<num;i++,table+=4,index++){
                 uint32_t wrapper=MEM32(table);unsigned matches=0;
                 const uint8_t *record=ref_asset+12;
                 for(unsigned b=0;b<word(ref_asset+4);b++,record+=28+word(record+24)){
                     if(word(record)!=slot||word(record+4)!=index)continue;
-                    if(!span(wrapper,4)||MEM32(wrapper)+0x38!=wrapper||lease->draws>=96)stop("head wrapper");
-                    MEM32(out)=head_batch(lease,MEM32(wrapper),record);out+=4;matches++;
+                    if(!span(wrapper,4)||MEM32(wrapper)+0x38!=wrapper||lease->draws>=96)return 0;
+                    uint32_t batch=head_batch(lease,MEM32(wrapper),record);
+                    if(!batch)return 0;
+                    MEM32(out)=batch;out+=4;matches++;
                 }
                 if(!matches){MEM32(out)=wrapper;out+=4;matches=1;}
                 MEM32(pop)+=matches;
@@ -346,7 +386,28 @@ static void head_apply(uint32_t visual,unsigned participant,unsigned selection,u
         }
         lease->original[slot]=model;lease->replacement[slot]=clone;
     }
-    if(lease->draws!=76)stop("incomplete refinement");
+    if(lease->draws!=76)return 0;
+    return 1;
+}
+static void head_apply(uint32_t visual,unsigned participant,unsigned selection,unsigned outfit) {
+    if(!ref_asset||participant>=4||selection!=ref_selection||outfit>2||!(ref_mask&(1u<<outfit)))return;
+    HeadLease *lease=&leases[participant];
+    for(unsigned i=0;i<sizeof head_slots/sizeof head_slots[0];i++)
+        if(lease->replacement[head_slots[i]])return;
+    if(!lease->arena){
+        uint32_t args[]={REF_ARENA,0x298908,0x100};
+        uint32_t arena=guest_call(sub_000296B0,0,3,args);
+        if(!span(arena,REF_ARENA))return;
+        lease->arena=arena;
+    }
+    HeadLease pending={0};
+    pending.arena=lease->arena;
+    pending.visual=visual;
+    if(!head_build(&pending,visual)){
+        fprintf(stderr,"[HEAD] participant=%u refinement skipped: incompatible donor layout or arena capacity\n",participant);
+        return;
+    }
+    *lease=pending;
     for(unsigned slot=2;slot<=15;slot++)if(lease->replacement[slot])
         MEM32(visual+0x140+slot*0x420+0x12c)=lease->replacement[slot];
     fprintf(stderr,"[HEAD] bound participant=%u selection=%u outfit=%u draws=%u bytes=%u\n",participant,selection,outfit,lease->draws,lease->used);
@@ -577,7 +638,7 @@ uint32_t private_eye_palette(uint32_t palette,uint32_t source) {
     for(unsigned i=0;i<4;i++){
         HeadLease *l=&leases[i];
         if(!l->replacement[2]||!l->eyeCopy||palette<l->arena||palette>=l->arena+l->used)continue;
-        if(!span(source,94*64))stop("eye matrix range");
+        if(!span(source,94*64))return source;
         const float (*in)[16]=(const float (*)[16])XBOX_PTR(source);
         float (*out)[16]=(float (*)[16])XBOX_PTR(l->eyeCopy);
         const float *h=in[58];
