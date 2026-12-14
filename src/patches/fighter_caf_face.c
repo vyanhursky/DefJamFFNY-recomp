@@ -14,6 +14,8 @@ static uint32_t s_count,s_arena,s_live[4][10],s_sizes[4][10];
 static uint8_t s_unknown[4]; /* A CAF participant without a sculpt whose head layout is not the supported one. */
 static const uint32_t s_rms[9]={0,1,2,3,4,5,6,7,9};
 static const uint32_t s_counts[9]={54,218,70,92,73,51,51,81,20};
+static uint32_t private_head_bind(uint32_t,uint32_t);
+extern void sub_00119950(void);
 extern void sub_000296B0(void),sub_00026140(void),sub_0021BB10(void);
 static uint32_t word(const uint8_t *p) {uint32_t v;memcpy(&v,p,4);return v;}
 static float scalar(const uint8_t *p) {float v;memcpy(&v,p,4);return v;}
@@ -97,7 +99,6 @@ void defjam_caf_normals_release(uint32_t visual,uint32_t slot) {
 /* Check the actual native SetVertexStream consumer, including its private
  * parameter address. A changed resource cannot escape the check by changing ID. */
 int defjam_caf_normals_stream(uint32_t command,uint32_t parameter) {
-    extern uint32_t private_head_bind(uint32_t,uint32_t);
     if(private_head_bind(command,parameter))return 0;
     head_note_draw(parameter);
     for(unsigned p=0;p<4;++p)for(unsigned i=0;i<2;++i)for(unsigned rm=0;rm<16;++rm)
@@ -182,7 +183,7 @@ static uint32_t head_copy(HeadLease *lease,uint32_t source,unsigned size) {
 }
 /* A second retail pass still submits the old skin. Collapse positions and skin selectors
  * together so every suppressed triangle stays degenerate after skinning. */
-uint32_t private_head_bind(uint32_t cmd,uint32_t param){
+static uint32_t private_head_bind(uint32_t cmd,uint32_t param){
     /* Position zero still acquires the translation of the selected skin
      * matrix. Give every vertex in the suppressed draw the same selector. */
     if(ref_asset && span(cmd,16) && span(param,8) &&
@@ -192,7 +193,6 @@ uint32_t private_head_bind(uint32_t cmd,uint32_t param){
             if(!l->replacement[2] || !l->blank || !l->blankSelector)continue;
             if(MEM32(0x3a6e20)!=MEM32(l->blank-20))continue;
             if(param>=l->arena && param<l->arena+REF_ARENA)continue;
-            extern void sub_00119950(void);
             uint32_t args[]={4,l->blankSelector};
             guest_call(sub_00119950,0,2,args);
             static unsigned logged;
@@ -208,7 +208,6 @@ uint32_t private_head_bind(uint32_t cmd,uint32_t param){
         if(param>=l->arena&&param<l->arena+REF_ARENA)continue;
         for(unsigned i=0;i<11;i++){
             if(src!=l->sourcePosition[i] || MEM32(param)!=l->sourceCount[i])continue;
-            extern void sub_00119950(void);
             uint32_t args[]={0,l->blank-20};guest_call(sub_00119950,0,2,args);return 1;
         }
     }
@@ -275,13 +274,13 @@ static uint32_t head_batch(HeadLease *lease,uint32_t rm,const uint8_t *record) {
                 }
             }
             if(stream==4 && !lease->blankSelector){
-                const unsigned vertices=218;
-                uint32_t base=head_space(lease,20+vertices*2);
+                const unsigned blank_vertices=218;
+                uint32_t base=head_space(lease,20+blank_vertices*2);
                 uint32_t resource=head_copy(lease,gpu,12);
                 memcpy((void*)XBOX_PTR(base),(void*)XBOX_PTR(vb),20);
-                MEM32(base)=resource;MEM32(base+4)=vertices*2;MEM32(base+16)=base+20;
+                MEM32(base)=resource;MEM32(base+4)=blank_vertices*2;MEM32(base+16)=base+20;
                 MEM32(resource+4)=(base+20)&0x7fffffffu;
-                for(unsigned i=0;i<vertices;i++)MEM16(base+20+i*2)=(uint16_t)-96;
+                for(unsigned i=0;i<blank_vertices;i++)MEM16(base+20+i*2)=(uint16_t)-96;
                 lease->resources[lease->streams++]=resource;
                 lease->blankSelector=base;
             }
@@ -321,8 +320,8 @@ static void head_apply(uint32_t visual,unsigned participant,unsigned selection,u
     }
     if(!span(lease->arena,REF_ARENA))stop("head allocation");
     lease->blank=0;lease->blankSelector=0;memset(lease->sourcePosition,0,sizeof lease->sourcePosition);lease->used=lease->draws=lease->streams=0;lease->visual=visual;lease->eyeCopy=head_space(lease,94*64);memset(lease->seen,0,sizeof lease->seen);
-    for(unsigned i=0;i<sizeof slots/sizeof slots[0];++i){
-        unsigned slot=slots[i];
+    for(unsigned k=0;k<sizeof slots/sizeof slots[0];++k){
+        unsigned slot=slots[k];
         uint32_t field=visual+0x140+slot*0x420+0x12c,model=MEM32(field);
         uint32_t clone=head_copy(lease,model,0xd8),table=MEM32(model+0xcc),groups=MEM32(model+0x9c);
         if(!span(table,4)||MEM32(table)||groups>16)stop("head material groups");
