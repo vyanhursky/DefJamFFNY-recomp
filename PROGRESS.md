@@ -8,6 +8,7 @@
 
 ## 0. Status at a glance
 
+- v1.3.3 beta: candidate combines #348, #350 and #351 on toolkit `c42f50d`. D522 records the Windows beta gate and the approval required for stable qualification.
 - v1.3.2: ✅ published stable/Latest at 2026-12-06T22:09:52Z, tag at `4666484`, toolkit `c42f50d`. #338, #339, #306 and #322 merged via #340. Mac full 21/21, Steam Deck owner play-test, Mac fresh install and Clean Update with 15 protected files unchanged. Source release 47707093183 and Pages 47708460428 passed. D518–D521.
 
 - v1.3.1: ✅ published stable/Latest at 2026-12-04T16:25:47Z, annotated tag at `0b7957d`. Quick Rematch only (#262 via #335, linked issue #120 closed), toolkit `372b899`. Mac 21 checks qualified after focused replay and input retries, owner controller playtest passed, Mac packaged fresh install and Clean Update passed with 15 save/settings files preserved. CI 35/35, tagged workflow 37/37, nine assets verified, Pages 47376012061 passed. Windows and Steam Deck/Linux native checks and Windows install/update waived by the owner. See D504–D511.
@@ -683,6 +684,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D519 | 2026-12-06 | Advance the v1.3.2 toolkit pin to `c42f50d` for a Windows D3D8 test-fixture header fix. | LLVM-MinGW rejected the undeclared anisotropy API in `test_states.c`. The test includes the existing API declaration. The toolkit delta from the tested `0471f2e` is restricted to the Windows test source, so the game runtime and lift inputs carry forward. |
 | D520 | 2026-12-06 | The owner tested a build with all four PRs on Steam Deck and requested release after a full native Mac regression. | The Apple Silicon `posix-release` run on `0cb5607` and toolkit `0471f2e` passed 21/21. The published toolkit pin `c42f50d` adds only the D519 Windows test-fixture declaration. Windows has hosted build and fixture coverage. Steam Deck coverage for the combined candidate is the owner's play-test. |
 | D521 | 2026-12-06 | Publish v1.3.2 as stable/Latest from #340, annotated tag at `4666484`, toolkit `c42f50d`. | Source release 47707093183 passed 40/40. All nine assets matched the GitHub SHA-256 digests, checksums, exact source and toolkit provenance and game-free payload inventories. Mac fresh install and Clean Update reached Press Start and preserved 15 protected files. Pages 47708460428 passed. |
+| D522 | 2026-12-14 | Qualify #348, #350 and #351 together for the opt-in v1.3.3 beta on Windows. | The owner requested quick Windows validation and beta publication first. Full functional and regression testing and the stable release require a separate go-ahead. The three PRs share the v1.3.2 toolkit pin. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -780,6 +782,10 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-06 — D521: published v1.3.2 at 2026-12-06T22:09:52Z; #340 merged `4666484`, toolkit `c42f50d`. Source release 47707093183 40/40, nine app assets verified, Pages 47708460428 passed. Mac fresh 212.2 s, previous 211.9 s, Clean Update 100.8 s, all three Press Start boots and 15 protected files unchanged (`package-qualification.json`). Ultra dye seven captures passed and each performance override affected only its own path. The Power Plant Battle Free For All used native mode 3 in guest and saved-profile play and did not trigger the Instant KO shortcut.
 
 ## 7. Hand-off
+
+### v1.3.3 beta candidate
+
+PR #348 is setup input validation, #350 is fitted custom fighter heads, and #351 is the retail-donor mesh authoring API. Use the unchanged toolkit `c42f50d`. The release integration PR records the exact Windows build, quick results and candidate CI. The stable release starts with the owner's go-ahead for full testing.
 
 ### v1.3.2 published — 2026-12-06
 
