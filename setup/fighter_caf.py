@@ -237,6 +237,22 @@ def encode(entries,report):
     faces_count,faces=encode_faces(entries,report)
     normals_count,normals=encode_normals(entries,report)
     raw=layout.pack_header(recipe_count,extras_count,len(extras),hd_count,len(hd),faces_count,normals_count)+recipes+extras+hd+faces+normals
+    from fighter_caf_outfits import variants
+    import base64, struct
+    refinements = {}
+    for key, item in entries.items():
+        for index, outfit in enumerate(variants(item)):
+            payload = (outfit.get('face') or {}).get('refinement')
+            if payload:
+                binding = (report['bindings'][key]['selection_key'], payload)
+                refinements[binding] = refinements.get(binding, 0) | (1 << index)
+    if refinements:
+        require(len(refinements) == 1, 'Private refinement needs one fighter and one payload')
+        ((selection, payload), mask), = refinements.items()
+        raw = bytearray(raw + struct.pack('<II', selection, mask) + base64.b64decode(payload, validate=True))
+        struct.pack_into('<I', raw, 4, 3)
+        struct.pack_into('<I', raw, 48, len(raw))
+        raw = bytes(raw)
     require(len(raw)<=layout.MAX_FILE,'Compiled CAF fighters exceed the container budget')
     return raw
 
