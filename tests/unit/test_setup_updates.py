@@ -458,6 +458,7 @@ def test_selection_lock_is_independent_of_download_cache(tmp_path,monkeypatch):
         locks.append(Path(path));yield
     monkeypatch.setattr(engine,'install_lock',lock)
     monkeypatch.setattr(engine.Engine,'execute',lambda self:None)
+    monkeypatch.setattr(engine,'preflight_dump',lambda *args:None)
     for cache in (tmp_path/'cache-a',tmp_path/'cache-b'):
         assert engine.main(['--payload',str(obj.payload),'--install-dir',str(obj.install),'--data-dir',str(obj.data),
                             '--dump',str(obj.dump),'--download-cache',str(cache),'--bundled-only'])==0

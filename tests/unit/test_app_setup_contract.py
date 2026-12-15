@@ -17,16 +17,17 @@ def engine_options():
 
 def test_every_option_the_app_passes_is_an_engine_option():
     # The engine's command line: spawn_engine's own, start()'s, and app_update.cpp's (not xcode-select's).
-    spawn = APP[APP.index('bool spawn_engine('):APP.index('std::vector<std::string> env_text')]
+    spawn = APP[APP.index('static bool spawn_from_payload('):APP.index('std::vector<std::string> env_text')]
+    preflight = APP[APP.index('void DumpCheck::update('):APP.index('// Start the engine for')]
     operation = APP[APP.index('std::vector<std::string> args = {"--bundled-only"'):APP.index('if (!spawn_engine(args')]
     update = ''.join(re.findall(r'spawn_engine\(\{(.*?)\}', UPDATE, re.S))
     removal = APP[APP.index('void removal_work('):APP.index('void start_removal(')]
-    passed = set(re.findall(r'"(--[a-z-]+)"', spawn + operation + update + removal + OPTIMIZE))
+    passed = set(re.findall(r'"(--[a-z-]+)"', spawn + preflight + operation + update + removal + OPTIMIZE))
     assert {'--compact-save-images', '--apply-compaction', '--optimization-result'} <= passed
     assert {'--uninstall', '--backup-dir'} <= passed
     assert {'--payload', '--operation', '--install-dir', '--data-dir', '--dump', '--status-file', '--cancel-file',
             '--log', '--bundled-only', '--no-shortcuts', '--install-prerequisites', '--check-app-update',
-            '--stage-app', '--stage-dir'} <= passed
+            '--stage-app', '--stage-dir', '--check-dump'} <= passed
     assert passed - engine_options() == set()
 
 

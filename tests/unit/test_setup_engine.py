@@ -127,7 +127,7 @@ def test_extraction_resume_requires_outputs_and_preserves_user_saves(tmp_path):
     setup.extract()
     setup.extract()
     (setup.data/'extracted/other.txt').write_bytes(b'corrupted')
-    with pytest.raises(engine.SetupError, match='differs'):
+    with pytest.raises(engine.SetupError, match='choose a new data folder'):
         setup.extract()
     assert (saves/'profile').read_bytes() == b'keep exactly'
     assert (setup.dump/'other.txt').read_bytes() == b'files'
@@ -136,7 +136,7 @@ def test_extraction_resume_requires_outputs_and_preserves_user_saves(tmp_path):
 def test_failed_extraction_never_publishes_a_partial_dump(tmp_path):
     setup = installer(tmp_path)
     (setup.dump/'default.xbe').write_bytes(b'wrong')
-    with pytest.raises(engine.SetupError, match='verification'):
+    with pytest.raises(engine.SetupError, match='could not be verified'):
         setup.extract()
     assert not (setup.data/'extracted').exists()
     assert not list(setup.data.glob('extract-pending-*'))
@@ -471,7 +471,7 @@ def test_invalid_disc_image_has_documented_exit_and_no_partial_output(tmp_path):
     setup.dump = tmp_path/'wrong.iso'
     setup.dump.write_bytes(b'not a disc')
     shutil.copytree(ROOT/'tools/xboxrecomp/tools/xiso', setup.source/'tools/xboxrecomp/tools/xiso')
-    with pytest.raises(engine.SetupError, match='Invalid Xbox disc') as error:
+    with pytest.raises(engine.SetupError, match='could not read this Xbox image') as error:
         setup.extract()
     assert error.value.code == 2
     assert not (setup.data/'extracted').exists()
