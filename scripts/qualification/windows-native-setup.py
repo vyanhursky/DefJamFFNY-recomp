@@ -16,6 +16,8 @@ import subprocess
 import sys
 import time
 
+from setup_fixture import stage_dump_check, synthetic_xbe
+
 
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -44,9 +46,7 @@ def make_fixture(base, target, version, contract):
     (source / 'src/recomp/gen').mkdir(parents=True)
     (source / 'cmake').mkdir()
     shutil.copyfile(base / 'source/cmake/llvm-mingw-x64.cmake', source / 'cmake/llvm-mingw-x64.cmake')
-    (source / 'config/dump-manifest.json').write_text('{}')
-    (source / 'scripts/verify-dump.py').write_text(
-        "def verify(root, manifest):\n from pathlib import Path\n return [] if (Path(root)/'default.xbe').read_bytes()==b'synthetic setup fixture' else ['wrong fixture']\n")
+    stage_dump_check(base / 'source', source)
     (source / 'scripts/pipeline.py').write_text(
         "import sys\nfrom pathlib import Path\nPath(sys.argv[1]+'.state').write_text('verified')\n")
     (source / 'scripts/pipeline-state.py').write_text(
@@ -107,7 +107,7 @@ def main():
     b = make_fixture(base, work / 'payload-b', '0.0.2', contract)
     app, data, dump = (work / name for name in ('app', 'data', 'dump'))
     dump.mkdir()
-    (dump / 'default.xbe').write_bytes(b'synthetic setup fixture')
+    (dump / 'default.xbe').write_bytes(synthetic_xbe())
     (data / 'save').mkdir(parents=True)
     (data / 'save/profile').write_bytes(b'preserve synthetic current progress')
     (data / 'settings.ini').write_bytes(b'; user comments\r\n[controls]\r\ncustom=keep\r\n')

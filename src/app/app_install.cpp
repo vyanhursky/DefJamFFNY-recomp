@@ -34,6 +34,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -158,14 +159,14 @@ std::string read_first_line(const fs::path &path)
 }
 
 // Unpack the built-in payload into `dest` (which must not exist). "" when done, else why not.
-std::string unpack_payload(const fs::path &dest)
+std::string unpack_payload(const fs::path &dest, bool dump_check_only = false)
 {
     const unsigned char *bytes;
     DWORD size;
     if (!embedded(&bytes, &size)) return "This program carries no setup files.";
     if (sha256(bytes, size) != k_payload_sha256) return "This program's setup files are damaged. Download it again.";
     std::error_code ec;
-    fs::path zip = fs::temp_directory_path(ec) / ("DefJamRecompiled-payload-" + std::to_string(os::process_id()) + ".zip");
+    fs::path zip = fs::temp_directory_path(ec) / ("DefJamRecompiled-payload-" + std::to_string(os::process_id()) + (dump_check_only ? "-check.zip" : ".zip"));
     {
         std::ofstream out(zip, std::ios::binary);
         out.write((const char *)bytes, size);
@@ -179,7 +180,11 @@ std::string unpack_payload(const fs::path &dest)
     std::string error;
     int code = -1;
     fs::path tar = fs::path(system) / "tar.exe";
-    if (fs::is_regular_file(tar, ec) && os::start({tar.string(), "-xf", zip.string(), "-C", dest.string()}, nullptr, &unpack, &error))
+    std::vector<std::string> args = {tar.string(), "-xf", zip.string(), "-C", dest.string()};
+    if (dump_check_only)
+        args.insert(args.end(), {"manifest.json", "python", "engine", "source/config/dump-manifest.json",
+                                 "source/scripts/dump_preflight.py", "source/tools/xboxrecomp/tools/xiso/xdvdfs.py"});
+    if (fs::is_regular_file(tar, ec) && os::start(args, nullptr, &unpack, &error))
         code = os::wait(unpack);
     if (code != 0) {
         fs::remove_all(dest, ec);
@@ -290,6 +295,45 @@ bool g_page = false;
 bool g_retry_update = false;    // the installed copy could not be updated: only the folder, tried again
 char g_folder[1024];
 char g_dump[2048];
+DumpCheck g_dump_check;
+
+// The downloaded Windows app has no unpacked Python yet. Prepare a temporary
+// subset of its own payload off the UI thread, without touching the install.
+struct ProbePayload
+{
+    fs::path path;
+    std::future<std::string> job;
+    std::string error;
+    bool ready = false;
+
+    void update()
+    {
+        if (ready || !error.empty()) return;
+        if (job.valid()) {
+            if (job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                error = job.get();
+                ready = error.empty();
+            }
+            return;
+        }
+        std::error_code ec;
+        fs::path temporary = fs::temp_directory_path(ec);
+        if (ec) {
+            error = "Setup could not open its temporary folder. Close and reopen the app, then try again.";
+            return;
+        }
+        path = temporary / ("DefJamRecompiled-preflight-" + std::to_string(os::process_id()) +
+                            "-" + std::to_string(SDL_GetPerformanceCounter()));
+        job = std::async(std::launch::async, unpack_payload, path, true);
+    }
+
+    ~ProbePayload()
+    {
+        if (job.valid()) job.wait();
+        std::error_code ec;
+        if (!path.empty()) fs::remove_all(path, ec);
+    }
+} g_probe_payload;
 int g_experience = 1;
 bool g_hd = false;              // Upscaled Original Textures, generated during setup (Modern only)
 std::string g_error;
@@ -367,10 +411,6 @@ std::string choices_problem(const fs::path &folder, const fs::path &dump)
                "folder name at the end of the path: it is created.";
     if (dump.empty()) return "Choose your copy of the game: a disc image (.iso) or an extracted folder.";
     if (!dump.is_absolute()) return "Choose your game copy with a full path.";
-    if (!fs::exists(dump, ec)) return "Your game copy was not found: " + dump.string();
-    if (fs::is_directory(dump, ec) && !fs::is_regular_file(dump / "default.xbe", ec))
-        return "That folder is not an extracted Xbox game: it has no default.xbe. Choose the folder that holds "
-               "default.xbe, or the disc image.";
     if (inside(folder, dump)) return "Your game copy is inside the install folder. Choose a folder elsewhere to install in.";
     if (inside(dump, folder)) return "The install folder is inside your game copy. Choose a folder elsewhere to install in.";
     return "";
@@ -559,6 +599,14 @@ bool install_screen_draw(float width, float height, UiResult *result)
         ImGui::SameLine();
         if (ImGui::Button("SELECT FOLDER...")) SDL_ShowOpenFolderDialog(picked_dump, nullptr, nullptr, nullptr, false);
         ui_target("install.choose-dump-folder");
+        g_probe_payload.update();
+        if (g_probe_payload.ready) {
+            g_dump_check.update(g_dump, g_probe_payload.path);
+            if (!g_dump_check.message().empty()) ImGui::TextWrapped("%s", g_dump_check.message().c_str());
+        } else if (g_dump[0]) {
+            ImGui::TextWrapped("%s", g_probe_payload.error.empty() ? "Preparing to check your game copy..." :
+                               g_probe_payload.error.c_str());
+        }
         ImGui::Spacing();
         ImGui::TextUnformatted("Experience");
         ImGui::RadioButton("Modern (recommended): widescreen, sharper 2x graphics", &g_experience, 1);
@@ -598,7 +646,7 @@ bool install_screen_draw(float width, float height, UiResult *result)
     }
     shown_working = g_working;
     page_actions();
-    ImGui::BeginDisabled(g_working || !g_folder[0] || (!g_retry_update && !g_dump[0]));
+    ImGui::BeginDisabled(g_working || !g_folder[0] || (!g_retry_update && !g_dump_check.ready()));
     if (pcui::play_button(g_retry_update ? "TRY AGAIN" : "INSTALL", ImVec2(ImGui::GetFontSize() * 10, ImGui::GetFrameHeight() * 1.8f), 26))
         start_install();
     ui_target("install.start");
