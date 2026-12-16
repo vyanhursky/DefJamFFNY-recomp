@@ -233,7 +233,7 @@ jobs:
       - name: CAF recipes, portraits and lifecycle fixtures (MSVC, synthetic data)
         run: python -m pytest -q tests/unit/test_fighter_caf.py tests/unit/test_fighter_caf_extras.py tests/unit/test_fighter_caf_extras_native.py tests/unit/test_fighter_caf_portrait.py tests/unit/test_fighter_caf_composition.py tests/unit/test_fighter_caf_mixed_native.py tests/unit/test_fighter_match_teardown_native.py tests/unit/test_fighter_voice_native.py tests/unit/test_fighter_unlock_projection_native.py tests/unit/test_fighter_caf_layout.py tests/unit/test_fighter_fatal_native.py tests/unit/test_fighter_caf_outfits_native.py tests/unit/test_fighter_caf_face_native.py tests/unit/test_fighter_caf_story_native.py
       - name: Native legacy-save compatibility (MSVC, synthetic data)
-        run: python -m pytest -q tests/unit/test_save_compat.py
+        run: python -m pytest -q tests/unit/test_save_compat.py tests/unit/test_song_store_native.py
       - name: Story HD compositor and authored HD priority (MSVC, synthetic data)
         run: python -m pytest -q tests/unit/test_story_caf_hd_native.py tests/unit/test_fighter_caf_hd_native.py
       - name: Input, startup and launcher fixtures (MSVC)
