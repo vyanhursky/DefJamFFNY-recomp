@@ -22,8 +22,27 @@ def test_helper_status_with_isolated_python(tmp_path):
     assert (data/'mod-manager/view.ini').is_file()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="The native game build covers the SDL backend")
+def test_win32_startup_window_builds_without_sdl(tmp_path):
+    cc = shutil.which("cl")
+    if not cc:
+        pytest.skip("MSVC required")
+    source = tmp_path / "probe.cpp"
+    source.write_text('#include "pc_startup_progress.h"\n'
+                      'int main() { return pc_startup_progress_tick(nullptr); }\n', encoding="utf-8")
+    exe = tmp_path / "probe.exe"
+    hooks = ROOT / "src/hooks"
+    result = subprocess.run([cc, "/nologo", "/std:c++17", "/EHsc", "/W4", "/WX", "/I" + str(hooks),
+                             str(source), str(hooks / "pc_startup_progress.cpp"), "/Fe:" + str(exe),
+                             "/link", "user32.lib", "gdi32.lib"],
+                            cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    subprocess.run([str(exe)], cwd=tmp_path, check=True, timeout=10)
+
+
 DRIVER=r'''
 #include "pc_mods.h"
+#include "pc_startup_progress.h"
 #include "pc_ui_actions.h"
 #include "fighter_config.h"
 #include <iostream>
@@ -33,14 +52,31 @@ DRIVER=r'''
 extern "C" int pc_settings_save_checked(void) { std::abort(); }
 std::string data;
 namespace pcui { std::string folder_path(Folder which) { return data; } }
+static std::string last_stage;
+static bool close_requested;
+static int startup_progress(const char *message) {
+ if (!message) {
+   if (!last_stage.empty()) std::cout << "progress closed\n";
+   return close_requested && !last_stage.empty();
+ }
+ if (last_stage != message) std::cout << "progress " << message << '\n';
+ last_stage = message;
+ return 0;
+}
 int main(int argc,char **argv) {
  data=argv[1];
+ if(std::string(argv[2])=="fighter-progress") {
+   close_requested = argc > 3;
+   int result = pc_fighters_prepare("", startup_progress);
+   std::cout << "result=" << result << " pending=" << pc_fighters_saves_pending() << '\n';
+   return 0;
+ }
  if(std::string(argv[2])=="fighter-set") {
-   if(!pc_fighters_prepare("")) {std::cerr<<pc_fighters_error()<<std::endl;return 5;}
+   if(!pc_fighters_prepare("", nullptr)) {std::cerr<<pc_fighters_error()<<std::endl;return 5;}
    std::cout<<"digest="<<pc_fighters_set_digest()<<std::endl;return 0;
  }
  if(std::string(argv[2])=="fighter" || std::string(argv[2])=="fighter-ui" || std::string(argv[2])=="fighter-lang") {
-   if(!pc_fighters_prepare(std::string(argv[2])=="fighter-lang"?"frenchpack":"")) {std::cerr<<pc_fighters_error()<<std::endl;return 5;}
+   if(!pc_fighters_prepare(std::string(argv[2])=="fighter-lang"?"frenchpack":"", nullptr)) {std::cerr<<pc_fighters_error()<<std::endl;return 5;}
    std::cout<<defjam_fighter_managed()<<std::endl;
    if(std::string(argv[2])=="fighter-ui") {
      std::cout<<(getenv("RECOMP_TEXTURE_ROOT")?getenv("RECOMP_TEXTURE_ROOT"):"")<<std::endl;
@@ -416,6 +452,37 @@ def test_beta_store_moves_back_into_save_even_with_no_pack_enabled(bridge, tmp_p
     again = subprocess.run([str(bridge), str(tmp_path), 'fighter'], cwd=source, env=env,
                            capture_output=True, text=True, timeout=30)
     assert again.returncode == 0 and commands(root) == ['fighter-prepare']
+
+
+@pytest.mark.parametrize("mode", ["disabled", "fast", "slow", "quit", "failed"])
+def test_startup_progress_follows_the_running_helper(bridge, tmp_path, mode):
+    root = fighter_data(tmp_path, enabled=False, head=mode != "disabled")
+    (root / 'progress.ini').write_text('[progress]\nmessage=Earlier run\n')
+    pause = 0 if mode == "fast" else 0.7
+    source, env = prepare_helper(tmp_path, f"""
+import time
+time.sleep({pause})
+(root / 'progress.ini').write_text('[progress]\\nmessage=Moving saves\\ndone=1\\ntotal=2\\n')
+time.sleep({0 if mode == "fast" else 0.2})
+if {mode == 'failed'}:
+    raise SystemExit(1)
+(root.parent / 'fighter-state').mkdir()
+(root.parent / 'fighter-state/migrated.json').write_text('{{}}')
+""")
+    env["RECOMP_STARTUP_TRACE"] = "1"
+    args = [str(bridge), str(tmp_path), "fighter-progress"]
+    if mode == "quit":
+        args.append("choose-close")
+    result = subprocess.run(args, cwd=source, env=env, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    expected = ["progress Checking fighter packs and saves...", "progress Moving saves", "progress closed"]
+    if mode in ("disabled", "fast"):
+        expected = []
+    code, pending = {"quit": (-1, 0), "failed": (0, 1)}.get(mode, (1, 0))
+    assert result.stdout.splitlines() == [*expected, f"result={code} pending={pending}"]
+    assert commands(root) == ([] if mode == "disabled" else ["fighter-prepare"])
+    assert "Earlier run" not in result.stderr
+    assert ("fighter_helper_end" in result.stderr) == (mode != "disabled")
 
 
 def test_failed_preparation_refuses_play_with_the_helper_message(bridge, tmp_path):

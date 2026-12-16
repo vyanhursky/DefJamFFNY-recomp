@@ -71,6 +71,12 @@ def check(value, message):
         raise ModError(message)
 
 
+def startup_checkpoint(stage):
+    # Match the app/game clock so the helper's own timestamps can be compared directly.
+    now = time.perf_counter_ns() if os.name == 'nt' else time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+    print(f'[STARTUP] monotonic_ms={now // 1000000} {stage}', file=sys.stderr, flush=True)
+
+
 def sha(path):
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -856,7 +862,15 @@ class Manager:
         # The game already holds runtime.lock shared from here until it exits;
         # writer.lock (held by main) keeps other mod commands out meanwhile.
         with file_lock(self.root / 'runtime.lock', shared=True):
-            backup = migrate(self)
+            self.progress('Checking fighter-era saves')
+            trace = os.environ.get('RECOMP_STARTUP_TRACE') == '1'
+            if trace:
+                startup_checkpoint('fighter_migration_begin')
+            try:
+                backup = migrate(self)
+            finally:
+                if trace:
+                    startup_checkpoint('fighter_migration_end')
             self.progress('Preparing the enabled fighter packs')
             fighter_manifest.write(self, self.state(), language=self.language)
             self.fighters_changed = False

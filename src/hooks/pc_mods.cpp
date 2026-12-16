@@ -1,6 +1,8 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "pc_mods.h"
 #include "pc_settings.h"
+#include "pc_startup_progress.h"
+#include "pc_startup_trace.h"
 #include "recomp_settings.h"
 #if defined(DEFJAM_APP)
 #include "app/app.h"
@@ -62,6 +64,7 @@ static float job_fraction = -1.0f; // 0..1 while the helper reports bytes, -1 wh
 static bool job_failed = false;     // the last job ended badly (shown in red beside the button that started it)
 static std::string job_command;
 static std::chrono::steady_clock::time_point job_started;
+static bool job_read_progress;
 static std::string enable_after_install;
 static bool testing_versions = false;
 static fs::path job_root;
@@ -91,8 +94,9 @@ static std::wstring quote(const std::wstring &s) {
 static pid_t process = -1;
 #endif
 static fs::path root() { return fs::u8path(folder_path(Folder::Data)) / "mod-manager"; }
-static std::map<std::string, std::map<std::string, std::string>> projection(const fs::path &path) {
-    std::map<std::string, std::map<std::string, std::string>> result;
+using Projection = std::map<std::string, std::map<std::string, std::string>>;
+static Projection projection(const fs::path &path) {
+    Projection result;
     std::error_code error;
     if (fs::is_symlink(path, error) || !fs::is_regular_file(path, error) || fs::file_size(path, error) > 8 * 1024 * 1024) return result;
     std::ifstream input(path);
@@ -243,6 +247,7 @@ static bool start_job(const std::string &requested, const std::string &id) {
     if (error) { status = "Could not create mod-manager state directory."; return false; }
     fs::remove(job_root / "cancel",error);
     fs::remove(job_root / "progress.ini",error);
+    job_read_progress = !error;
     std::string runtime = DEFJAM_VERSION;
 #if defined(DEFJAM_APP)
     if (app::install().installed) runtime = app::install().version;
@@ -294,16 +299,21 @@ static bool start_job(const std::string &requested, const std::string &id) {
     enable_after_install = requested == "install-enable" ? id : "";
     job_command = command; job_fraction = -1.0f; job_failed = false; job_started = std::chrono::steady_clock::now();
     background = command == "check-updates";
-    running = true; status = command == "install-local" ? "Starting the install..." : "Working on mods..."; return true;
+    running = true;
+    if (command == "fighter-prepare") status = "Checking fighter packs and saves...";
+    else status = command == "install-local" ? "Starting the install..." : "Working on mods...";
+    return true;
 }
 bool mod_poll() {
     if (!running) return false;
-    auto progress = projection(job_root / "progress.ini");
+    auto progress = job_read_progress ? projection(job_root / "progress.ini") : Projection{};
     if (!background && !progress["progress"]["message"].empty()) {
+        if (job_command == "fighter-prepare" && status != progress["progress"]["message"])
+            pc_startup_mark("fighter_step", progress["progress"]["message"].c_str());
         status = progress["progress"]["message"];
         auto done = progress["progress"]["done"], total = progress["progress"]["total"];
         job_fraction = -1.0f;
-        if (total != "0" && !total.empty()) {
+        if (job_command != "fighter-prepare" && total != "0" && !total.empty()) {
             double have = strtod(done.c_str(), nullptr), all = strtod(total.c_str(), nullptr);
             if (all > 0) {
                 job_fraction = (float)(have < all ? have / all : 1.0);
@@ -503,10 +513,13 @@ static bool fighter_ui_texture_pack(const std::string &name, const char *languag
 // game behaves as v1.1.1. Python runs only when the manifest is missing or
 // stale (or the beta.1/beta.2 store still has to move back into save/); a
 // fresh manifest starts the game with no helper process at all.
-extern "C" int pc_fighters_prepare(const char *language) {
+extern "C" int pc_fighters_prepare(const char *language, PcStartupProgress progress) {
     using namespace pcui;
     // Explicit isolated diagnostics keep their own environment.
-    if (getenv("RECOMP_FIGHTER_RESEARCH_SOD")) return 1;
+    if (getenv("RECOMP_FIGHTER_RESEARCH_SOD")) {
+        pc_startup_mark("fighter_prepare_skipped", "diagnostic_override");
+        return 1;
+    }
     // Inherited diagnostic switches must not affect normal play.
 #if defined(_WIN32)
     char **environment = _environ;
@@ -528,33 +541,69 @@ extern "C" int pc_fighters_prepare(const char *language) {
     // A start that failed once runs again without fighter packs (pc_fighters_restart_without_packs).
     if (const char *off = getenv("DEFJAM_FIGHTERS_OFF"); off && *off && strcmp(off, "0")) {
         fprintf(stderr, "[FIGHTERS] starting without fighter packs: %s\n", off);
+        pc_startup_mark("fighter_prepare_skipped", "restart_without_packs");
         return 1;
     }
-    std::error_code error;
-    auto data = fs::u8path(folder_path(Folder::Data));
-    bool move_saves = fs::exists(data / "mod-manager/fighter-profiles/head.json", error)
-        && !fs::exists(data / "fighter-state/migrated.json", error);
+    bool move_saves = pc_fighters_saves_pending() != 0;
     bool wanted = fighters_enabled();
-    if (!wanted && !move_saves) return 1;
+    char selection[64];
+    snprintf(selection, sizeof selection, "enabled=%d migration_pending=%d", wanted, move_saves);
+    pc_startup_mark("fighter_selection", selection);
+    if (!wanted && !move_saves) {
+        pc_startup_mark("fighter_prepare_skipped", "disabled_no_migration");
+        return 1;
+    }
     if (language && *language && !pack_name(language)) { status = "Invalid language pack folder. Choose an installed language before Play."; return 0; }
     fighter_language = language && *language ? path_utf8(fs::u8path(folder_path(Folder::Mods)) / fs::u8path(language)) : "";
     std::map<std::string, std::string> config;
     std::string why;
-    if (move_saves || (wanted && !fighter_manifest(config, why))) {
+    bool manifest_ok = false;
+    if (wanted && !move_saves) {
+        pc_startup_mark("fighter_manifest_begin", nullptr);
+        manifest_ok = fighter_manifest(config, why);
+        // The detailed log below can contain a filename. The timing trace doesn't need it.
+        const char *reason = why.rfind("a fighter pack or cache file changed:", 0) == 0
+            ? "a fighter pack or cache file changed" : why.c_str();
+        pc_startup_mark(manifest_ok ? "fighter_manifest_hit" : "fighter_manifest_miss", manifest_ok ? nullptr : reason);
+    }
+    if (move_saves || (wanted && !manifest_ok)) {
         fprintf(stderr, "[FIGHTERS] preparing fighter packs before Play: %s\n",
                 move_saves ? "fighter-era saves move back into save/" : why.c_str());
-        if (!mod_start("fighter-prepare")) return 0;
-        for (int i = 0; running; ++i) {
-            if (i > 60000) { status = "Fighter preparation timed out. Your saves were not changed."; return 0; }
+        pc_startup_mark("fighter_helper_spawn", move_saves ? "migration_pending" : "stale_manifest");
+        if (!mod_start("fighter-prepare")) {
+            pc_startup_mark("fighter_helper_end", "spawn_failed");
+            return 0;
+        }
+        pc_startup_mark("fighter_helper_started", nullptr);
+        auto next_update = job_started + std::chrono::milliseconds(500);
+        const auto deadline = job_started + std::chrono::minutes(10);
+        while (running) {
             mod_poll();
+            if (!running) break;
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= deadline) break;
+            if (progress && now >= next_update) {
+                progress(status.c_str());
+                next_update = now + std::chrono::milliseconds(33);
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
+        pc_startup_mark("fighter_helper_end", running ? "timeout" : mod_failed() ? "failed" : "ok");
+        const bool quit = progress && progress(nullptr);
+        if (running) {
+            status = "Fighter preparation timed out. Wait for the helper to finish before starting again.";
+            return PC_FIGHTER_PREPARE_TIMEOUT;
+        }
+        if (quit) return PC_FIGHTER_PREPARE_QUIT;
         if (mod_failed()) { fprintf(stderr, "[FIGHTERS] preparation failed: %s\n", status.c_str()); return 0; }
         wanted = fighters_enabled();
+        if (wanted) pc_startup_mark("fighter_manifest_verify_begin", nullptr);
         if (wanted && !fighter_manifest(config, why)) {
+            pc_startup_mark("fighter_manifest_verify_end", "failed");
             status = "Fighter packs were prepared but their manifest does not match: " + why;
             fprintf(stderr, "[FIGHTERS] %s\n", status.c_str()); return 0;
         }
+        if (wanted) pc_startup_mark("fighter_manifest_verify_end", "ok");
     }
     if (!wanted) return 1;
     if (!fighter_ui_texture_pack(config["RECOMP_FIGHTER_UI_TEXTURE_PACK"], language)) return 0;

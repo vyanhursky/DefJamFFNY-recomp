@@ -43,6 +43,7 @@
 #include "hooks/dev_module.h"
 #include "hooks/pc_speech_subs.h"
 #include "hooks/pc_restart_match.h"
+#include "hooks/pc_startup_trace.h"
 #include "patches/picture.h"
 #include "patches/cheats.h"
 #include "patches/song_store.h"
@@ -1640,6 +1641,7 @@ extern void defjam_unlock_all_on_funccall(const char *text);
 static void funccall_hook(void)
 {
     static long printed;
+    static int reached_title;
     char text[192];
     uint32_t p = MEM32(g_esp + 4);
     int i;
@@ -1651,6 +1653,10 @@ static void funccall_hook(void)
         text[i] = c;
     }
     text[i] = 0;
+    if (!reached_title && !strcmp(text, "Control.GetScreenInfo(intMain/preStart.swf)")) {
+        reached_title = 1;
+        pc_startup_mark("title_requested", NULL);
+    }
     if (printed++ < 4000)
         fprintf(stderr, "[FUNCCALL] %s\n", text);
     /* The play-test recorder keeps every one, with its time (the log stops at 4000). */
