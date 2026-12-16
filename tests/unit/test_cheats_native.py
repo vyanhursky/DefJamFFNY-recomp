@@ -468,7 +468,10 @@ void sub_0001E410_gen(void) {
 /* The actual wrapper hands these fields to the original StartGame. Capture
  * them at that boundary so a later change to the order cannot pass. */
 static void native_start_game(void) {
-    assert(s_story_profiles[0] == manager + 0x177c && profile_calls == 1);
+    assert(profile_calls == 1);
+    assert(s_story_profiles[0] == (swap_enabled ? 0 : manager + 0x177c));
+    assert(s_contexts[0] == (swap_enabled ? 0 : 0x80004000u));
+    assert(s_recipes[0] == (swap_enabled ? NULL : s_story_rows[0]));
     assert(MEM8(gd + 0x1e8) == (swap_enabled ? 0 : 1));
     assert(MEM32(gd + 0x168) == (swap_enabled ? 56u : 51u));
     assert(MEM32(gd + 0x188) == (swap_enabled ? 56u : 51u));
@@ -593,7 +596,7 @@ def cheats_tool(tmp_path_factory):
     unlock = (ROOT / 'src/patches/dev_unlock.c').read_text(encoding='utf-8')
     manual = (ROOT / 'src/recomp_manual.c').read_text(encoding='utf-8')
     story = STORY_CAF.replace('@CAF_ADAPTER@', '\n'.join(definition(caf, fn) for fn in
-                              ('story_fallback', 'defjam_fighter_caf_story')))
+                              ('story_fallback', 'defjam_fighter_caf_story', 'defjam_fighter_caf_story_hero_swapped')))
     story = story.replace('@START_GAME@', definition(unlock, 'start_game_wrapper'))
     story = story.replace('@AUDIO@', '\n'.join((definition(caf, 'word'), definition(caf, 'defjam_fighter_caf_audio'),
                                                definition(manual, 'sub_0003E170'))))
@@ -708,17 +711,8 @@ def test_retail_moveset_story_caf_uses_career_voice_without_a_swap(cheats_tool, 
     run(cheats_tool, tmp_path, 'story-caf-audio', RECOMP_CHEAT_STORY_HERO='-1')
 
 
-class StoryCafSwapAudioConflict(Exception):
-    pass
-
-
-@pytest.mark.xfail(strict=True, raises=StoryCafSwapAudioConflict,
-                   reason='#247: Story CAF audio still expects the pre-swap core')
 def test_story_hero_swap_uses_retail_audio_after_replacing_the_caf(cheats_tool, tmp_path):
-    result = run_driver(cheats_tool, tmp_path, 'story-caf-audio', RECOMP_CHEAT_STORY_HERO='1')
-    if result.returncode == 71 and result.stderr.endswith('CAF audio core differs from participant\n'):
-        raise StoryCafSwapAudioConflict(result.stderr)
-    assert result.returncode == 0, result.stdout + result.stderr
+    run(cheats_tool, tmp_path, 'story-caf-audio', RECOMP_CHEAT_STORY_HERO='1')
 
 
 @pytest.mark.parametrize('hero', ['99', '5'])
