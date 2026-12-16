@@ -28,8 +28,13 @@ static inline uint64_t pc_startup_now(void)
 
 static inline int pc_startup_trace_enabled(void)
 {
+#if defined(_WIN32)
+    char value[2];
+    return GetEnvironmentVariableA("RECOMP_STARTUP_TRACE", value, sizeof value) == 1 && value[0] == '1';
+#else
     const char *value = getenv("RECOMP_STARTUP_TRACE");
     return value && strcmp(value, "1") == 0;
+#endif
 }
 
 static inline void pc_startup_mark_at(uint64_t at, const char *stage, const char *detail)
