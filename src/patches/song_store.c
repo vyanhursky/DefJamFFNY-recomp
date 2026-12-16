@@ -150,8 +150,10 @@ static int read_state_file(Saved *out, int max, uint32_t *retail, int *have_reta
         if (line[0] == '#') continue;
         if (sscanf(line, "retail %x", &v) == 1) { *retail = v; *have_retail = 1; continue; }
         if (!strncmp(line, "launcher", 8)) { s_launcher_edit = 1; continue; }
-        if (n < max && sscanf(line, "%63s %x", name, &v) == 2 && strlen(name) < sizeof out[n].entity) {
-            snprintf(out[n].entity, sizeof out[n].entity, "%s", name);
+        if (n < max && sscanf(line, "%63s %x", name, &v) == 2) {
+            size_t length = strlen(name);
+            if (length >= sizeof out[n].entity) continue;
+            memcpy(out[n].entity, name, length + 1);
             out[n++].state = (int)(v & 0xFF);
         }
     }
