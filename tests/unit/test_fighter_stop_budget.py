@@ -23,7 +23,7 @@ STOP = re.compile(r'\b(fighter_stop|stop|motion_stop|cin_stop|fin_stop|voice_sto
 CEILING = {
     'src/patches/fighter_ai.c': 1,
     'src/patches/fighter_caf.c': 17,
-    'src/patches/fighter_caf_face.c': 12,
+    'src/patches/fighter_caf_face.c': 11,
     'src/patches/fighter_caf_hd.c': 6,
     'src/patches/fighter_cinematic.c': 28,
     'src/patches/fighter_cpu_pool.c': 10,
