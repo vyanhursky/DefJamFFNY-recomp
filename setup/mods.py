@@ -29,7 +29,7 @@ import zipfile
 # directory to sys.path. Resolve the sibling contract from this installation.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mod_catalogue as contract
-from safe_fs import ModError, check, linked, ordinary_path, selected_path, trusted_root
+from safe_fs import ModError, linked, ordinary_path, selected_path, trusted_root
 
 CATALOGUE_URL = 'https://vyanhursky.github.io/DefJamFFNY-mods/index.json'
 KEYS = Path(__file__).resolve().parents[1] / 'config/mods/catalogue-keys.json'
@@ -61,6 +61,11 @@ def store_page(mod, preferred=None):
             if match:
                 return f'{COMMUNITY}p/{match.group(1)}/{match.group(2)}/'
     return ''
+
+
+def check(value, message):
+    if not value:
+        raise ModError(message)
 
 
 def sha(path):

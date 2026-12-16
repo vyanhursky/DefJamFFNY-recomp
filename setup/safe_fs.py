@@ -7,11 +7,6 @@ class ModError(ValueError):
     pass
 
 
-def check(value, message):
-    if not value:
-        raise ModError(message)
-
-
 def linked(path):
     """Check the leaf itself, including a Windows junction or a dangling link."""
     try:
@@ -36,9 +31,11 @@ def ordinary_path(path, *, root=None):
     """
     path = Path(path).absolute()
     message = 'Refusing redirected path: ' + str(path)
-    check('..' not in path.parts and (root is None or path.is_relative_to(root)), message)
+    if '..' in path.parts or (root is not None and not path.is_relative_to(root)):
+        raise ModError(message)
     for item in (path, *path.parents):
-        check(not linked(item), message)
+        if linked(item):
+            raise ModError(message)
         if item == root:
             break
     return path
@@ -47,6 +44,7 @@ def ordinary_path(path, *, root=None):
 def selected_path(path):
     """Accept a selected file or folder through an aliased parent, checking its leaf."""
     path = Path(path).absolute()
-    check('..' not in path.parts, 'Refusing redirected path: ' + str(path))
+    if '..' in path.parts:
+        raise ModError('Refusing redirected path: ' + str(path))
     parent = trusted_root(path.parent)
     return ordinary_path(parent / path.name, root=parent)
