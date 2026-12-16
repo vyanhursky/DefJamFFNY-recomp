@@ -65,6 +65,7 @@ static bool job_failed = false;     // the last job ended badly (shown in red be
 static std::string job_command;
 static std::chrono::steady_clock::time_point job_started;
 static bool job_read_progress;
+static bool migration_begin_logged, migration_end_logged;
 static std::string enable_after_install;
 static bool testing_versions = false;
 static fs::path job_root;
@@ -298,15 +299,32 @@ static bool start_job(const std::string &requested, const std::string &id) {
 #endif
     enable_after_install = requested == "install-enable" ? id : "";
     job_command = command; job_fraction = -1.0f; job_failed = false; job_started = std::chrono::steady_clock::now();
+    migration_begin_logged = migration_end_logged = false;
     background = command == "check-updates";
     running = true;
     if (command == "fighter-prepare") status = "Checking fighter packs and saves...";
     else status = command == "install-local" ? "Starting the install..." : "Working on mods...";
     return true;
 }
+
+static bool log_helper_checkpoint(const std::string &value, const char *stage) {
+    char *end;
+    const auto stamp = strtoull(value.c_str(), &end, 10);
+    if (!stamp || *end) return false;
+    pc_startup_mark_at(stamp, stage, nullptr);
+    return true;
+}
+
 bool mod_poll() {
     if (!running) return false;
     auto progress = job_read_progress ? projection(job_root / "progress.ini") : Projection{};
+    if (job_command == "fighter-prepare" && pc_startup_trace_enabled()) {
+        auto &timing = progress["startup"];
+        if (!migration_begin_logged)
+            migration_begin_logged = log_helper_checkpoint(timing["migration_begin"], "fighter_migration_begin");
+        if (!migration_end_logged)
+            migration_end_logged = log_helper_checkpoint(timing["migration_end"], "fighter_migration_end");
+    }
     if (!background && !progress["progress"]["message"].empty()) {
         if (job_command == "fighter-prepare" && status != progress["progress"]["message"])
             pc_startup_mark("fighter_step", progress["progress"]["message"].c_str());

@@ -71,10 +71,10 @@ def check(value, message):
         raise ModError(message)
 
 
-def startup_checkpoint(stage):
+def startup_millis():
     # Match the app/game clock so the helper's own timestamps can be compared directly.
     now = time.perf_counter_ns() if os.name == 'nt' else time.clock_gettime_ns(time.CLOCK_MONOTONIC)
-    print(f'[STARTUP] monotonic_ms={now // 1000000} {stage}', file=sys.stderr, flush=True)
+    return now // 1000000
 
 
 def sha(path):
@@ -551,6 +551,7 @@ class Manager:
         self.keys = key_config.get('keys', [])
         self.cancel_file = Path(cancel) if cancel else None
         self.message = ''
+        self.startup_migration = {}
         self.prerelease = prerelease
         self.game = Path(game or Path.cwd() / 'game').resolve()  # The verified dump may use the normal game junction.
         self.language = None          # Language pack folder the fighter manifest is composed for.
@@ -562,7 +563,10 @@ class Manager:
     def progress(self, text, done=0, total=0):
         self.message = text
         clean = text.replace('\n', ' ').replace('\r', ' ')[:2000]
-        atomic_bytes(self.root / 'progress.ini', f'[progress]\nmessage={clean}\ndone={done}\ntotal={total}\n'.encode())
+        progress = f'[progress]\nmessage={clean}\ndone={done}\ntotal={total}\n'
+        if self.startup_migration:
+            progress += '[startup]\n' + ''.join(f'{key}={value}\n' for key, value in self.startup_migration.items())
+        atomic_bytes(self.root / 'progress.ini', progress.encode())
         print(json.dumps(dict(event='progress', message=text, done=done, total=total)), flush=True)
 
     def state(self):
@@ -862,15 +866,15 @@ class Manager:
         # The game already holds runtime.lock shared from here until it exits;
         # writer.lock (held by main) keeps other mod commands out meanwhile.
         with file_lock(self.root / 'runtime.lock', shared=True):
-            self.progress('Checking fighter-era saves')
             trace = os.environ.get('RECOMP_STARTUP_TRACE') == '1'
             if trace:
-                startup_checkpoint('fighter_migration_begin')
+                self.startup_migration['migration_begin'] = startup_millis()
+            self.progress('Checking fighter-era saves')
             try:
                 backup = migrate(self)
             finally:
                 if trace:
-                    startup_checkpoint('fighter_migration_end')
+                    self.startup_migration['migration_end'] = startup_millis()
             self.progress('Preparing the enabled fighter packs')
             fighter_manifest.write(self, self.state(), language=self.language)
             self.fighters_changed = False

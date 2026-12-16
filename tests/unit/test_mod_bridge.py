@@ -462,7 +462,8 @@ def test_startup_progress_follows_the_running_helper(bridge, tmp_path, mode):
     source, env = prepare_helper(tmp_path, f"""
 import time
 time.sleep({pause})
-(root / 'progress.ini').write_text('[progress]\\nmessage=Moving saves\\ndone=1\\ntotal=2\\n')
+(root / 'progress.ini').write_text('[progress]\\nmessage=Moving saves\\ndone=1\\ntotal=2\\n'
+                                  '[startup]\\nmigration_begin=41990\\nmigration_end=42017\\n')
 time.sleep({0 if mode == "fast" else 0.2})
 if {mode == 'failed'}:
     raise SystemExit(1)
@@ -483,6 +484,9 @@ if {mode == 'failed'}:
     assert commands(root) == ([] if mode == "disabled" else ["fighter-prepare"])
     assert "Earlier run" not in result.stderr
     assert ("fighter_helper_end" in result.stderr) == (mode != "disabled")
+    if mode != "disabled":
+        assert result.stderr.count("monotonic_ms=41990 fighter_migration_begin") == 1
+        assert result.stderr.count("monotonic_ms=42017 fighter_migration_end") == 1
 
 
 def test_failed_preparation_refuses_play_with_the_helper_message(bridge, tmp_path):
