@@ -62,7 +62,7 @@ def inputs(manager, ids, language, environment, ui_pack):
     for identifier in ids:
         paths += _files(manager.mods / identifier)
     if language:
-        paths += _files(language)
+        paths += _files(manager.input_path(language))
     for key, value in environment.items():
         if key.startswith('RECOMP_FIGHTER_') and value and not key.endswith('_SHA256'):
             candidate = Path(value)

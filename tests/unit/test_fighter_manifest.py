@@ -10,18 +10,18 @@ import fighter_manifest
 import fighter_migrate
 import fighter_unlocks as unlocks
 from fighter_profile_store import Store, verify_container
+from mods import Manager
 
 
 def manager(tmp_path, runtime='1.2.0-beta.3'):
     data = tmp_path / 'data'
-    (data / 'mod-manager').mkdir(parents=True)
-    (data / 'mods').mkdir()
     game = tmp_path / 'game'
     (game / 'assets').mkdir(parents=True)
     (game / 'assets/djv2.sod').write_bytes(b'sod')
-    messages = []
-    return SimpleNamespace(data=data, root=data / 'mod-manager', mods=data / 'mods', game=game, runtime=runtime,
-                           messages=messages, progress=lambda text, *rest: messages.append(text))
+    mgr = Manager(data, runtime=runtime, game=game)
+    mgr.messages = []
+    mgr.progress = lambda text, *rest: mgr.messages.append(text)
+    return mgr
 
 
 def parse(path):
