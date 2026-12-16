@@ -62,6 +62,7 @@
 #include <xbox/xboxrecomp.h>
 #include "nv2a/nv2a_pgraph_d3d11.h"
 #include "hooks/save_compat.h"
+#include "hooks/fighter_portraits.h"
 #include "hooks/recorder.h"
 #include "hooks/pc_language.h"
 
@@ -819,19 +820,20 @@ static int host_main(void)
         }
         /* Resolve the same root as all guest file operations, including the
          * runtime's shell-folder fallback. Avoid a second default-path policy. */
+        const char *resolved_user_data = NULL;
 #if defined(_WIN32)
         if (xbox_translate_path("\\Device\\Harddisk0\\Partition1\\UDATA", user_data, MAX_PATH)
             && WideCharToMultiByte(CP_UTF8, 0, user_data, -1, user_data_utf8,
                                    sizeof(user_data_utf8), NULL, NULL))
-            defjam_save_compat_init(user_data_utf8);
+            resolved_user_data = user_data_utf8;
 #else
         if (xbox_translate_path("\\Device\\Harddisk0\\Partition1\\UDATA", user_data, MAX_PATH)) {
             snprintf(user_data_utf8, sizeof(user_data_utf8), "%s", user_data);
-            defjam_save_compat_init(user_data_utf8);
+            resolved_user_data = user_data_utf8;
         }
 #endif
-        else
-            defjam_save_compat_init(NULL);
+        defjam_save_compat_init(resolved_user_data);
+        defjam_portraits_init(data, resolved_user_data);
     }
 
     /* Step 5: Initialize kernel bridge (thunk table in Xbox memory) */
