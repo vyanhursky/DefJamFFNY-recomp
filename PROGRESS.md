@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.3.3 stable candidate: ⏳ 14 milestone PRs on top of beta.1 with toolkit `05b7e6d`. D523–D539. macOS full regression and packaged qualification queued. Windows and Steam Deck run in separate sessions.
+- v1.3.3 stable candidate: ⏳ 14 milestone PRs on top of beta.1 with toolkit `05b7e6d`. D523–D539. Draft release PR #371. macOS full regression 21/21, packaged fresh install and Clean Update passed with 18 protected files identical. Windows and Steam Deck run in separate sessions. D540.
 
 - v1.3.3 beta.1: published prerelease at `7e5d82e` through #352. It combines #348, #350 and #351 on toolkit `c42f50d`. D522 records the Windows beta gate and the approval required for stable qualification.
 - v1.3.2: ✅ published stable/Latest at 2026-12-06T22:09:52Z, tag at `4666484`, toolkit `c42f50d`. #338, #339, #306 and #322 merged via #340. Mac full 21/21, Steam Deck owner play-test, Mac fresh install and Clean Update with 15 protected files unchanged. Source release 47707093183 and Pages 47708460428 passed. D518–D521.
@@ -706,6 +706,8 @@ Run-log citations from retired status/planning prose remain protected by
 | D538 | 2026-12-16 | Convert embedded PS2 portraits during import and preserve A8L8 alpha in the snapshot sampler (#370) | PS2 and Xbox store the portrait pixels differently, and the Xbox capture uses A8L8 facial-detail textures. |
 | D539 | 2026-12-16 | Render Story snapshots at three times their native width and height and cache the result beside the save (#370) | Exact indexed-content matching keeps profiles portable and allows the original images to display if the cache is missing or has been evicted. |
 
+| D540 | 2026-12-16 | Record the macOS v1.3.3 qualification on the tested runtime `fd8d2f9` and toolkit `05b7e6d`. | The full stock suite passed 21/21 in 47 minutes. Both candidate app operations reached Press Start and Clean Update preserved all 18 protected files. The Windows and Steam Deck assessments remain separate in #371. |
+
 ## 2. Historical environment inventory (2026-09-17)
 
 - Current Windows RC test host (2026-10-23): Windows11Pro10.0.26200, RTX4070TiSUPER/driver32.0.16.1088; VS2019/MSVC14.29, CMake3.20/Ninja1.10.2. D3D11 `win-x64-release`; isolated app/data and copied harness saves in an isolated local work root. No original user saves/settings changed. Normal Windows process/compiler access required outside the restricted execution sandbox; no OS security settings changed.
@@ -791,7 +793,6 @@ Upstream PR submissions still need the owner's separate approval.
 
 > Recent entries only; older entries remain unchanged in the local `docs/worklog/` archive.
 
-- 2026-12-16 15:02 — D532: integrated #362 at `a67f6f9`: Pin language, fighter, and song redirect precedence. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D533: integrated #363 at `f0dc416`: Cover the Story hero swap with the CAF adapter. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D534: integrated #365 at `5feb5bc`: Release the Story CAF association after a hero swap. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D535: integrated #366 at `f7d504d`: Audit Fighter cache references before retention cleanup. The release PR links to the feature's original checks and records the combined candidate results.
@@ -799,12 +800,17 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-16 15:02 — D537: integrated #368 at `7cb1c76`: Remove the unused port-side PTIMER reader. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D538, D539: integrated #370 at `df33169`: Fix created-fighter portraits and generate 3x Story snapshots. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D523–D539: combined all 14 open v1.3.3 PRs from beta.1; D524 pin `05b7e6d`, ten CTest checks in seven toolkit fixtures passed. Initial vblank configure used an incorrect directory name; the `vblank_ack` fixture passed in `toolkit-vblank_ack.log`. The native candidate build and full regression follow.
+- 2026-12-16 16:11 — D540: #371 Mac M1 Pro `fd8d2f9` / toolkit `05b7e6d` passed 21/21 in 47 min (`regress-20261216-160337.txt`), native focused 262 pass / 7 skips and toolkit CTest 10/10. CI attempt 2 passed 39/39 and all three candidate app provenance pairs verified. Packaged fresh 241.8 s, Clean Update 105.7 s, 18 protected files identical and both boots reach Press Start. Windows, Steam Deck and owner play-test pending.
 
 ## 7. Hand-off
 
 ### v1.3.3 release candidate
 
-Use `release/v1.3.3` and toolkit `05b7e6d2ac0b8095e9aace086a8f575d30a941bd` on `defjam/release-1.3.3`. The candidate contains #355–#363, #365–#368 and #370, with #348, #350 and #351 inherited from beta.1. The release PR is the source for tested SHAs, fixture identity, native commands and platform receipts. Run the stock full suite once on each platform using the verified dump and the reviewed single-profile Story fixture. Windows and Steam Deck qualification is handed to separate native sessions. Do the packaged fresh install and Clean Update from v1.3.2 separately.
+Use draft release PR #371 and branch `release/v1.3.3`. The tested runtime is `fd8d2f9` with toolkit `05b7e6d2ac0b8095e9aace086a8f575d30a941bd` on `defjam/release-1.3.3`. The candidate contains #355–#363, #365–#368 and #370, with #348, #350 and #351 inherited from beta.1. GitHub CI 49916028932 passed 39/39 on attempt 2 and all three app receipts match its merge tree. The first Windows texture fixture job stopped in the Ninja download step.
+
+macOS M1 Pro `posix-release` passed 21/21 in `regress-20261216-160337.txt`. The packaged fresh install took 241.8 s and the Clean Update from v1.3.2 took 105.7 s. Both reached Press Start. Clean Update preserved all 18 protected files. D540 and #371 carry the timing, fixture and original unit-attempt details.
+
+Use the checkout, fixture and install commands in #371 to run the stock full suite and packaged checks on Windows and Steam Deck. Record each native report in the PR, then collect the owner's play-test. Later evidence-only Markdown commits reuse the tested runtime and CI artifacts.
 
 ### v1.3.2 published
 
