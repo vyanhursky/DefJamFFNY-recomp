@@ -463,6 +463,17 @@ void defjam_fighter_caf_story(uint32_t service,uint32_t fighters) {
         fprintf(stderr,"[FIGHTERS] Story CAF retail moveset participant=%u core=%u profile=%08X context=%08X career=%u\n",slot,core,profile,context,value);
     }
 }
+
+void defjam_fighter_caf_story_hero_swapped(uint32_t service, uint32_t participant) {
+    if (service != s_service || participant >= 4 || !s_story_profiles[participant]) return;
+
+    /* StartGame will use the retail fighter. Drop only this slot's CAF
+     * bookkeeping. The native service still owns the context and profile. */
+    s_story_profiles[participant] = 0;
+    s_contexts[participant] = 0;
+    s_recipes[participant] = NULL;
+}
+
 void defjam_fighter_caf_participant(uint32_t service,uint32_t participant,uint32_t selection) {
     uint32_t outfit=confirmed_outfit(participant,selection);
     const uint8_t *row=recipe_row(selection,outfit);
