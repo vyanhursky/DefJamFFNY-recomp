@@ -73,12 +73,12 @@ static volatile int s_lock;
 static RECOMP_TLS unsigned s_trace_count;
 static int s_trace;
 static int s_probe, s_probed;
-static char s_research_sod[2048];
-static char s_research_screens[2048];
-int defjam_fighter_research_active(void) { return s_probe && s_research_sod[0]; }
+static char s_fighter_sod[2048];
+static char s_fighter_screens[2048];
+int defjam_fighter_research_active(void) { return s_probe && s_fighter_sod[0]; }
 /* Fighter packs (or a research roster) are loaded. With none, every fighter hook is inert. */
-int defjam_fighter_runtime_active(void) { return s_research_sod[0] != 0; }
-static char s_research_assets[3][2048];
+int defjam_fighter_runtime_active(void) { return s_fighter_sod[0] != 0; }
+static char s_fighter_assets[3][2048];
 static const char *s_asset_targets[3] = { "assets/v2ip.viv", "assets/entity.xml", "assets/nis.viv" };
 static const char *s_asset_env[3] = { "RECOMP_FIGHTER_RESEARCH_MODELS", "RECOMP_FIGHTER_RESEARCH_ENTITIES", "RECOMP_FIGHTER_RESEARCH_CINEMATICS" };
 /* Custom unlocks live in <state>/unlocks.ini, a sidecar the game writes itself
@@ -134,9 +134,9 @@ static int file_name(const char *name, const char *expected) {
     return !*name && !*expected;
 }
 
-static BOOL research_redirect(const char *relative, fighter_host_char *host_path, DWORD size) {
-    const char *replacement = file_name(relative, "assets/djv2.sod") ? s_research_sod
-        : file_name(relative, "screens/screens.viv") ? s_research_screens
+static BOOL fighter_file_redirect(const char *relative, fighter_host_char *host_path, DWORD size) {
+    const char *replacement = file_name(relative, "assets/djv2.sod") ? s_fighter_sod
+        : file_name(relative, "screens/screens.viv") ? s_fighter_screens
         : file_name(relative, "motion/main_all.dat") ? defjam_fighter_motion_path()
         : file_name(relative, "audio/speech2.viv") ? defjam_fighter_voice_path()
         : file_name(relative, "assets/ai/ai.viv") ? defjam_fighter_ai_path()
@@ -146,7 +146,7 @@ static BOOL research_redirect(const char *relative, fighter_host_char *host_path
         : file_name(relative, "motion/camera.xml") ? defjam_fighter_events_cameras_path()
         : file_name(relative, "motion/wres_all.viv") ? defjam_fighter_animation_path() : NULL;
     for (unsigned i = 0; i < 3; ++i)
-        if (file_name(relative, s_asset_targets[i])) replacement = s_research_assets[i];
+        if (file_name(relative, s_asset_targets[i])) replacement = s_fighter_assets[i];
     if (replacement && *replacement) {
         /* Fail a shared-file conflict instead of depending on callback order. */
         if (s_previous_redirect && s_previous_redirect(relative, host_path, size)) {
@@ -438,7 +438,7 @@ static void test_save_stop(int point) {
     _Exit(86); /* Test control only (RECOMP_TEST_FIGHTER_SAVE_STOP): bypass all cleanup, like a crash. */
 }
 
-static int research_start(void) {
+static int start_fighter_resources(void) {
     if (!defjam_fighter_caf_start()) return 0;
     const char *sod = defjam_fighter_env("RECOMP_FIGHTER_RESEARCH_SOD");
     const char *screens = defjam_fighter_env("RECOMP_FIGHTER_RESEARCH_SCREENS");
@@ -459,7 +459,7 @@ static int research_start(void) {
                 fprintf(stderr, "[FIGHTERS] appearance cache failed its receipt; launch refused\n");
                 return 0;
             }
-            strcpy(s_research_assets[i], path);
+            strcpy(s_fighter_assets[i], path);
             ++assets;
         } else if (hash && *hash) return 0;
     }
@@ -477,8 +477,8 @@ static int research_start(void) {
     leaf = data ? data + strlen(data) : NULL;
     while (leaf && leaf > data && leaf[-1] != '/' && leaf[-1] != '\\') --leaf;
     if ((!managed && (!leaf || strcmp(leaf, "fighter-runtime-probe") || !settings || strcmp(settings, "none")))
-        || !s_names.bytes || strlen(sod) >= sizeof s_research_sod
-        || (screens && strlen(screens) >= sizeof s_research_screens)) {
+        || !s_names.bytes || strlen(sod) >= sizeof s_fighter_sod
+        || (screens && strlen(screens) >= sizeof s_fighter_screens)) {
         fprintf(stderr, "[FIGHTERS] research roster requires the isolated probe driver; launch refused\n");
         return 0;
     }
@@ -547,28 +547,28 @@ static int research_start(void) {
             if (!load_identities(defjam_fighter_env("RECOMP_FIGHTER_IDENTITIES")) || !load_sidecar()) return 0;
         }
     }
-    strcpy(s_research_sod, sod);
+    strcpy(s_fighter_sod, sod);
     defjam_fighter_fatal_dialog(0);
     if (!defjam_fighter_motion_start() || !defjam_fighter_voice_start() || !defjam_fighter_animation_start() || !defjam_fighter_ai_start()
         || !defjam_fighter_cinematic_start() || !defjam_fighter_events_start() || !defjam_fighter_film_start() || !defjam_fighter_finishers_start()) {
         fprintf(stderr, "[FIGHTERS] invalid motion research receipt; launch refused\n");
         return 0;
     }
-    if (screens) strcpy(s_research_screens, screens);
+    if (screens) strcpy(s_fighter_screens, screens);
     if (language_base && *language_base) {
         if (!screens || !*screens || pc_language_adopt_composed_file("screens/screens.viv",
                 language_base, screens, screens_hash) != 1) {
             fprintf(stderr, "[FIGHTERS] language screens composition did not verify; launch refused\n");
             return 0;
         }
-        s_research_screens[0] = 0; /* The language redirect owns the single final composed file. */
+        s_fighter_screens[0] = 0; /* The language redirect owns the single final composed file. */
         fprintf(stderr, "[FIGHTERS] verified language screens base and adopted fighter presentation\n");
     } else if (screens_hash && *screens_hash) {
         fprintf(stderr, "[FIGHTERS] incomplete language composition receipt; launch refused\n");
         return 0;
     }
     s_previous_redirect = g_xbox_game_file_redirect;
-    g_xbox_game_file_redirect = research_redirect;
+    g_xbox_game_file_redirect = fighter_file_redirect;
     fprintf(stderr, managed ? "[FIGHTERS] fighter packs enabled; saves stay in save/\n"
                             : "[FIGHTERS] research roster enabled in the disposable probe namespace\n");
     return 1;
@@ -582,7 +582,7 @@ int defjam_fighter_runtime_start(void) {
     size_t count;
     s_trace = trace && *trace && strcmp(trace, "0");
     s_probe = probe && *probe && strcmp(probe, "0");
-    if (!path || !*path) return research_start();
+    if (!path || !*path) return start_fighter_resources();
     file = open_utf8(path);
     if (!file) { fprintf(stderr, "[FIGHTERS] cannot open name bindings\n"); return 0; }
     s_bytes = (uint8_t *)malloc(FIGHTER_NAMES_MAX_FILE + 1);
@@ -594,7 +594,7 @@ int defjam_fighter_runtime_start(void) {
     }
     fclose(file);
     fprintf(stderr, "[FIGHTERS] registered %u local research names (%u UTF-16 bytes)\n", s_names.count, s_names.text_size);
-    return research_start();
+    return start_fighter_resources();
 }
 
 static void lock_names(void) {
@@ -1335,7 +1335,7 @@ uint32_t defjam_fighter_filter_banks(uint32_t entries, uint32_t count) {
 void defjam_fighter_order(uint32_t database, uint32_t entries, uint32_t count, const char *source) {
     uint32_t *scratch, *keys, custom, descriptor;
     GuestRegs saved;
-    if (!s_research_sod[0]) return;
+    if (!s_fighter_sod[0]) return;
     if (count > FIGHTER_NAMES_MAX_COUNT + 256 || !entries || entries > UINT32_MAX - count * 4) {
         fighter_stop("Fighter roster exceeds the audited research list budget.");
     }
@@ -1365,7 +1365,7 @@ void defjam_fighter_order(uint32_t database, uint32_t entries, uint32_t count, c
 void defjam_fighter_materialized(uint32_t self, uint32_t handle) {
     char model[97];
     uint32_t pointer;
-    if (!s_research_sod[0]) return;
+    if (!s_fighter_sod[0]) return;
     pointer = MEM32(self + 0x164);
     model[0] = 0;
     if ((pointer >= 0x10000 && pointer < 0x04000000) || (pointer >= 0x80000000 && pointer < 0x84000000)) {
@@ -1384,7 +1384,7 @@ void defjam_fighter_materialized(uint32_t self, uint32_t handle) {
 void defjam_fighter_model_input(uint32_t object) {
     static unsigned traced;
     uint32_t bytes;
-    if (!s_research_sod[0] || traced++ >= 512) return;
+    if (!s_fighter_sod[0] || traced++ >= 512) return;
     bytes = MEM32(object + 0x10);
     fprintf(stderr, "[FIGHTERS] model input=%08X header=%08X/%08X sections=%08X/%u\n",
             bytes, MEM32(bytes), MEM32(bytes + 4), MEM32(bytes + 32), (unsigned)MEM16(bytes + 48));

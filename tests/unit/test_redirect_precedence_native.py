@@ -32,7 +32,7 @@ typedef char fighter_host_char;
 BOOL (*g_xbox_game_file_redirect)(const char *, fighter_host_char *, DWORD);
 
 static BOOL (*s_previous_redirect)(const char *, fighter_host_char *, DWORD);
-static char s_research_sod[2048], s_research_screens[2048], s_research_assets[3][2048];
+static char s_fighter_sod[2048], s_fighter_screens[2048], s_fighter_assets[3][2048];
 static const char *s_asset_targets[] = {"assets/v2ip.viv", "assets/entity.xml", "assets/nis.viv"};
 static void fighter_stop(const char *message) {
     fprintf(stderr, "%s\n", message);
@@ -82,22 +82,22 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "songs-first"))
         pc_songs_start(data, game);
     if (strcmp(mode, "language-songs")) {
-        assert(snprintf(s_research_sod, sizeof s_research_sod, "%s/fighter.sod", data)
-               < (int)sizeof s_research_sod);
-        assert(snprintf(s_research_assets[1], sizeof s_research_assets[1], "%s/fighter.xml", data)
-               < (int)sizeof s_research_assets[1]);
+        assert(snprintf(s_fighter_sod, sizeof s_fighter_sod, "%s/fighter.sod", data)
+               < (int)sizeof s_fighter_sod);
+        assert(snprintf(s_fighter_assets[1], sizeof s_fighter_assets[1], "%s/fighter.xml", data)
+               < (int)sizeof s_fighter_assets[1]);
         if (!strcmp(mode, "shared-screens") || !strcmp(mode, "composed")) {
-            assert(strlen(argv[4]) < sizeof s_research_screens);
-            strcpy(s_research_screens, argv[4]);
+            assert(strlen(argv[4]) < sizeof s_fighter_screens);
+            strcpy(s_fighter_screens, argv[4]);
             if (!strcmp(mode, "composed")) {
                 assert(pc_language_adopt_composed_file(screens, argv[5], argv[4], argv[6]) == 1);
-                s_research_screens[0] = 0;
+                s_fighter_screens[0] = 0;
             }
         }
         /* Admission is tested elsewhere. Install the already admitted test
-         * paths at the same registration point as research_start(). */
+         * paths at the same registration point as start_fighter_resources(). */
         s_previous_redirect = g_xbox_game_file_redirect;
-        g_xbox_game_file_redirect = research_redirect;
+        g_xbox_game_file_redirect = fighter_file_redirect;
     }
     observe("before-songs", sod);
     observe("before-songs", screens);
