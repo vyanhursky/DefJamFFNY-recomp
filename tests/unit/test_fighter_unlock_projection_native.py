@@ -205,3 +205,138 @@ def test_actual_selection_clear_prunes_only_unbound_live_marks(projection, mode)
     assert result.returncode == (23 if mode in ('bad-count', 'prefix', 'overflow') else 0), result.stdout + result.stderr
     if mode == 'prefix':
         assert 'exceeds its budget' in result.stderr
+
+
+SAVE_DRIVER = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "recomp/gen/recomp_types.h"
+#include "fighter_bindings.h"
+#include "fighter_unlocks.h"
+
+unsigned char memory[0x10000];
+static uint32_t s_settings = 0x1000, s_custom_count;
+static FighterBindings s_bindings;
+static char s_state_dir[2] = "x";
+static int s_custom_dirty;
+static unsigned sidecar_writes, validations, restores;
+@STATE@
+
+static int unlock_payload_ok(uint32_t self, uint32_t payload, uint32_t *count) {
+    assert(payload == self + 0x4C);
+    *count = MEM32(self + 0x20);
+    return 1;
+}
+static void defjam_fighter_settings_validate(uint32_t self, uint32_t payload) {
+    assert(payload == self + 0x4C);
+    ++validations;
+}
+static void remember_custom(uint32_t mark) {
+    if (mark == (2 | FIGHTER_UNLOCK_METADATA)) {
+        s_custom_count = 1;
+        s_custom_dirty = 1;
+    }
+}
+int fighter_bindings_find(const FighterBindings *bindings, FighterBindingKey domain, uint32_t key, FighterBinding *out) {
+    assert(bindings == &s_bindings && domain == FIGHTER_BINDING_STABLE && (key == 1 || key == 2));
+    out->flags = key == 2;
+    return 1;
+}
+static void write_sidecar(void) { ++sidecar_writes; s_custom_dirty = 0; }
+static void test_save_stop(int before) { if (before == 2) ++restores; }
+@FUNCTIONS@
+
+static void check_projected(void) {
+    assert(MEM32(s_settings + 0x1264) == 1);
+    assert(MEM32(s_settings + 0x12E0) == 1);
+    assert(MEM32(s_settings + 0x12E4) == UINT32_MAX);
+}
+
+int main(int argc, char **argv) {
+    assert(argc == 2);
+    unsigned char live[FIGHTER_SETTINGS_SIZE];
+    unsigned char *payload = memory + s_settings + 0x4C;
+    int missing = strcmp(argv[1], "missing") == 0;
+    int skipped = strcmp(argv[1], "skipped") == 0;
+    int no_sidecar = strcmp(argv[1], "no-sidecar") == 0;
+    int ordinary = strcmp(argv[1], "ordinary") == 0;
+    int projected = !missing && !skipped && !no_sidecar;
+    s_bindings.bytes = missing ? NULL : memory;
+    if (no_sidecar) s_state_dir[0] = 0;
+    memset(payload, 0x7B, sizeof live);
+    MEM32(s_settings + 0x20) = 2;
+    MEM32(s_settings + 0x1264) = skipped ? 3 : 2;
+    MEM32(s_settings + 0x12E0) = 1;
+    MEM32(s_settings + 0x12E4) = 2 | FIGHTER_UNLOCK_METADATA;
+    memcpy(live, payload, sizeof live);
+
+    defjam_fighter_settings_saving();
+    if (projected) check_projected();
+    else assert(memcmp(payload, live, sizeof live) == 0);
+    if (!ordinary) {
+        /* Make an initially skipped save eligible before entering the inner wrapper. */
+        s_bindings.bytes = memory;
+        s_state_dir[0] = 'x';
+        if (skipped) {
+            MEM32(s_settings + 0x1264) = 2;
+            memcpy(live, payload, sizeof live);
+        }
+        defjam_fighter_settings_saving();
+        if (projected) check_projected();
+        else assert(memcmp(payload, live, sizeof live) == 0);
+        defjam_fighter_settings_saved();
+        if (projected) check_projected();
+        else assert(memcmp(payload, live, sizeof live) == 0);
+        assert(restores == 0);
+    }
+    defjam_fighter_settings_saved();
+    assert(memcmp(payload, live, sizeof live) == 0);
+    assert(sidecar_writes == (unsigned)projected && restores == (unsigned)projected);
+    assert(validations == (unsigned)(projected || no_sidecar));
+
+    MEM32(s_settings + 0x20) = MEM32(s_settings + 0x1264) = 2;
+    memcpy(live, payload, sizeof live);
+    defjam_fighter_settings_saved(); /* An unmatched return is harmless. */
+    defjam_fighter_settings_saving();
+    check_projected();
+    defjam_fighter_settings_saved();
+    assert(memcmp(payload, live, sizeof live) == 0);
+    assert(sidecar_writes == (unsigned)projected + 1 && restores == (unsigned)projected + 1);
+    return 0;
+}
+'''
+
+
+@pytest.fixture(scope="module")
+def options_save(tmp_path_factory):
+    cc = shutil.which("cl" if os.name == "nt" else "cc")
+    if not cc:
+        pytest.skip("Native compiler unavailable")
+    folder = tmp_path_factory.mktemp("options-save")
+    (folder / "recomp/gen").mkdir(parents=True)
+    (folder / "recomp/gen/recomp_types.h").write_text(TYPES, encoding="utf-8")
+    runtime = (ROOT / "src/patches/fighter_runtime.c").read_text(encoding="utf-8")
+    state = "\n".join(line for line in runtime.splitlines() if line.startswith("static ") and
+                      any(name in line for name in ("s_live_settings", "s_projecting_settings",
+                                                    "s_projected_settings", "s_settings_save_depth")))
+    functions = "\n".join(definition(runtime, name) for name in
+                          ("defjam_fighter_settings_saving", "defjam_fighter_settings_saved"))
+    source = folder / "probe.c"
+    source.write_text(SAVE_DRIVER.replace("@STATE@", state).replace("@FUNCTIONS@", functions), encoding="utf-8")
+    exe = folder / ("probe.exe" if os.name == "nt" else "probe")
+    hooks = ROOT / "src/hooks"
+    command = ([cc, "/nologo", "/W4", "/WX", "/I" + str(folder), "/I" + str(hooks),
+                str(source), "/Fe:" + str(exe)] if os.name == "nt" else
+               [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(folder), "-I", str(hooks),
+                str(source), "-o", str(exe)])
+    result = subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    return exe
+
+
+@pytest.mark.parametrize("mode", ["nested", "ordinary", "skipped", "missing", "no-sidecar"])
+def test_options_save_projection_is_balanced(options_save, mode):
+    result = subprocess.run([str(options_save), mode], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr
