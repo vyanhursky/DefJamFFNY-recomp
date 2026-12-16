@@ -99,8 +99,19 @@ extern "C" void defjam_portraits_init(const char *data_root, const char *user_da
             cache_dir = fs::u8path(data_root) / "cache" / "fighter-portraits-v1";
         else if (user_data && *user_data)
             cache_dir = fs::u8path(user_data).lexically_normal().parent_path() / "fighter-portraits-v1";
-        if (!cache_dir.empty())
-            texture_pack_set_portrait_loader(load_portrait);
+        if (cache_dir.empty())
+            return;
+        texture_pack_set_portrait_loader(load_portrait);
+        std::error_code error;
+        if (fs::is_directory(cache_dir, error)) {
+            const fs::directory_iterator end;
+            for (fs::directory_iterator file(cache_dir, error); !error && file != end; file.increment(error)) {
+                if (file->path().extension() == ".bgra" && file->is_regular_file(error)) {
+                    texture_pack_portrait_changed();
+                    break;
+                }
+            }
+        }
     } catch (const std::exception &) {
         cache_dir.clear();
     }
