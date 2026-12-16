@@ -35,6 +35,8 @@
 #include <sys/stat.h>
 #if defined(_WIN32)
 #include <direct.h>
+#else
+#include <unistd.h>
 #endif
 
 #include "recomp/gen/recomp_types.h"
@@ -189,7 +191,7 @@ static void make_dirs(const char *path)
 static void write_state_file(void)
 {
     static char text[sizeof s_written];
-    char path[1024], part[1040];
+    char path[1024], part[1056];
     size_t n = 0;
     uint32_t count = MEM32(s_store + 8);
     n += (size_t)snprintf(text + n, sizeof text - n,
@@ -205,14 +207,28 @@ static void write_state_file(void)
     }
     if (!strcmp(text, s_written)) return;
     state_path(path, sizeof path);
-    snprintf(part, sizeof part, "%s.part", path);
+#if defined(_WIN32)
+    unsigned long pid = GetCurrentProcessId();
+#else
+    unsigned long pid = (unsigned long)getpid();
+#endif
+    snprintf(part, sizeof part, "%s.%lu.part", path, pid);
     make_dirs(path);
     FILE *f = fopen(part, "w");
-    int ok = f && fputs(text, f) >= 0;
-    if (f && fclose(f)) ok = 0;
-    remove(path);
-    if (!ok || rename(part, path)) {
-        remove(part);
+    int ok = 0;
+    if (f) {
+        ok = fputs(text, f) != EOF;
+        if (fclose(f) != 0) ok = 0;
+        if (ok) {
+#if defined(_WIN32)
+            ok = MoveFileExA(part, path, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+            ok = rename(part, path) == 0;
+#endif
+        }
+        if (!ok) remove(part);
+    }
+    if (!ok) {
         fprintf(stderr, "[SONGS] cannot write %s\n", path);
         return;
     }
