@@ -6,6 +6,7 @@
 #include "fighter_runtime.h"
 #include "fighter_caf.h"
 #include "hooks/guest_call.h"
+#include "hooks/pc_ui.h"
 #include "hooks/save_compat.h"
 #include "recomp_settings.h"
 #include <errno.h>
@@ -41,6 +42,8 @@ static FighterStoryEntry s_live[FIGHTER_STORY_ROSTER_MAX];
 static unsigned s_live_count;
 static uint32_t s_database, s_slots_before_create, s_created_slots;
 static uint32_t s_loading_ids[4], s_loading_mask;
+static uint32_t s_result_cpu_mask;
+static int s_results_visible;
 
 static int path_to(xbox_host_char path[MAX_PATH], const char *leaf)
 {
@@ -208,6 +211,7 @@ static void enter_story(void)
     uint32_t index, slot = profile_folder(game_data, folder, &index);
     s_story.active = 0;
     s_loading_mask = 0;
+    s_result_cpu_mask = 0;
     if (!slot)
         return;
     if (s_story.pending && !strcmp(s_story.folder, folder)) {
@@ -257,8 +261,71 @@ static int creating_profile(const char *text)
            recomp_settings_get("cheats", "story_randomizer", 0);
 }
 
+static void hide_result_opponents(void)
+{
+    if (s_results_visible) {
+        s_results_visible = 0;
+        pc_ui_story_opponents(NULL, 0);
+    }
+}
+
+static void show_result_opponents(void)
+{
+    uint32_t game_data = MEM32(GAME_DATA);
+    if (s_results_visible || !s_story.active || !s_result_cpu_mask ||
+        !game_data || MEM32(game_data + 0x344))
+        return;
+
+    /* The same native fighter-name fields used by GetMatchSummary. In Story that
+     * command asks for the hero, so the opponent line reads the CPU slots here. */
+    /* Fighter pack labels allow up to 256 Unicode characters. */
+    char names[4 * (256 * 4 + 3) + 1] = "";
+    size_t used = 0;
+    unsigned count = 0;
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        if (!(s_result_cpu_mask & (1u << slot)))
+            continue;
+        uint32_t address = MEM32(game_data + 0x218 + slot * 4);
+        if (!address)
+            continue;
+        const char *native = (const char *)XBOX_PTR(address);
+        char symbol[64];
+        size_t length = 0;
+        while (length < sizeof(symbol) - 1 && (unsigned char)native[length] >= ' ' && native[length] != 127) {
+            symbol[length] = native[length];
+            ++length;
+        }
+        if (!length)
+            continue;
+        symbol[length] = '\0';
+        if (count++) {
+            memcpy(names + used, " / ", 3);
+            used += 3;
+        }
+        size_t display_length = defjam_fighter_display_name(symbol, names + used, 256 * 4 + 1);
+        if (!display_length)
+            memcpy(names + used, symbol, length);
+        used += display_length ? display_length : length;
+        names[used] = '\0';
+    }
+    if (count) {
+        s_results_visible = 1;
+        pc_ui_story_opponents(names, count);
+        fprintf(stderr, "[STORY-RANDOMIZER] result opponents: %s\n", names);
+    }
+}
+
 void defjam_story_randomizer_before_call(const char *text)
 {
+    if (STARTS(text, "Game.GetMatchSummary(") || STARTS(text, "Game.GetHeroFighterNumber("))
+        show_result_opponents();
+    else if (STARTS(text, "Control.GetScreenInfo(") || STARTS(text, "Game.Quit(") ||
+             STARTS(text, "Game.Rematch(") || STARTS(text, "Game.StoryModeKick(") ||
+             STARTS(text, "Game.GetCreatePlayerName(") || STARTS(text, "Game.StartGame(") ||
+             STARTS(text, "Game.StartStoryMode(") ||
+             STARTS(text, "Game.StartMainMenu("))
+        hide_result_opponents();
+
     if (creating_profile(text))
         s_slots_before_create = profile_slots(MEM32(GAME_DATA));
     else if (STARTS(text, "Game.StartStoryMode("))
@@ -425,6 +492,8 @@ uint32_t defjam_story_randomizer_apply(uint32_t game_data, uint32_t module,
                                       uint32_t fighters, uint32_t cpu_mask, uint32_t original[4])
 {
     s_loading_mask = 0;
+    s_result_cpu_mask = 0;
+    hide_result_opponents();
     if (!s_story.active || !module || MEM32(game_data + 0x344) != 0 ||
         MEM32(module + 0xC) != 1 || !eligible(MEM32(module + 0x24), MEM32(game_data + 0xB4)))
         return 0; /* The scripted tutorial has a dedicated mode. */
@@ -449,5 +518,8 @@ uint32_t defjam_story_randomizer_apply(uint32_t game_data, uint32_t module,
                         " -> %08" PRIx32 " selection=%" PRIu32 "\n",
                 match, slot, original[slot], entry->handle, entry->selection);
     }
+    for (unsigned slot = 0; slot < 4; ++slot)
+        if (original[slot] != UINT32_MAX)
+            s_result_cpu_mask |= cpu_mask & (1u << slot);
     return s_loading_mask;
 }

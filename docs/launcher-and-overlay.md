@@ -115,7 +115,8 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by
   keeps its assignments on retries and after a restart. Enable **Randomize Everything** to include
   major Story and girlfriend fights, such as Trejo's Subway fight or Sticky Fingaz at Red Hook.
   The map's opponent cards show the assigned fighter's portrait and stats, and the loading card
-  shows the fighters entering the bout. Tournament cards and venue unlocks follow the campaign.
+  shows the fighters entering the bout. Results and retry screens list the CPU opponents from
+  the completed fight. Tournament cards and venue unlocks follow the campaign.
   The scripted tutorial, story scenes and challenge text still use the original cast. If a fighter
   pack is missing, its assignments use the original opponents until the pack is enabled again.
   Profile backups and imports carry the seed with the profile folder.

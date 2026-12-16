@@ -19,8 +19,10 @@
 #include "hooks/fighter_keys.h"
 #include "hooks/guest_call.h"
 #include "hooks/pc_language.h"
+#include "hooks/pc_songs.h"
 #include "host.h"
 #include "hooks/mod_sha256.h"
+#include <SDL3/SDL_stdinc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1301,6 +1303,26 @@ void defjam_fighter_model_input(uint32_t object) {
     bytes = MEM32(object + 0x10);
     fprintf(stderr, "[FIGHTERS] model input=%08X header=%08X/%08X sections=%08X/%u\n",
             bytes, MEM32(bytes), MEM32(bytes + 4), MEM32(bytes + 32), (unsigned)MEM16(bytes + 48));
+}
+
+/* Match data gives custom fighters' localization symbols to the front end.
+ * The host results panel needs the same registered display text in UTF-8. */
+size_t defjam_fighter_display_name(const char *symbol, char *out, size_t capacity)
+{
+    uint32_t offset, bytes;
+    if (!s_names.bytes || !fighter_names_find(&s_names, pc_songs_name_hash(symbol), &offset, &bytes))
+        return 0;
+    const char *text = (const char *)s_names.bytes + s_names.text_offset + offset;
+    char *label = SDL_iconv_string("UTF-8", "UTF-16LE", text, bytes);
+    if (!label)
+        return 0;
+    size_t length = strlen(label);
+    if (length < capacity)
+        memcpy(out, label, length + 1);
+    else
+        length = 0;
+    SDL_free(label);
+    return length;
 }
 
 uint32_t defjam_fighter_localized(uint32_t key, uint32_t native_value, uint32_t localizer) {
