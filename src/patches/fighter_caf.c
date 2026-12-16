@@ -31,6 +31,7 @@ static uint32_t s_finisher_before[4][4],s_finisher_applied[4][4];
 static uint8_t s_finisher_live[4];
 extern void sub_00063720(void), sub_00062850(void);
 extern void sub_00062A00(void), sub_00063770(void);
+extern void sub_00097D90(void), sub_00097DD0(void);
 extern void sub_00064170(void), sub_0001EE80(void), sub_000296B0(void), sub_0003E170_gen(void);
 extern void sub_00092BE0(void), sub_001DE887(void), sub_00098270(void);
 extern void sub_0001E8F0(void);
@@ -403,14 +404,26 @@ static uint32_t construct_caf(uint32_t service,uint32_t participant,const uint8_
     s_service=service;
     uint32_t context=contexts+participant*0x1c;
     if(MEM8(context)) guest_call(sub_00063770,context,0,NULL);
-    /* 62960 installs the single-preview 1.5 MiB arena. Match CAFs use
-     * the existing normal game allocators, as 62A00 supports natively. */
+    /* Match setup can run while the Crib still owns its single-CAF preview
+     * arena. Use the original match allocators for this separate visual,
+     * then restore the Crib allocation context until native teardown. */
+    const uint32_t preview_arena=0x341D80u;
+    uint32_t preview=MEM32(preview_arena), preview_args[]={MEM32(0x39BFA8u),MEM32(0x39BFACu)};
+    if(preview) {
+        MEM32(preview_arena)=0;
+        guest_call(sub_00097DD0,0,0,NULL);
+        fprintf(stderr,"[FIGHTERS] building match CAF outside active preview arena participant=%u\n",participant);
+    }
     uint32_t resource_manager=guest_call(sub_00063720,0,0,NULL),load_args[]={0x400};
     guest_call(sub_00062850,resource_manager,1,load_args);
     guest_call(sub_00062A00,context,0,NULL);
     s_contexts[participant]=context;s_recipes[participant]=row;
     uint32_t args[]={profile};
     guest_call(sub_00064170,context,1,args);
+    if(preview) {
+        if(preview_args[0]) guest_call(sub_00097D90,0,2,preview_args);
+        MEM32(preview_arena)=preview;
+    }
     if(!MEM8(context+1)||!MEM32(context+8)) stop("native CAF construction did not complete");
     return context;
 }

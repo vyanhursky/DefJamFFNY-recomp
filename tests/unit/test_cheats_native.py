@@ -277,8 +277,10 @@ int main(int argc, char **argv)
     RecompSetting table[8];
     size_t n = cheats_settings(table, 8);
     int slot, i;
-    assert(n == 6);
+    assert(n == 8);
     recomp_settings_register(table, n);
+    assert(recomp_settings_get("cheats", "story_randomizer", -1) == 0);
+    assert(recomp_settings_get("cheats", "story_randomizer_all", -1) == 0);
     recomp_settings_load(argv[1]);
     cheats_apply_settings();
     for (slot = 0; slot < 4; slot++)
@@ -384,7 +386,9 @@ int main(int argc, char **argv)
             const char *names = "V2IP_009A\0V2IP_012A\0V2SD_2\0";
             memcpy(memory + GUEST(pool + 1), names, 28);
             MEM8(gd + 0x1E8) = 1;
-            MEM8(gd + 0x1E9) = 0;
+            MEM8(gd + 0x1E9) = 2;  /* A randomizer opponent with a custom appearance. */
+            MEM32(gd + 0x17C) = 1;
+            MEM32(gd + 0x16C) = 185;
             MEM32(gd + 0x168) = 98;
             MEM32(gd + 0x188) = 98;
             MEM32(gd + 0x208) = 0x80070000u;              /* the hero's own (template) name */
@@ -392,6 +396,7 @@ int main(int argc, char **argv)
             MEM32(gd + 0x228) = 0x80070010u;
             MEM32(gd + 0x218) = 0x12345678u;              /* the hero's display name: kept */
             cheats_start_game(gd);
+            assert(MEM8(gd + 0x1E9) == 2 && MEM32(gd + 0x16C) == 185);
             printf("hero created %u core %d models %d %d shadow %d outfit %d name %d\n", MEM8(gd + 0x1E8),
                    (int)MEM32(gd + 0x168), MEM32(gd + 0x208) == pool + 11, MEM32(gd + 0x20C) == pool + 1,
                    MEM32(gd + 0x228) == pool + 21, (int)MEM32(gd + 0x188), MEM32(gd + 0x218) == 0x12345678u);

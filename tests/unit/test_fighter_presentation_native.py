@@ -21,7 +21,11 @@ DRIVER = r'''
 unsigned char memory[0x10000];
 uint32_t g_eax,g_ecx,g_edx,g_esp,g_ebx,g_esi,g_edi,g_ebp;
 int g_fp_top;
-static uint32_t formatted,loading_calls,result_calls,native_calls;
+static uint32_t formatted,loading_calls,story_calls,result_calls,native_calls;
+uint32_t defjam_story_randomizer_loading_identity(uint32_t key) {
+ story_calls++;
+ return key==0x7001 ? 333 : UINT32_MAX;
+}
 uint32_t defjam_fighter_loading_identity(uint32_t native) {
  loading_calls++;return native==102?257:native;
 }
@@ -45,7 +49,8 @@ int main(int argc,char **argv) {
  assert(formatted==expected&&native_calls==1&&g_esp==0x800C);
  assert(g_eax==0x4321&&g_ecx==0x9876&&g_edx==0x2468);
  assert(g_ebp==0xDEAD&&g_ebx==1&&MEM32(0x8008)==value);
- assert(loading_calls==(unsigned)(caller==0x46DA9));
+ assert(story_calls==(unsigned)(caller==0x46DA9));
+ assert(loading_calls==(unsigned)(caller==0x46DA9&&key!=0x7001));
  assert(result_calls==(unsigned)(caller==0x65653&&key==0x298C70));
  return 0;
 }
@@ -74,6 +79,9 @@ def formatter(tmp_path_factory):
 
 @pytest.mark.parametrize('caller,key,value,expected', [
     (0x46DA9, 0x7000, 102, 257),
+    (0x46DA9, 0x7001, 56, 333),
+    (0x46DA9, 0x7001, 102, 333),
+    (0x46DE7, 0x7001, 102, 102),
     (0x46DA9, 0x7000, 56, 56),
     (0x46DA9, 0x7000, 99, 99),
     (0x46DA9, 0x7000, 0xFFFFFFFF, 0xFFFFFFFF),
@@ -161,3 +169,97 @@ def test_loading_queries_live_selection_before_and_after_freeze(binding_state, m
     exe, window = binding_state
     result = subprocess.run([str(exe), str(window), mode], capture_output=True, text=True, timeout=10)
     assert result.returncode == (23 if mode == 'wrong-native' else 0), result.stdout + result.stderr
+
+STORY_RESULTS = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
+#include "recomp/gen/recomp_types.h"
+
+#define GAME_DATA 0x100u
+#define STARTS(text, prefix) (!strncmp((text), (prefix), sizeof(prefix) - 1))
+unsigned char memory[0x10000];
+static uint32_t s_result_cpu_mask, s_loading_mask;
+static int s_results_visible;
+static struct { int active; } s_story;
+static uint32_t s_slots_before_create;
+static char shown[256];
+static unsigned shown_count, publications;
+
+static void pc_ui_story_opponents(const char *names, unsigned count) {
+    snprintf(shown, sizeof shown, "%s", names ? names : "");
+    shown_count = count;
+    ++publications;
+}
+static size_t defjam_fighter_display_name(const char *symbol, char *out, size_t capacity) {
+    const char label[] = "Snowman";
+    if (strcmp(symbol, "fm-snowman") || capacity < sizeof(label))
+        return 0;
+    memcpy(out, label, sizeof(label));
+    return sizeof(label) - 1;
+}
+static int creating_profile(const char *text) { (void)text; return 0; }
+static uint32_t profile_slots(uint32_t gd) { (void)gd; return 0; }
+static void enter_story(void) { s_story.active = 1; }
+
+@RESULTS@
+
+int main(void) {
+    const uint32_t gd = 0x1000;
+    MEM32(GAME_DATA) = gd;
+    for (unsigned slot = 0; slot < 4; ++slot)
+        MEM32(gd + 0x218 + 4 * slot) = 0xA000 + slot * 0x100;
+    strcpy((char *)XBOX_PTR(0xA000), "Hero");
+    strcpy((char *)XBOX_PTR(0xA100), "Capone");
+    strcpy((char *)XBOX_PTR(0xA200), "Masa");
+    strcpy((char *)XBOX_PTR(0xA300), "fm-snowman");
+    s_result_cpu_mask = 0xE;
+
+    defjam_story_randomizer_before_call("Game.GetMatchSummary(0)");
+    assert(!publications && !shown_count);
+    s_story.active = 1;
+    MEM32(gd + 0x344) = 1;
+    defjam_story_randomizer_before_call("Game.GetMatchSummary(0)");
+    assert(!publications && !shown_count);
+
+    MEM32(gd + 0x344) = 0;
+    defjam_story_randomizer_before_call("Game.GetMatchSummary(0)");
+    assert(publications == 1 && shown_count == 3 && !strcmp(shown, "Capone / Masa / Snowman"));
+    defjam_story_randomizer_before_call("Game.GetMatchSummary(0)");
+    assert(publications == 1);
+    defjam_story_randomizer_before_call("Game.GetCreatePlayerName(0)");
+    assert(publications == 2 && !shown_count && !*shown);
+
+    s_result_cpu_mask = 2;
+    defjam_story_randomizer_before_call("Game.GetHeroFighterNumber( )");
+    assert(publications == 3 && shown_count == 1 && !strcmp(shown, "Capone"));
+    defjam_story_randomizer_before_call("Game.Rematch()");
+    assert(publications == 4 && !shown_count);
+    defjam_story_randomizer_before_call("Control.GetScreenInfo(story/crib.swf)");
+    assert(publications == 4 && !shown_count);
+    return 0;
+}
+'''
+
+
+def test_story_results_show_cpu_names_and_clear_on_leaving(tmp_path):
+    cc = shutil.which('cl') if os.name == 'nt' else shutil.which('cc')
+    if not cc:
+        pytest.skip('Native compiler unavailable')
+    (tmp_path / 'recomp/gen').mkdir(parents=True)
+    (tmp_path / 'recomp/gen/recomp_types.h').write_text(TYPES, encoding='utf-8')
+    runtime = (ROOT / 'src/patches/story_randomizer.c').read_text(encoding='utf-8')
+    functions = '\n'.join(definition(runtime, name) for name in
+                          ('hide_result_opponents', 'show_result_opponents', 'defjam_story_randomizer_before_call'))
+    source = tmp_path / 'story-results.c'
+    source.write_text(STORY_RESULTS.replace('@RESULTS@', functions), encoding='utf-8')
+    exe = tmp_path / ('story-results.exe' if os.name == 'nt' else 'story-results')
+    command = ([cc, '/nologo', '/W4', '/WX', '/D_CRT_SECURE_NO_WARNINGS', '/I' + str(tmp_path),
+                str(source), '/Fe:' + str(exe)] if os.name == 'nt' else
+               [cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(tmp_path),
+                str(source), '-o', str(exe)])
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    result = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stdout + result.stderr

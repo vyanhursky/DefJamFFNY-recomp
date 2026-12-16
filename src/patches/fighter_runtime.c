@@ -19,8 +19,10 @@
 #include "hooks/fighter_keys.h"
 #include "hooks/guest_call.h"
 #include "hooks/pc_language.h"
+#include "hooks/pc_songs.h"
 #include "host.h"
 #include "hooks/mod_sha256.h"
+#include <SDL3/SDL_stdinc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -705,6 +707,84 @@ int defjam_fighter_native_record(uint32_t database, uint32_t output, uint32_t st
     return 1;
 }
 
+#define STORY_MOD_KEY (UINT64_C(1) << 63)
+
+static uint64_t story_mod_key(const char *name)
+{
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (const unsigned char *p = (const unsigned char *)name; *p; ++p)
+        hash = (hash ^ *p) * UINT64_C(1099511628211);
+    return hash | STORY_MOD_KEY;
+}
+
+/* Story uses original Character records, including locked fighters. The
+ * selection indexes 98 and 99 are the E3 test hero and the player's CAF. */
+static int story_retail(uint32_t selection, uint32_t core)
+{
+    return selection < 98 && core != 0 && core <= 86;
+}
+
+unsigned defjam_fighter_story_roster(uint32_t database, FighterStoryEntry *out, unsigned capacity)
+{
+    unsigned written = 0;
+    if (!database)
+        return 0;
+    if (s_bindings.bytes) {
+        for (uint32_t i = 0; i < s_bindings.count && written < capacity; ++i) {
+            FighterBinding binding;
+            fighter_bindings_at(&s_bindings, i, &binding);
+            if (binding.flags & 1) {
+                FighterWindowRow row;
+                const char *name = identity_name(binding.stable_handle);
+                if (name && installed_record(binding.stable_handle, &row))
+                    out[written++] = (FighterStoryEntry){
+                        story_mod_key(name), binding.stable_handle, row.selection_key};
+            } else if ((binding.flags & 2) && story_retail(binding.selection_key, binding.core_id)) {
+                out[written++] = (FighterStoryEntry){
+                    binding.selection_key, binding.stable_handle, binding.selection_key};
+            }
+        }
+        return written;
+    }
+
+    /* The native table directory gives the high byte of a typed handle.
+     * Use the original typed getter to resolve each rank. */
+    uint32_t tables = MEM32(database + 0x10), table_count = MEM32(database + 0xC);
+    if (!tables || table_count > 256)
+        return 0;
+    uint32_t table = 0;
+    while (table < table_count && MEM32(tables + table * 4) != 0x4CE5B1B2u)
+        ++table;
+    if (table == table_count)
+        return 0;
+    uint32_t base = MEM32(database);
+    uint32_t header = MEM32(MEM32(database + 0x14) + MEM32(database + 8) * table * 4);
+    uint32_t rows = MEM32(base + header + 12);
+    if (rows > 128)
+        return 0;
+    uint32_t stack = g_esp;
+    g_esp -= 12;
+    for (uint32_t rank = 0; rank < rows && written < capacity; ++rank) {
+        uint32_t handle = (table << 24) | rank;
+        uint32_t args[] = {g_esp, handle, 0};
+        guest_call(sub_000BE760_gen, database, 3, args);
+        uint32_t row = MEM32(args[0]);
+        if (row && story_retail(MEM32(row + 32), MEM32(row + 40))) {
+            uint32_t selection = MEM32(row + 32);
+            out[written++] = (FighterStoryEntry){selection, handle, selection};
+        }
+    }
+    g_esp = stack;
+    return written;
+}
+
+void defjam_fighter_story_select(unsigned slot)
+{
+    /* CPU fighters have no outfit selection. The stable handle in the
+     * builder's participant array owns materialization without a menu bank. */
+    defjam_fighter_caf_menu_clear(slot);
+}
+
 void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
     defjam_fighter_caf_begin_match();
     defjam_fighter_caf_story(self,fighters);
@@ -1223,6 +1303,26 @@ void defjam_fighter_model_input(uint32_t object) {
     bytes = MEM32(object + 0x10);
     fprintf(stderr, "[FIGHTERS] model input=%08X header=%08X/%08X sections=%08X/%u\n",
             bytes, MEM32(bytes), MEM32(bytes + 4), MEM32(bytes + 32), (unsigned)MEM16(bytes + 48));
+}
+
+/* Match data gives custom fighters' localization symbols to the front end.
+ * The host results panel needs the same registered display text in UTF-8. */
+size_t defjam_fighter_display_name(const char *symbol, char *out, size_t capacity)
+{
+    uint32_t offset, bytes;
+    if (!s_names.bytes || !fighter_names_find(&s_names, pc_songs_name_hash(symbol), &offset, &bytes))
+        return 0;
+    const char *text = (const char *)s_names.bytes + s_names.text_offset + offset;
+    char *label = SDL_iconv_string("UTF-8", "UTF-16LE", text, bytes);
+    if (!label)
+        return 0;
+    size_t length = strlen(label);
+    if (length < capacity)
+        memcpy(out, label, length + 1);
+    else
+        length = 0;
+    SDL_free(label);
+    return length;
 }
 
 uint32_t defjam_fighter_localized(uint32_t key, uint32_t native_value, uint32_t localizer) {

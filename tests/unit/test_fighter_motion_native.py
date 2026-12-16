@@ -97,7 +97,7 @@ int main(int argc,char **argv) {
         defjam_fighter_motion_ai_profiles(0x4000,0x3000);
         assert(!strcmp((char *)XBOX_PTR(0x4024),"char0001"));
         MEM32(0x3200)=0; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
-        assert(!strcmp((char *)XBOX_PTR(0x4024),"char0087"));
+        assert(!strcmp((char *)XBOX_PTR(0x4024),"char0001"));
         return 0;
     }
     if (!strcmp(mode,"selected")) {
@@ -128,8 +128,8 @@ int main(int argc,char **argv) {
     MEM32(0x3200)=257; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
     assert(!strcmp((char *)XBOX_PTR(0x4024),"char0005") && MEM32(0x3200)==257);
     MEM32(0x3000)=2; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
-    assert(!strcmp((char *)XBOX_PTR(0x4024),"cha00005"));
-    assert(!strcmp((char *)XBOX_PTR(0x4084),"char0005")); /* V0 ignores mode2. */
+    assert(!strcmp((char *)XBOX_PTR(0x4024),"char0005")); /* No unvaried cha00005 exists in Story. */
+    assert(!strcmp((char *)XBOX_PTR(0x4084),"char0005"));
     MEM32(0x3200)=1257; MEM8(0x4024)='X'; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
     assert(MEM8(0x4024)=='X' && MEM32(0x3200)==1257); /* Preserve unadapted variants. */
     MEM32(0x3200)=0; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
@@ -323,7 +323,7 @@ def test_invalid_motion_access_fails_before_native_indexing(tool, files, mode, m
     assert result.returncode == 1 and message in result.stderr, result.stdout + result.stderr
 
 
-def test_ai_created_donor_range_applies_only_to_nonzero_identity(tool, files):
+def test_ai_created_donor_uses_the_default_profile_with_either_identity(tool, files):
     path, bindings, _ = files
     data = path.read_bytes()
     original = data[:MotionIndex(data).core_spans[141] - 8]

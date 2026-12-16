@@ -193,7 +193,7 @@ if(DEFJAM_BUILD_GAME)
         # UTF-8 process code page (P10 of the 2026-11-12 review): one path encoding in the whole game.
         target_sources(${PROJECT_NAME} PRIVATE src/game.manifest)
         target_link_libraries(${PROJECT_NAME} PRIVATE xboxrecomp recomp_settings defjam_imgui d3d11 dxgi dxguid
-                              $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput> winmm dbghelp shell32 comdlg32 ole32)
+                              $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput> winmm dbghelp shell32 comdlg32 ole32 bcrypt)
     else()
         # One SDL for the window, the sound and the pads: SDL3, the system's.
         defjam_app_icon(${PROJECT_NAME})
