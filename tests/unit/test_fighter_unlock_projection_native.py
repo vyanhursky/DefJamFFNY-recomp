@@ -28,7 +28,7 @@ int g_fp_top;
 static FighterWindow s_window;
 static FighterBindings s_bindings;
 static FighterWindowRow rows[5];
-static uint32_t s_settings=0x1000,s_validated_database=1,s_custom_count=5;
+static uint32_t s_settings=0x1000,s_custom_count=5;
 static uint32_t s_custom_keys[5],s_custom_metadata[5];
 static char s_state_dir[1];
 void defjam_fighter_caf_menu_clear(uint32_t slot){assert(slot<4 || slot==UINT32_MAX);}
@@ -54,6 +54,7 @@ int fighter_bindings_find(const FighterBindings *bindings,FighterBindingKey doma
  return 0;
 }
 static void validate_immutable_banks(void){}
+static int fighter_database_ready(void){return 1;}
 static int remember_custom(uint32_t mark){(void)mark;return 0;}
 static void custom_progress_changed(void){assert(!"existing historical progress must not change");}
 static void defjam_fighter_selection_gate(uint32_t selection){(void)selection;assert(!"missing window");}

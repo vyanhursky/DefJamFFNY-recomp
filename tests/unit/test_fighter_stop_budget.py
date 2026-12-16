@@ -31,7 +31,7 @@ CEILING = {
     'src/patches/fighter_film_async.c': 3,
     'src/patches/fighter_finishers.c': 25,
     'src/patches/fighter_motion.c': 19,
-    'src/patches/fighter_runtime.c': 44,
+    'src/patches/fighter_runtime.c': 37,
     'src/patches/fighter_ui.c': 10,
     'src/patches/fighter_voice.c': 10,
 }

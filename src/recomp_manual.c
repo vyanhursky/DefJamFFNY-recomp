@@ -436,6 +436,13 @@ void sub_00045180(void)
     g_eax = defjam_fighter_localized(key, g_eax, self);
 }
 
+/* The front-end initializer installs the Character SOD owner at 0x00341540.
+ * Retire any previous validation even if the native allocation is reused. */
+void sub_00054A30_enter(void)
+{
+    defjam_fighter_database_reset();
+}
+
 /* Packed Character handles cross a stable identity boundary here. Other SOD
  * tables retain the original implementation and tuple/sentinel behavior. */
 extern void sub_000BE870_gen(void);

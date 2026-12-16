@@ -53,6 +53,7 @@ void defjam_fighter_cpu_released(void) {
 }
 void defjam_fighter_caf_clear(void) { assert(stage == 6); still_owned(); ++caf_clears; }
 static void validate_immutable_banks(void) { assert(stage == 6); still_owned(); ++validates; }
+static void cancel_database_probe(void) { assert(stage == 6); still_owned(); }
 static void fighter_stop(const char *message) { (void)message; abort(); }
 static unsigned xbox_HeapLiveBytes(void) { return 10; }
 static unsigned xbox_ContiguousLiveBytes(void) { return 20; }

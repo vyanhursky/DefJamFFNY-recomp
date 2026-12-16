@@ -50,9 +50,21 @@ static FighterWindow s_window;
 static uint8_t *s_window_bytes;
 static uint8_t *s_bytes;
 static uint8_t *s_binding_bytes;
-static uint32_t s_validated_database;
-static uint8_t s_bank_records[FIGHTER_WINDOW_BANKS][104];
-static uint8_t *s_template_records;
+#define FIGHTER_RECORD_SIZE 104u
+typedef struct FighterDatabaseKey {
+    uint32_t owner, base, directory, directory_stride, types, symbols, symbol_count, character_offset;
+} FighterDatabaseKey;
+
+typedef struct FighterDatabaseValidation {
+    FighterDatabaseKey key;
+    uint8_t banks[FIGHTER_WINDOW_BANKS][FIGHTER_RECORD_SIZE];
+    uint8_t *templates;
+} FighterDatabaseValidation;
+
+static FighterDatabaseKey s_database_request;
+static FighterDatabaseValidation s_validated_database;
+static uint64_t s_database_generation;
+static RECOMP_TLS int s_validating_database;
 static int s_immutable_reuse;
 static RECOMP_TLS unsigned s_record_traces;
 static uint32_t s_guest_text;
@@ -610,73 +622,210 @@ uint32_t defjam_fighter_native_handle(uint32_t handle) {
         ? binding.native_handle : UINT32_MAX;
 }
 
-static void validate_database(uint32_t database) {
+static FighterDatabaseKey fighter_database_key(uint32_t owner) {
+    FighterDatabaseKey key = {owner, MEM32(owner), MEM32(owner + 0x14), MEM32(owner + 8),
+                              MEM32(owner + 0x10), MEM32(owner + 0x48), MEM32(owner + 0x44), 0};
+    if (key.base && key.directory && MEM32(key.base) == 0x42444f53u)
+        key.character_offset = MEM32(key.directory + key.directory_stride * s_bindings.table * 4);
+    return key;
+}
+
+static int same_database(const FighterDatabaseKey *a, const FighterDatabaseKey *b) {
+    return a->owner == b->owner && a->base == b->base
+        && a->directory == b->directory && a->directory_stride == b->directory_stride
+        && a->types == b->types && a->symbols == b->symbols && a->symbol_count == b->symbol_count
+        && a->character_offset == b->character_offset;
+}
+
+/* The caller holds the names lock. Check the generation before touching guest
+ * memory so a reset can retire an in-flight request even at the same address. */
+static int database_request_current(const FighterDatabaseKey *key, uint64_t generation) {
+    FighterDatabaseKey live;
+    if (generation != s_database_generation || !same_database(key, &s_database_request)) return 0;
+    live = fighter_database_key(key->owner);
+    return same_database(key, &live);
+}
+
+static int database_probe_current(const FighterDatabaseKey *key, uint64_t generation) {
+    lock_names();
+    int current = database_request_current(key, generation);
+    unlock_names();
+    return current;
+}
+
+static int fighter_database_ready(void) {
+    lock_names();
+    int ready = s_validated_database.key.owner
+        && database_request_current(&s_validated_database.key, s_database_generation);
+    unlock_names();
+    return ready;
+}
+
+void defjam_fighter_database_reset(void) {
+    if (!s_bindings.bytes) return;
+    lock_names();
+    uint8_t *templates = s_validated_database.templates;
+    memset(&s_validated_database, 0, sizeof s_validated_database);
+    memset(&s_database_request, 0, sizeof s_database_request);
+    ++s_database_generation;
+    unlock_names();
+    free(templates);
+}
+
+static void cancel_database_probe(void) {
+    if (!s_bindings.bytes) return;
+    /* Match teardown retains the immutable SODB. Only work in flight loses
+     * permission to publish across the teardown boundary. */
+    lock_names();
+    ++s_database_generation;
+    unlock_names();
+}
+
+static int character_matches(const FighterDatabaseKey *key, uint32_t row, uint32_t symbol,
+                             uint32_t selection, uint32_t core) {
+    uint32_t sid = row ? MEM32(row) : UINT32_MAX;
+    return row && sid < key->symbol_count && MEM32(key->symbols + sid * 8) == symbol
+        && MEM32(row + 32) == selection && MEM32(row + 40) == core;
+}
+
+static uint32_t probe_character(const FighterDatabaseKey *key, uint32_t output, uint32_t handle) {
+    const uint32_t args[3] = {output, handle, 0};
+    guest_call(sub_000BE760_gen, key->owner, 3, args);
+    return MEM32(output);
+}
+
+/* Work on unpublished storage. The native call borrows the same SOD owner as
+ * the producing BE870 call. It executes with the names lock released. */
+static int validate_database(FighterDatabaseValidation *result, uint64_t generation, const char **error) {
+    const FighterDatabaseKey *key = &result->key;
+    if (!database_probe_current(key, generation)) return 0;
+    if (!key->base || MEM32(key->base) != 0x42444f53u) {
+        *error = "Fighter bindings received a different database format.";
+        return 0;
+    }
+    uint32_t header = key->base + key->character_offset;
+    if (!key->character_offset || MEM32(header) != 0x4ce5b1b2u
+        || MEM32(header + 12) != s_bindings.active_count + (s_window.bytes ? FIGHTER_WINDOW_BANKS : 0)) {
+        *error = "Fighter binding roster count does not match the loaded database.";
+        return 0;
+    }
+
     GuestRegs saved;
-    uint32_t base, table_header, output;
-    if (s_validated_database == database) return;
-    base = MEM32(database);
-    if (MEM32(base) != 0x42444f53u) fighter_stop("Fighter bindings received a different database format.");
-    table_header = MEM32(MEM32(database + 0x14) + MEM32(database + 8) * s_bindings.table * 4);
-    if (MEM32(base + table_header) != 0x4ce5b1b2u || MEM32(base + table_header + 12)
-        != s_bindings.active_count + (s_window.bytes ? FIGHTER_WINDOW_BANKS : 0))
-        fighter_stop("Fighter binding roster count does not match the loaded database.");
     guest_regs_save(&saved);
-    g_esp -= 16; output = g_esp;
+    g_esp -= 16;
+    uint32_t output = g_esp;
+    int valid = 0;
     for (uint32_t i = 0; i < s_bindings.count; ++i) {
         FighterBinding binding;
-        uint32_t row, sid, args[3];
         fighter_bindings_at(&s_bindings, i, &binding);
         if (!(binding.flags & 2)) continue;
-        args[0] = output; args[1] = binding.native_handle; args[2] = 0;
-        guest_call(sub_000BE760_gen, database, 3, args);
-        row = MEM32(output); sid = row ? MEM32(row) : UINT32_MAX;
-        if (!row || sid >= MEM32(database + 0x44)
-            || MEM32(MEM32(database + 0x48) + sid * 8) != binding.symbol_hash
-            || MEM32(row + 32) != binding.selection_key || MEM32(row + 40) != binding.core_id)
-            fighter_stop("Fighter identity bindings do not match the loaded database rows.");
+        uint32_t row = probe_character(key, output, binding.native_handle);
+        if (!database_probe_current(key, generation)) goto done;
+        if (!character_matches(key, row, binding.symbol_hash, binding.selection_key, binding.core_id)) {
+            *error = "Fighter identity bindings do not match the loaded database rows.";
+            goto done;
+        }
     }
+
     if (s_window.bytes) {
         for (uint32_t i = 0; i < FIGHTER_WINDOW_BANKS; ++i) {
-            FighterWindowBank *bank = &s_window.banks[i];
-            uint32_t args[3] = {output, bank->native_handle, 0};
-            guest_call(sub_000BE760_gen, database, 3, args);
-            if (MEM32(output) != base + bank->record_offset || MEM32(MEM32(database + 0x48) + MEM32(base + bank->record_offset) * 8) != bank->symbol_hash
-                || MEM32(base + bank->record_offset + 32) != bank->selection_key || MEM32(base + bank->record_offset + 40) != bank->core_id)
-                fighter_stop("Native participant bank does not match its generated binding.");
-            memcpy(s_bank_records[i], (const void *)XBOX_PTR(base + bank->record_offset), 104);
+            const FighterWindowBank *bank = &s_window.banks[i];
+            uint32_t row = probe_character(key, output, bank->native_handle);
+            if (!database_probe_current(key, generation)) goto done;
+            if (row != key->base + bank->record_offset
+                || !character_matches(key, row, bank->symbol_hash, bank->selection_key, bank->core_id)) {
+                *error = "Native participant bank does not match its generated binding.";
+                goto done;
+            }
+            memcpy(result->banks[i], (const void *)XBOX_PTR(row), FIGHTER_RECORD_SIZE);
         }
-        s_template_records = (uint8_t *)malloc((size_t)s_window.count * 104);
-        if (!s_template_records) fighter_stop("Could not retain immutable fighter validation records.");
+        result->templates = malloc((size_t)s_window.count * FIGHTER_RECORD_SIZE);
+        if (!result->templates) {
+            *error = "Could not retain immutable fighter validation records.";
+            goto done;
+        }
         for (uint32_t i = 0; i < s_window.count; ++i) {
-            FighterWindowRow row; uint32_t sid;
+            FighterWindowRow row;
             fighter_window_at(&s_window, i, &row);
-            sid = MEM32(base + row.record_offset);
-            if (sid >= MEM32(database + 0x44) || MEM32(MEM32(database + 0x48) + sid * 8) != row.symbol_hash
-                || MEM32(base + row.record_offset + 32) != row.selection_key || MEM32(base + row.record_offset + 40) != row.core_id)
-                fighter_stop("Logical fighter template does not match its generated binding.");
-            memcpy(s_template_records + (size_t)i * 104, (const void *)XBOX_PTR(base + row.record_offset), 104);
+            uint32_t address = key->base + row.record_offset;
+            if (!character_matches(key, address, row.symbol_hash, row.selection_key, row.core_id)) {
+                *error = "Logical fighter template does not match its generated binding.";
+                goto done;
+            }
+            memcpy(result->templates + (size_t)i * FIGHTER_RECORD_SIZE,
+                   (const void *)XBOX_PTR(address), FIGHTER_RECORD_SIZE);
         }
     }
+    valid = 1;
+
+done:
     guest_regs_restore(&saved);
-    s_validated_database = database;
-    fprintf(stderr, "[FIGHTERS] native identity bindings verified: %u active, %u dormant\n",
-            s_bindings.active_count, s_bindings.count - s_bindings.active_count);
+    return valid;
+}
+
+static int ensure_fighter_database(uint32_t owner) {
+    FighterDatabaseValidation candidate = {0};
+    const char *error = NULL;
+    lock_names();
+    candidate.key = fighter_database_key(owner);
+    int already_valid = same_database(&candidate.key, &s_database_request)
+        && same_database(&candidate.key, &s_validated_database.key);
+    /* A guest callback on this thread can use an existing validation, but
+     * cannot start a nested probe or change the outer request's owner. */
+    if (already_valid || s_validating_database) {
+        unlock_names();
+        return already_valid;
+    }
+    if (!same_database(&s_database_request, &candidate.key)) {
+        s_database_request = candidate.key;
+        ++s_database_generation;
+    }
+    const uint64_t generation = s_database_generation;
+    unlock_names();
+    /* A different thread can finish its own probe and publish the same key. */
+    s_validating_database = 1;
+    int valid = validate_database(&candidate, generation, &error);
+    s_validating_database = 0;
+
+    lock_names();
+    int current = database_request_current(&candidate.key, generation);
+    int published = current && valid && !same_database(&candidate.key, &s_validated_database.key);
+    if (published) {
+        uint8_t *previous = s_validated_database.templates;
+        s_validated_database = candidate;
+        candidate.templates = previous;
+    }
+    unlock_names();
+    free(candidate.templates);
+    if (current && error) fighter_stop(error);
+    if (published)
+        fprintf(stderr, "[FIGHTERS] native identity bindings verified: %u active, %u dormant\n",
+                s_bindings.active_count, s_bindings.count - s_bindings.active_count);
+    return current && valid;
 }
 
 static void validate_immutable_banks(void) {
-    uint32_t base;
-    if (!s_window.bytes || !s_validated_database) fighter_stop("Immutable fighter records have no verified database.");
-    base = MEM32(s_validated_database);
-    for (uint32_t i = 0; i < FIGHTER_WINDOW_BANKS; ++i)
-        if (memcmp(s_bank_records[i], (const void *)XBOX_PTR(base + s_window.banks[i].record_offset), 104))
-            fighter_stop("An indexed fighter bank changed after immutable-record validation.");
-    for (uint32_t i = 0; i < s_window.count; ++i) {
-        FighterWindowRow row;
-        fighter_window_at(&s_window, i, &row);
-        if (!s_template_records || memcmp(s_template_records + (size_t)i * 104,
-                                         (const void *)XBOX_PTR(base + row.record_offset), 104))
-            fighter_stop("An immutable fighter template changed during its native lifetime.");
+    const char *error = NULL;
+    lock_names();
+    const FighterDatabaseValidation *verified = &s_validated_database;
+    if (!s_window.bytes || !verified->key.owner || !database_request_current(&verified->key, s_database_generation)) {
+        error = "Immutable fighter records have no verified database.";
+    } else {
+        uint32_t base = verified->key.base;
+        for (uint32_t i = 0; !error && i < FIGHTER_WINDOW_BANKS; ++i)
+            if (memcmp(verified->banks[i], (const void *)XBOX_PTR(base + s_window.banks[i].record_offset),
+                       FIGHTER_RECORD_SIZE))
+                error = "An indexed fighter bank changed after immutable-record validation.";
+        for (uint32_t i = 0; !error && i < s_window.count; ++i) {
+            FighterWindowRow row;
+            fighter_window_at(&s_window, i, &row);
+            if (!verified->templates || memcmp(verified->templates + (size_t)i * FIGHTER_RECORD_SIZE,
+                                               (const void *)XBOX_PTR(base + row.record_offset), FIGHTER_RECORD_SIZE))
+                error = "An immutable fighter template changed during its native lifetime.";
+        }
     }
+    unlock_names();
+    if (error) fighter_stop(error);
 }
 
 static int installed_record(uint32_t stable, FighterWindowRow *row) {
@@ -691,14 +840,23 @@ int defjam_fighter_native_record(uint32_t database, uint32_t output, uint32_t st
     FighterWindowRow row;
     uint32_t type;
     if (!installed_record(stable, &row)) return 0;
-    if (database != s_validated_database) fighter_stop("Immutable fighter lookup received a different database owner.");
-    type = MEM32(MEM32(database + 0x10) + s_window.table * 4);
-    if (type != 0x4ce5b1b2u) fighter_stop("Immutable fighter record has an unreviewed native type.");
+    lock_names();
+    const FighterDatabaseKey *key = &s_validated_database.key;
+    if (database != key->owner || !database_request_current(key, s_database_generation)) {
+        unlock_names();
+        fighter_stop("Immutable fighter lookup received a different database owner.");
+    }
+    type = MEM32(key->types + s_window.table * 4);
+    if (type != 0x4ce5b1b2u) {
+        unlock_names();
+        fighter_stop("Immutable fighter record has an unreviewed native type.");
+    }
     /* Original BE760's typed result, with process-lifetime immutable storage.
      * A retained stable handle never resolves through a later participant slot. */
-    MEM32(output) = MEM32(database) + row.record_offset;
+    MEM32(output) = key->base + row.record_offset;
     MEM32(output + 4) = database;
     MEM32(output + 8) = type;
+    unlock_names();
     if (s_record_traces++ < 32)
         fprintf(stderr, "[FIGHTERS] immutable record stable=%08X logical=%u core=%u offset=%u caller=%08X\n",
                 stable, row.selection_key, row.core_id, row.record_offset, MEM32(g_esp));
@@ -734,8 +892,16 @@ static void finish_selection(const char *boundary) {
 }
 
 void defjam_fighter_match_finished(void) {
-    defjam_fighter_caf_clear(); finish_selection("Game.Quit"); }
-void defjam_fighter_match_unloaded(void) { defjam_fighter_caf_clear(); finish_selection("match teardown"); }
+    cancel_database_probe();
+    defjam_fighter_caf_clear();
+    finish_selection("Game.Quit");
+}
+
+void defjam_fighter_match_unloaded(void) {
+    cancel_database_probe();
+    defjam_fighter_caf_clear();
+    finish_selection("match teardown");
+}
 
 void defjam_fighter_handle_produced(uint32_t database, uint32_t table, uint32_t output) {
     FighterBinding binding;
@@ -743,9 +909,10 @@ void defjam_fighter_handle_produced(uint32_t database, uint32_t table, uint32_t 
     if (!s_bindings.bytes || table != 0x4ce5b1b2u) return;
     handle = MEM32(output);
     if (handle == UINT32_MAX) return;
-    lock_names();
-    validate_database(database);
-    unlock_names();
+    if (!ensure_fighter_database(database)) {
+        MEM32(output) = UINT32_MAX;
+        return;
+    }
     {
         uint32_t stable = fighter_window_stable(&s_window, handle);
         if (stable != UINT32_MAX) { MEM32(output) = stable; return; }
@@ -981,7 +1148,7 @@ uint32_t defjam_fighter_controller_submission(uint32_t arguments) {
     if (!s_window.bytes) { defjam_fighter_selection_gate((uint32_t)values[2]); return UINT32_MAX; }
     /* The original selector passes nConID as its fourth argument (0..3),
      * independently of clothing. Keep this native controller/color routing. */
-    if (values[0] > 3 || !s_validated_database || values[3] < 0 || values[3] > 3
+    if (values[0] > 3 || !fighter_database_ready() || values[3] < 0 || values[3] > 3
         || !fighter_window_bind(&s_window, (uint32_t)values[0], (uint32_t)values[2], &row))
         fighter_stop("Logical fighter cannot bind to this participant or the match is still active.");
     if (s_window.frozen) return s_window.banks[values[0]].selection_key;
