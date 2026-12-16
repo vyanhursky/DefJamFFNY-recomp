@@ -39,6 +39,8 @@
 #include "nv2a_pgraph_d3d11.h"
 #include "texture_pack.h"            /* texture_pack_stats: the HD pack's resident bytes for frames.csv */
 #include "pc_settings.h"
+#include "pc_startup_trace.h"
+#include "pc_startup_progress.h"
 #include "pc_input.h"
 #include "pc_ui.h"
 #include "recomp_settings.h"
@@ -363,6 +365,8 @@ static DWORD WINAPI window_thread(LPVOID unused)
     s_window = make_window();
     if (s_window) {
         ShowWindow(s_window, SW_SHOW);
+        if (pc_startup_progress_had_focus())
+            SetForegroundWindow(s_window);
         s_mouse_moved = GetTickCount64();
         SetTimer(s_window, CURSOR_TIMER, 250, NULL);
         pc_input_set_focus(GetFocus() == s_window);
@@ -416,13 +420,18 @@ int d3d11_translator_init(void)
         fprintf(stderr, "[TRANS] could not create a window\n");
         return 0;
     }
+    pc_startup_mark("game_window", NULL);
 #else
     /* No window is not fatal here: the device then draws off screen, which
      * is what a run without a display uses. */
     if (!host_posix_open_window(pc_display("window_width", TRANSLATOR_WIDTH * 2),
                                 pc_display("window_height", TRANSLATOR_HEIGHT * 2),
-                                "Def Jam: Fight for NY"))
+                                "Def Jam: Fight for NY")) {
         fprintf(stderr, "[TRANS] no window; frames are drawn off screen\n");
+        pc_startup_mark("game_window", "offscreen");
+    } else {
+        pc_startup_mark("game_window", NULL);
+    }
 #endif
 
     d3d = xbox_Direct3DCreate8(0);
@@ -673,8 +682,13 @@ void d3d11_translator_frame_end(void)
             present_at = recorder_now_ms();
         }
         { extern void input_latency_present(int before); input_latency_present(1); }
-        dev->lpVtbl->Present(dev, NULL, NULL, NULL, NULL);
+        HRESULT presented = dev->lpVtbl->Present(dev, NULL, NULL, NULL, NULL);
         { extern void input_latency_present(int before); input_latency_present(0); }
+        static int first_present;
+        if (!first_present && SUCCEEDED(presented)) {
+            first_present = 1;
+            pc_startup_mark("first_game_present", NULL);
+        }
         if (recording)
             recorder_frame_done(recorder_now_ms() - present_at, capture_ms);
         /* While the display paces the presents (display.vsync on a 60, 120,
