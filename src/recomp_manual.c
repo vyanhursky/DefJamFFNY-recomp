@@ -50,6 +50,7 @@
 #include "patches/options_volume.h"
 #include "patches/menu_geometry.h"
 #include "patches/fighter_runtime.h"
+#include "patches/story_randomizer.h"
 #include "patches/fighter_ui.h"
 #include "patches/fighter_motion.h"
 #include "patches/fighter_voice.h"
@@ -507,9 +508,30 @@ extern void sub_00020270_gen(void);
 void sub_00020270(void)
 {
     uint32_t self = g_ecx, handle = MEM32(g_esp + 4), fighters = MEM32(g_esp + 12);
+    uint32_t original[4], changed = 0, variants = 0, original_variants = 0;
+    /* C1240 holds the Story run module in ESI at this call. The Battle
+     * builder is a different caller and never enters the randomizer. */
+    if (MEM32(g_esp) == 0x000C18FCu) {
+        changed = defjam_story_randomizer_apply(self, g_esi, fighters, MEM32(g_esp + 16), original);
+        if (changed) {
+            /* A Story outfit number belongs to the authored fighter. Passing
+             * it on would also select a different native AI identity. */
+            variants = MEM32(g_esp + 28);
+            original_variants = MEM32(variants);
+            for (unsigned slot = 0; slot < 4; ++slot)
+                if (changed & (1u << slot))
+                    MEM8(variants + slot) = 0;
+        }
+    }
     sub_00020270_gen();
     defjam_fighter_materialized(self, handle);
     defjam_fighter_match_setup(self, fighters);
+    if (changed) {
+        MEM32(variants) = original_variants;
+        for (unsigned slot = 0; slot < 4; ++slot)
+            if (changed & (1u << slot))
+                MEM32(fighters + 4 * slot) = original[slot];
+    }
 }
 
 extern void sub_000462C0_gen(void);
@@ -1660,7 +1682,9 @@ static void funccall_hook(void)
     defjam_fighter_menu_event(text);
     cheats_on_funccall(text);              /* Story tracking and Story cheats, src/patches/cheats.c */
     song_store_on_funccall(text);          /* songs: the save's copy before MemCard.*, src/patches/song_store.c */
+    defjam_story_randomizer_before_call(text);
     sub_00068BA0();
+    defjam_story_randomizer_after_call(text);
     /* RECOMP_FE_INJECT: commands of a test's own, after a chosen call (src/hooks/fe_inject.c). */
     fe_inject_after_call(text);
     dev_module_after_call(text);

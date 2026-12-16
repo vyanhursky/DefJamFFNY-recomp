@@ -92,6 +92,21 @@ def test_import_zip_copies_and_resigns(tmp_path):
     assert not (tmp_path / 'escape').exists() and not list(tmp_path.rglob('EVIL*'))
 
 
+def test_import_preserves_story_randomizer_with_matching_profile(tmp_path):
+    archive = tmp_path / 'randomized-story.zip'
+    make_zip(archive)
+    metadata = b'FFNY-RANDOMIZER-1 2 5\n0000000000000042\n' + b''.join(
+        f'{key:016x}\n'.encode() for key in range(5)
+    )
+    with zipfile.ZipFile(archive, 'a') as bundle:
+        bundle.writestr('UDATA/45410049/11540F4914CA/StoryRandomizer.dat', metadata)
+    save = tmp_path / 'save'
+    assert run(archive, '--save-dir', save) == 0
+    profile = save / 'UserData/45410049/11540F4914CA'
+    assert (profile / 'StoryRandomizer.dat').read_bytes() == metadata
+    assert all(si.signatures_ok((profile / 'JAYFNG').read_bytes(), si.PORT_KEY))
+
+
 def test_wrongly_named_folder_gets_the_games_name(tmp_path):
     z = tmp_path / 'saves.zip'
     make_zip(z, folder='SOMETHING', extra=False)

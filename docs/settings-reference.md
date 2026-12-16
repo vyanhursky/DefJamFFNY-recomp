@@ -72,6 +72,8 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 | `no_regen` | `false` | No fighter gets health back by itself during a fight. Env `RECOMP_CHEAT_NO_REGEN`. |
 | `fighter_size` | `normal` | `giant` or `tiny` fighters. Only the picture changes: reach and collision stay the same. Env `RECOMP_CHEAT_FIGHTER_SIZE`. |
 | `instant_ko` | `false` | Let Player 1 hold R3 + R1 + R2 for one second to knock out opposing CPUs in supported duels, Four Way Free For All and 2v2 Team Match. Env `RECOMP_CHEAT_INSTANT_KO`. |
+| `story_randomizer` | `off` | Assign CPU fighters from the full roster, including enabled fighter packs, in regular venue matches when starting Story with a new User ID. The campaign retains its seed, selection of fighters and mode. Env `RECOMP_STORY_RANDOMIZER`. |
+| `story_randomizer_all` | `off` | Also randomize major Story and girlfriend fights when starting a new randomized campaign. Env `RECOMP_STORY_RANDOMIZER_ALL`. |
 | `story_hero` | `-1` | In Story fights, play as another fighter, with that fighter's look and moves, instead of your created fighter: the fighter's `<ID>` from `fighter.xml` (the launcher lists them by name), `-1` off. Cutscenes, the crib and the shops still show your own fighter. Env `RECOMP_CHEAT_STORY_HERO`. |
 
 ## [display]

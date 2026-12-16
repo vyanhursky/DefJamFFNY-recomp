@@ -295,6 +295,8 @@ static const char *friendly(const char *section, const char *key)
         {"cheats", "fighter_size", "Fighter size"},
         {"cheats", "instant_ko", "Instant KO shortcut"},
         {"cheats", "story_hero", "Play Story fights as"},
+        {"cheats", "story_randomizer", "Story Randomizer (Experimental)"},
+        {"cheats", "story_randomizer_all", "Randomize Everything"},
     };
     for (const Label &l : labels)
         if (!strcmp(l.section, section) && !strcmp(l.key, key)) return l.text;
@@ -2215,6 +2217,18 @@ static void page_cheats(UiMode mode)
     hero_picker();
     ImGui::TextWrapped("Story fights are played as that fighter, with their look and moves. Cutscenes, the crib and "
                        "the shops still show your own fighter. Nothing is saved into your profile.");
+
+    if (mode == UI_LAUNCHER)
+    {
+        ImGui::SeparatorText("Story Randomizer");
+        setting_widget(find("cheats", "story_randomizer"));
+        ImGui::BeginDisabled(!recomp_settings_get("cheats", "story_randomizer", 0));
+        setting_widget(find("cheats", "story_randomizer_all"));
+        ImGui::EndDisabled();
+        ImGui::TextWrapped("Create a new User ID in Story to use the randomizer. The campaign keeps its seed, "
+                           "settings and enabled fighter roster. Randomize Everything includes major Story "
+                           "and girlfriend fights.");
+    }
 
     ImGui::SeparatorText("Story profile");
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.2f, 1));

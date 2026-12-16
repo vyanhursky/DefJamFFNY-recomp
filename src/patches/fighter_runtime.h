@@ -11,6 +11,15 @@ void defjam_fighter_materialized(uint32_t self, uint32_t handle);
 void defjam_fighter_model_input(uint32_t object);
 uint32_t defjam_fighter_native_handle(uint32_t handle);
 int defjam_fighter_native_record(uint32_t database, uint32_t output, uint32_t stable);
+/* The Story patch stores roster keys; handles and selector IDs are valid only
+ * for the native database in this launch. */
+#define FIGHTER_STORY_ROSTER_MAX 16384u
+typedef struct FighterStoryEntry {
+    uint64_t key;   /* Retail selection ID or namespaced hash of the mod's pack/fighter key. */
+    uint32_t handle, selection;
+} FighterStoryEntry;
+unsigned defjam_fighter_story_roster(uint32_t database, FighterStoryEntry *out, unsigned capacity);
+void defjam_fighter_story_select(unsigned slot);
 void defjam_fighter_match_setup(uint32_t self, uint32_t fighters);
 int defjam_fighter_runtime_active(void);
 void defjam_fighter_match_finished(void);

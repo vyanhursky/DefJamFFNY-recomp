@@ -40,7 +40,7 @@ for PCSX2 export instructions, Options and backup recovery. Added in v1.2.3.
 | Controls | Players/devices and live stick/button feedback, rumble test, keyboard player, startup controller count/backend, dead zones, thresholds, rumble and pointer behavior; expand Gamepad button mapping or Keyboard and mouse bindings for Detect/Add/Clear/Default |
 | Mods | Installed local/project packs, enablement and overlap winners; shared Load Order window; verified project catalogue downloads/updates, rollback and removal; Refresh local mods, Open Mods Folder, Memory and manual pack list. Home reads "Mods (Updates Available)" when an installed catalogue mod has a newer version (a background check at launch; [mod-manager.md](mod-manager.md)) |
 | Interface | Launcher skip, startup movies, overlay key/pad chord, text/control size |
-| Cheats | Fight cheats (infinite health, max Blazin', no health regeneration, giant/tiny fighters, Instant KO), the Story fighter swap and, in-game, the Story profile one-shots (cash, development points, fighting styles) |
+| Cheats | Experimental Story Randomizer, fight cheats (infinite health, max Blazin', no health regeneration, giant/tiny fighters, Instant KO), the Story fighter swap and, in-game, the Story profile one-shots (cash, development points, fighting styles) |
 | Diagnostics | Recorder/capture/retention settings, texture authoring, save-affecting unlock tools and, in-game, Story scenes and EA's developer menu |
 | Help | Import Xbox or PS2 saves (launcher only); data/save/mod/install/settings/play-log paths with Open and Copy path; setup selection, reset settings, version and licenses |
 
@@ -110,6 +110,13 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by
 - **Instant KO shortcut** lets Player 1 hold **R3 + R1 + R2** for one second to knock out opposing CPUs in
   supported duels, Four Way Free For All and 2v2 Team Match. A Story win and its rewards can be saved as usual.
   [Controller shortcuts](10-input.md#instant-ko)
+- **Story Randomizer (Experimental)** assigns CPU fighters to venue matches when you create a
+  new User ID in Story. It includes locked built-in fighters and enabled Fighter packs. The same fight
+  keeps its assignments on retries and after a restart. Enable **Randomize Everything** to include
+  major Story and girlfriend fights, such as Trejo's Subway fight or Sticky Fingaz at Red Hook.
+  The scripted tutorial, story scenes and challenge text still use the original cast. If a fighter
+  pack is missing, its assignments use the original opponents until the pack is enabled again.
+  Profile backups and imports carry the seed with the profile folder.
 - **Play Story fights as** swaps your created fighter for another fighter, with their look and moves, in
   Story fights only. Cutscenes, the crib and the shops still show your own fighter, and nothing is saved.
 - **Story profile** one-shots, in the overlay while you play Story: **Max cash** ($999,999), **Max
