@@ -74,7 +74,8 @@ static const char *s_asset_env[3] = { "RECOMP_FIGHTER_RESEARCH_MODELS", "RECOMP_
  * always a retail one. */
 static char s_state_dir[2048];
 static uint8_t s_live_settings[FIGHTER_SETTINGS_SIZE];
-static int s_projecting_settings;
+static unsigned s_settings_save_depth;
+static uint32_t s_projected_settings;
 static uint32_t s_custom_count;
 static int s_custom_dirty;
 static int s_test_save_stop;
@@ -826,6 +827,8 @@ static void custom_progress_changed(void) {
 
 void defjam_fighter_settings_saving(void) {
     uint32_t checked;
+    /* Pair every wrapper entry, including a save that skips projection. */
+    if (s_settings_save_depth++ != 0) return;
     if (!s_bindings.bytes) return;
     /* The player has just finished a match: no check here may end the process.
      * If the live unlock set is not in the shape the projection needs, this one
@@ -839,12 +842,8 @@ void defjam_fighter_settings_saving(void) {
     defjam_fighter_settings_validate(s_settings, s_settings + 0x4C);
     if (s_state_dir[0]) {
         uint32_t count = MEM32(s_settings + 0x20), kept = 0;
-        if (s_projecting_settings) {
-            /* An Options save inside another: the outer one already projected the live set. */
-            fprintf(stderr, "[FIGHTERS] nested Options save; already projected\n");
-            return;
-        }
-        memcpy(s_live_settings, (const void *)XBOX_PTR(s_settings + 0x4C), FIGHTER_SETTINGS_SIZE);
+        s_projected_settings = s_settings + 0x4C;
+        memcpy(s_live_settings, (const void *)XBOX_PTR(s_projected_settings), FIGHTER_SETTINGS_SIZE);
         for (uint32_t i = 0; i < count; ++i) {
             uint32_t mark = MEM32(s_settings + 0x12E0 + i * 4);
             FighterBinding binding;
@@ -860,15 +859,14 @@ void defjam_fighter_settings_saving(void) {
         for (uint32_t i = kept; i < FIGHTER_UNLOCK_CAPACITY; ++i) MEM32(s_settings + 0x12E0 + i * 4) = UINT32_MAX;
         if (s_custom_dirty) write_sidecar();
         test_save_stop(1);
-        s_projecting_settings = 1;
         fprintf(stderr, "[FIGHTERS] saving retail-only Options: %u marks, %u custom unlocks in the sidecar\n", kept, s_custom_count);
     }
 }
 
 void defjam_fighter_settings_saved(void) {
-    if (!s_projecting_settings) return;
-    memcpy((void *)XBOX_PTR(s_settings + 0x4C), s_live_settings, FIGHTER_SETTINGS_SIZE);
-    s_projecting_settings = 0;
+    if (!s_settings_save_depth || --s_settings_save_depth != 0 || !s_projected_settings) return;
+    memcpy((void *)XBOX_PTR(s_projected_settings), s_live_settings, FIGHTER_SETTINGS_SIZE);
+    s_projected_settings = 0;
     test_save_stop(2);
 }
 
