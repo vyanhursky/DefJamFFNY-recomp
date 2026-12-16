@@ -119,6 +119,8 @@ the older [setup installers](docs/setup-installer.md) remain available on earlie
 [Build and play](docs/build-and-play.md) for Windows or
 [Build on macOS and Linux](docs/build-macos-linux.md).
 
+[v1.3.3](docs/releases/v1.3.3.md) fixes created-fighter portraits, shows progress during slow Fighter Mod starts, and adds fitted heads and setup input checks.
+
 [v1.3.2](docs/releases/v1.3.2.md) reduces CPU use with fence waiting and packet batching on all three platforms, adds an opt-in Instant KO shortcut, and fixes dyed hair streaks in Story HD textures.
 
 [v1.3.1](docs/releases/v1.3.1.md) adds a one-second controller shortcut to confirm a Quick Rematch during a fight.
