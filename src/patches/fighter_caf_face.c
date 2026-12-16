@@ -596,7 +596,12 @@ void defjam_caf_faces_apply(uint32_t visual,uint32_t participant,uint32_t select
     float low=100.f,high=-100.f;uint32_t vertex=0;
     for(unsigned m=0;m<9;++m) {
         uint32_t row=rows+s_rms[m]*16,n=MEM16(row+4),p=MEM32(row+12);
-        if(n!=s_counts[m])stop("head topology differs");
+        if (n != s_counts[m]) {
+            /* The native head is still intact. Keep its buffers tracked for peer isolation. */
+            fprintf(stderr, "[FIGHTERS] CAF sculpt skipped participant=%u logical=%u outfit=%u: native head topology differs (mesh=%u vertices=%u expected=%u); retaining native head\n",
+                    participant, selection, outfit, s_rms[m], n, s_counts[m]);
+            return;
+        }
         for(uint32_t v=0;v<n;++v,++vertex)for(unsigned k=0;k<3;++k) {
             float native=MEMF(p+v*12+k*4),expected=scalar(source+CAF_FACE_VERTEX_AT(vertex)+k*4);
             if(!isfinite(native)||fabsf(native-expected)>.0002f)stop("sculpt template differs from assembled original head");
