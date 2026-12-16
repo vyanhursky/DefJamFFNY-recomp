@@ -38,8 +38,61 @@ void sub_0001E410_gen(void) {
  ++constructed;g_eax=0xB0000;g_esp+=8;
 }
 @STORY@
+
+static const uint32_t test_context=0xb001c;
+static const uint32_t test_arena=0x500000, test_marker=0x12345678;
+static unsigned detached, restored;
+static void stop(const char *message) { fprintf(stderr,"%s\n",message); abort(); }
+void sub_00063770(void) { abort(); }
+void sub_00063720(void) { g_eax=0x7000;g_esp+=4; }
+void sub_00062850(void) {
+ assert(g_ecx==0x7000 && MEM32(g_esp+4)==0x400);
+ assert(!MEM32(0x341D80) && !MEM32(0x39BFA8));
+ g_esp+=8;
+}
+void sub_00062A00(void) {
+ assert(g_ecx==test_context && !MEM32(0x341D80));
+ MEM8(test_context)=1;MEM32(test_context+8)=0x9000;
+ g_esp+=4;
+}
+void sub_00064170(void) {
+ assert(g_ecx==test_context && MEM32(g_esp+4)==test_manager);
+ assert(!MEM32(0x341D80) && !MEM32(0x39BFAC));
+ MEM8(test_context+1)=1;
+ g_esp+=8;
+}
+void sub_00097DD0(void) {
+ assert(!MEM32(0x341D80) && MEM32(0x39BFA8)==test_arena);
+ MEM32(0x39BFA8)=MEM32(0x39BFAC)=0;
+ ++detached;g_esp+=4;
+}
+void sub_00097D90(void) {
+ assert(!MEM32(0x341D80) && MEM32(g_esp+4)==test_arena && MEM32(g_esp+8)==test_marker);
+ MEM32(0x39BFA8)=test_arena;MEM32(0x39BFAC)=test_marker;
+ ++restored;g_esp+=4;
+}
+@CONSTRUCT@
+static void standalone_match(int with_preview) {
+ uint8_t recipe[CAF_ROW_STRIDE]={0};
+ MEM32(test_service+0x1A9C)=0xb0000;
+ MEM32(0xafffc)=4;
+ MEM32(0x341D80)=MEM32(0x39BFA8)=with_preview?test_arena:0;
+ MEM32(0x39BFAC)=with_preview?test_marker:0;
+ g_esp=0xB00000;g_eax=123;g_ecx=456;
+ assert(construct_caf(test_service,1,recipe,test_manager)==test_context);
+ assert(MEM32(0x341D80)==(with_preview?test_arena:0));
+ assert(MEM32(0x39BFA8)==(with_preview?test_arena:0));
+ assert(MEM32(0x39BFAC)==(with_preview?test_marker:0));
+ assert(detached==(unsigned)with_preview && restored==(unsigned)with_preview);
+ assert(g_esp==0xB00000 && g_eax==123 && g_ecx==456);
+}
+
 int main(int argc,char **argv) {
  assert(argc==2);const char *mode=argv[1];uint32_t profile=test_manager+0x177c;
+ if(!strcmp(mode,"active-preview") || !strcmp(mode,"no-preview")) {
+  standalone_match(!strcmp(mode,"active-preview"));
+  return 0;
+ }
  MEM32(test_service)=test_game;MEM32(test_service+4)=test_manager;MEM32(test_service+0x344)=1;
  MEM8(test_service+0x1aaa)=99;MEM32(participants)=0x07000042; /* Packed SODB handle, not selection99. */
  for(unsigned i=1;i<4;++i)MEM32(participants+i*4)=UINT32_MAX;
@@ -91,7 +144,9 @@ def tool(tmp_path_factory):
     (folder / 'recomp/gen/recomp_types.h').write_text(TYPES)
     source = (ROOT / 'src/patches/fighter_caf.c').read_text()
     driver = folder / 'driver.c'
-    driver.write_text(DRIVER.replace('@STORY@', definition(source, 'story_fallback') + '\n' + definition(source, 'defjam_fighter_caf_story')))
+    stories = definition(source, 'story_fallback') + '\n' + definition(source, 'defjam_fighter_caf_story')
+    driver.write_text(DRIVER.replace('@STORY@', stories)
+                      .replace('@CONSTRUCT@', definition(source, 'construct_caf')))
     exe = folder / ('story.exe' if os.name == 'nt' else 'story')
     command = ([cc, '/nologo', '/W4', '/WX', '/D_CRT_SECURE_NO_WARNINGS', '/I'+str(folder), '/I'+str(ROOT/'src'), str(driver), '/Fe:'+str(exe)]
         if os.name == 'nt' else [cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(folder), '-I', str(ROOT/'src'), str(driver), '-o', str(exe)])
@@ -109,3 +164,8 @@ def test_story_profile_context_bounds_and_preservation(tool,mode):
         assert 'left to the game' in result.stderr
     if mode in ('mismatch','styles','no-styles'):
         assert 'playing its career moveset 109' in result.stderr
+
+@pytest.mark.parametrize('mode', ['active-preview', 'no-preview'])
+def test_standalone_match_caf_uses_normal_allocators(tool, mode):
+    result = subprocess.run([tool, mode], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr

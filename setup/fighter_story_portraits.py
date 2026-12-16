@@ -88,32 +88,36 @@ def name_image(label, size):
     return canvas
 
 
-def compose_story_portraits(archive, names):
+def compose_story_portraits(archive, names, donor_artwork):
+    additions, replacements = {}, {}
     if not names:
-        return {}
+        return additions, replacements
     template, stem = movie(archive, f'{THUMB_PREFIX}{TEMPLATE_FIGHTER}.big')
-    additions = {}
     for selection, label in names.items():
+        fallback = donor_artwork.get(selection, ())
         path = f'{THUMB_PREFIX}{selection}.big'
         require(path.lower() not in archive.by_name, 'Story thumbnail destination already owned')
-        icon = portrait(archive, selection, 'result_2p')
+        icon_role = 'selector_2p' if 'result_2p' in fallback else 'result_2p'
+        icon = portrait(archive, selection, icon_role)
         additions[path] = emit(template, stem, path, thumbnail(template, stem, icon))
-        for count in (2, 3, 4):
-            for role in (f'loading_{count}p', f'loading_logo_{count}p', f'selector_logo_{count}p'):
-                path, _ = variant_path(role, selection)
-                if path.lower() in archive.by_name:
-                    continue
-                # Older packs can have a selector portrait without loading art or a name logo.
-                # Compose those missing resources using the same native texture pipeline.
-                template_path, _ = variant_path(role, TEMPLATE_FIGHTER)
-                inner, original_stem = movie(archive, template_path)
-                xsh = unpack(inner.read(original_stem + '.xsh'))
-                original_model = model(inner, original_stem)
-                if '_logo_' in role:
-                    width, height, _ = layout(tiles(original_model, UITextures(xsh)))
-                    image = name_image(label, (width, height))
-                else:
-                    image = portrait(archive, selection, f'selector_{count}p')
-                compiled, _ = compile_png(xsh, original_model, image)
-                additions[path] = emit(inner, original_stem, path, compiled)
-    return additions
+        roles = ['selector_logo_2p']
+        roles.extend(f'{role}_{count}p' for count in (2, 3, 4) for role in ('loading', 'loading_logo'))
+        for role in roles:
+            path, _ = variant_path(role, selection)
+            present = path.lower() in archive.by_name
+            if present and role not in fallback:
+                continue
+            # Fill missing art and PNG roles that otherwise display a donor's name or face.
+            template_path, _ = variant_path(role, TEMPLATE_FIGHTER)
+            inner, original_stem = movie(archive, template_path)
+            xsh = unpack(inner.read(original_stem + '.xsh'))
+            original_model = model(inner, original_stem)
+            if '_logo_' in role:
+                width, height, _ = layout(tiles(original_model, UITextures(xsh)))
+                image = name_image(label, (width, height))
+            else:
+                image = portrait(archive, selection, role.replace('loading', 'selector'))
+            compiled, _ = compile_png(xsh, original_model, image)
+            output = replacements if present else additions
+            output[path] = emit(inner, original_stem, path, compiled)
+    return additions, replacements

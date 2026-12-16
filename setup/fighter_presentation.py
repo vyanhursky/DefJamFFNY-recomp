@@ -113,7 +113,7 @@ def prepare_portraits(screens, report, *, language=None, resource_cache=None, ca
                 if 'result_logo_2p' in report['portrait_resources'][identifier]['variants']:
                     extended.add(alias)
     result = portrait_aliases(source, pairs, results=True,extended=extended,teams=True)
-    artwork = {}
+    artwork, bindings = {}, {}
     if report.get('portrait_resources'):
         from fighter_portrait import apply_portraits
         if resource_cache is None:
@@ -166,7 +166,13 @@ def prepare_portraits(screens, report, *, language=None, resource_cache=None, ca
     additions = {}
     if report.get('binding_mode') == 'participant-window':
         from fighter_story_portraits import compose_story_portraits
-        additions = compose_story_portraits(archive, result_names)
+        donor_artwork = {
+            selection: {role for role, item in report['portrait_resources'][resource].get('png_import', {}).items()
+                        if item.get('source') == 'donor'}
+            for selection, (resource, _) in bindings.items()
+        }
+        additions, story_replacements = compose_story_portraits(archive, result_names, donor_artwork)
+        replacements.update(story_replacements)
     result = archive.compose(additions=additions, replacements=replacements)
     digest = hashlib.sha256(result).hexdigest()
     root.mkdir(parents=True, exist_ok=True)
