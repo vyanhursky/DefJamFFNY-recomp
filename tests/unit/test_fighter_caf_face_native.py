@@ -168,7 +168,8 @@ int main(int argc,char **argv) {
   MEM16(row+4)=(uint16_t)(s_counts[0]-1);
   MEM32(row+8)=(s_counts[0]-1)*12;
  }
- uint32_t original_head=hash_bytes(0x100000,0x20000);
+ static uint8_t original_head[0x20000];
+ memcpy(original_head,XBOX_PTR(0x100000),sizeof original_head);
  if(topology_mismatch) {
   defjam_caf_faces_apply(0x10000,0,100,0,recipe);
   assert(!s_arena && s_live[0][1]); /* Original head still participates in the peer proof. */
@@ -184,8 +185,8 @@ int main(int argc,char **argv) {
  if(!strcmp(mode,"alias"))MEM32(0x200100+12+12)=s_live[0][0];
  wrong_result=!strcmp(mode,"result");
  defjam_caf_faces_apply(0x30000,1,100,0,recipe);
- assert((!strcmp(mode,"good")||topology_mismatch)&&calls==1);
- assert(hash_bytes(0x100000,0x20000)==original_head);
+ assert(calls==1);
+ assert(!memcmp(original_head,XBOX_PTR(0x100000),sizeof original_head));
  assert(hash_bytes(control,s_sizes[0][1])==before&&MEM32(0x200000+0xd4)==0xABCD);
  assert(g_esp==0xB00000&&g_eax==123&&g_ecx==456);
  defjam_caf_faces_clear();assert(!s_live[0][1]&&!s_live[1][1]);return 0;

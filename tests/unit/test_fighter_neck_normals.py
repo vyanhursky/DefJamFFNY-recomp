@@ -77,7 +77,6 @@ def normal_tool(tmp_path_factory):
     driver=driver.replace('if(!strcmp(mode,"bad-read")) {assert(!defjam_caf_faces_start(lookup,rows,count));return 0;}', '')
     driver=driver.replace('assert(s_count==1);','assert(s_count==1);\n if(!strcmp(mode,"bad-read")){assert(!defjam_caf_normals_start(rows+count*CAF_FACE_STRIDE,1));return 0;}\n assert(defjam_caf_normals_start(rows+count*CAF_FACE_STRIDE,1));')
     driver=driver.replace('wrong_result=!strcmp(mode,"result");','make_neck(0x30000);\n if(!strcmp(mode,"normal-source"))MEM32(0x404018)=1;\n if(!strcmp(mode,"normal-position"))MEMF(0x403010)=19.f;\n wrong_result=0;')
-    driver=driver.replace('assert(!strcmp(mode,"good")&&calls==1);','assert(calls==1);')
     marker=' defjam_caf_faces_clear();assert(!s_live[0][1]&&!s_live[1][1]);return 0;'
     assert marker in driver
     driver=driver.replace(marker,r''' uint32_t part=0x30000+0x140+3*0x420;
