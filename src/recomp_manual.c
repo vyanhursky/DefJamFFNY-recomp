@@ -449,13 +449,18 @@ void sub_000BE870(void)
 extern void sub_000BE760_gen(void);
 void sub_000BE760(void)
 {
-    uint32_t argument = g_esp + 8, handle = MEM32(argument), output = MEM32(g_esp + 4);
+    uint32_t argument = g_esp + 8, original = MEM32(argument), output = MEM32(g_esp + 4);
+    uint32_t handle = original, caller = MEM32(g_esp);
+    /* The two GetNextMatch Character lookups feed the full and compact
+     * opponent cards. The Match identifier and progression stay authored. */
+    if (caller == 0x00061782u || caller == 0x00060E44u)
+        handle = defjam_story_randomizer_preview(g_esi, g_ecx, original);
     if (defjam_fighter_native_record(g_ecx, output, handle)) {
         g_eax = output; g_esp += 16; return; /* Original typed result and ret 12. */
     }
     MEM32(argument) = defjam_fighter_native_handle(handle);
     sub_000BE760_gen();
-    MEM32(argument) = handle;
+    MEM32(argument) = original;
 }
 
 /* Native menu producers keep their original filtering and retail context
@@ -640,8 +645,10 @@ void sub_0005F810(void) {
     uint32_t stack = g_esp, value = MEM32(stack + 8), adapted = value;
     if (MEM32(stack) == 0x00065653u && MEM32(stack + 4) == 0x00298C70u)
         adapted = defjam_fighter_result_identity(g_ebx, value);
-    else if (MEM32(stack) == 0x00046DA9u)
-        adapted = defjam_fighter_loading_identity(value);
+    else if (MEM32(stack) == 0x00046DA9u) {
+        uint32_t story = defjam_story_randomizer_loading_identity(MEM32(stack + 4));
+        adapted = story == UINT32_MAX ? defjam_fighter_loading_identity(value) : story;
+    }
     if (adapted == value) { sub_0005F810_gen(); return; }
     g_esp -= 16;
     MEM32(g_esp) = MEM32(stack); MEM32(g_esp + 4) = MEM32(stack + 4); MEM32(g_esp + 8) = adapted;

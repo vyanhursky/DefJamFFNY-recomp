@@ -163,7 +163,11 @@ def prepare_portraits(screens, report, *, language=None, resource_cache=None, ca
         inner = Archive(unpack(archive.read(path)))
         movie, constants = compile_team(inner.read(stem + '.apt'), inner.read(stem + '.const'), list(report['menu_roster'].values()))
         replacements[path] = store(inner.compose(replacements={stem + '.apt': movie, stem + '.const': constants}))
-    result = archive.compose(replacements=replacements)
+    additions = {}
+    if report.get('binding_mode') == 'participant-window':
+        from fighter_story_portraits import compose_story_portraits
+        additions = compose_story_portraits(archive, result_names)
+    result = archive.compose(additions=additions, replacements=replacements)
     digest = hashlib.sha256(result).hexdigest()
     root.mkdir(parents=True, exist_ok=True)
     destination = ordinary_path(root / digest)

@@ -4,6 +4,7 @@
 #include <xbox/xboxrecomp.h>
 #include "story_randomizer.h"
 #include "fighter_runtime.h"
+#include "fighter_caf.h"
 #include "hooks/guest_call.h"
 #include "hooks/save_compat.h"
 #include "recomp_settings.h"
@@ -39,6 +40,7 @@ static struct {
 static FighterStoryEntry s_live[FIGHTER_STORY_ROSTER_MAX];
 static unsigned s_live_count;
 static uint32_t s_database, s_slots_before_create, s_created_slots;
+static uint32_t s_loading_ids[4], s_loading_mask;
 
 static int path_to(xbox_host_char path[MAX_PATH], const char *leaf)
 {
@@ -205,6 +207,7 @@ static void enter_story(void)
     char folder[13];
     uint32_t index, slot = profile_folder(game_data, folder, &index);
     s_story.active = 0;
+    s_loading_mask = 0;
     if (!slot)
         return;
     if (s_story.pending && !strcmp(s_story.folder, folder)) {
@@ -260,8 +263,10 @@ void defjam_story_randomizer_before_call(const char *text)
         s_slots_before_create = profile_slots(MEM32(GAME_DATA));
     else if (STARTS(text, "Game.StartStoryMode("))
         enter_story();
-    else if (STARTS(text, "Game.StartMainMenu(") || STARTS(text, "Control.GetScreenInfo(intMain/"))
+    else if (STARTS(text, "Game.StartMainMenu(") || STARTS(text, "Control.GetScreenInfo(intMain/")) {
         s_story.active = 0;
+        s_loading_mask = 0;
+    }
 }
 
 void defjam_story_randomizer_after_call(const char *text)
@@ -310,59 +315,139 @@ static uint64_t choose(uint32_t match, unsigned slot, const uint64_t blocked[8])
     return winner;
 }
 
-static uint32_t match_key(uint32_t module)
+static uint32_t match_record(uint32_t database, uint32_t handle)
 {
-    uint32_t database = MEM32(module + 8), stack = g_esp;
+    uint32_t stack = g_esp;
     g_esp -= 12;
-    uint32_t args[] = {g_esp, MEM32(module + 0x10), 0};
-    const uint32_t match_type = 0xC298D492u;
+    uint32_t args[] = {g_esp, handle, 0};
     guest_call(sub_000BE760_gen, database, 3, args);
     uint32_t row = MEM32(args[0]), type = MEM32(args[0] + 8);
     g_esp = stack;
-    if (!row || type != match_type || MEM32(row) >= MEM32(database + 0x44))
+    return type == 0xC298D492u ? row : 0;
+}
+
+static uint32_t match_key(uint32_t database, uint32_t row)
+{
+    if (!row || MEM32(row) >= MEM32(database + 0x44))
         return 0;
     return MEM32(MEM32(database + 0x48) + MEM32(row) * 8);
+}
+
+/* Both callers use the same ordered slot list, including untouched participants
+ * and missing-mod reservations. The output indexes are still the native slots. */
+static void assignments(uint32_t database, uint32_t match, uint32_t cpu_mask,
+                        const uint32_t authored[4], const FighterStoryEntry *out[4])
+{
+    unsigned count = current_roster(database);
+    uint64_t blocked[8];
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        blocked[slot] = blocked[4 + slot] = UINT64_MAX;
+        for (unsigned i = 0; i < count; ++i)
+            if (s_live[i].handle == authored[slot])
+                blocked[slot] = s_live[i].key;
+    }
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        if (!(cpu_mask & (1u << slot)) || authored[slot] == UINT32_MAX)
+            continue;
+        uint64_t key = blocked[4 + slot] = choose(match, slot, blocked);
+        for (unsigned i = 0; i < count; ++i)
+            if (s_live[i].key == key) {
+                out[slot] = &s_live[i];
+                break;
+            }
+    }
+}
+
+static int eligible(uint32_t mode, uint32_t flags)
+{
+    return mode != 12 && (s_story.mode == ALL_FIGHTS || (flags & 0x80));
+}
+
+uint32_t defjam_story_randomizer_preview(uint32_t crib, uint32_t database, uint32_t character)
+{
+    if (!s_story.active || !crib || !database || MEM32(crib + 0xC10) != database)
+        return character;
+    uint32_t game_data = MEM32(crib + 0xC0C);
+    uint32_t cursor = MEM32(crib + 0xD18);
+    if (!game_data || MEM32(game_data + 0x344) || cursor >= MEM32(crib + 0xD14) || cursor >= 64)
+        return character;
+    uint32_t handle = MEM32(crib + 0xC14 + cursor * 4) & 0xFFCFFFFFu;
+    uint32_t row = match_record(database, handle);
+    uint32_t match = match_key(database, row);
+    if (!match || !eligible(MEM32(row + 0x24), MEM32(row + 0x20)))
+        return character;
+    /* Template tournaments add randomly drawn participants at match setup.
+     * Their map entry is a generic tournament card. */
+    if (MEM32(row + 0x10) != UINT32_MAX)
+        return character;
+
+    /* The audited Match schema stores the participant list as a SODB-relative
+     * array of child offsets. Each child's Character handle is at +8. */
+    uint32_t base = MEM32(database);
+    uint32_t list = base + MEM32(row + 0x28), count = MEM32(list);
+    if (!count || count > 4)
+        return character;
+    uint32_t authored[4] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+    unsigned player = 0, selected = 4;
+    for (unsigned slot = 0; slot < count; ++slot) {
+        authored[slot] = MEM32(base + MEM32(list + 4 + slot * 4) + 8);
+        if (authored[slot] == MEM32(crib + 0xD1C))
+            player = slot;
+        if (authored[slot] == character && selected == 4)
+            selected = slot;
+    }
+    if (selected == 4 || selected == player)
+        return character;
+    const FighterStoryEntry *chosen[4] = {0};
+    assignments(database, match, 0xFu & ~(1u << player), authored, chosen);
+    const FighterStoryEntry *entry = chosen[selected];
+    if (!entry)
+        return character;
+    fprintf(stderr, "[STORY-RANDOMIZER] preview match=%08" PRIx32 " slot=%u selection=%" PRIu32 "\n",
+            match, selected, entry->selection);
+    return entry->handle;
+}
+
+uint32_t defjam_story_randomizer_loading_identity(uint32_t key)
+{
+    if (!s_loading_mask || !key || MEM8(key + 1))
+        return UINT32_MAX;
+    unsigned slot = (unsigned)MEM8(key) - '0';
+    if (slot >= 4 || !(s_loading_mask & (1u << slot)))
+        return UINT32_MAX;
+    uint32_t game_data = MEM32(GAME_DATA);
+    if (!s_story.active || !game_data || MEM32(game_data + 0x344))
+        return UINT32_MAX;
+    return s_loading_ids[slot];
 }
 
 uint32_t defjam_story_randomizer_apply(uint32_t game_data, uint32_t module,
                                       uint32_t fighters, uint32_t cpu_mask, uint32_t original[4])
 {
+    s_loading_mask = 0;
     if (!s_story.active || !module || MEM32(game_data + 0x344) != 0 ||
-        MEM32(module + 0xC) != 1 || MEM32(module + 0x24) == 12)
+        MEM32(module + 0xC) != 1 || !eligible(MEM32(module + 0x24), MEM32(game_data + 0xB4)))
         return 0; /* The scripted tutorial has a dedicated mode. */
-    if (s_story.mode == VENUE_FIGHTS && !(MEM32(game_data + 0xB4) & 0x80))
+    uint32_t module_db = MEM32(module + 8), database = MEM32(game_data + 8);
+    uint32_t match = match_key(module_db, match_record(module_db, MEM32(module + 0x10)));
+    if (!match)
         return 0;
-    uint32_t match = match_key(module);
-    unsigned count = current_roster(MEM32(game_data + 8));
-    if (!match || !count)
-        return 0;
-    uint64_t blocked[8];
-    for (unsigned slot = 0; slot < 4; ++slot) {
+    for (unsigned slot = 0; slot < 4; ++slot)
         original[slot] = MEM32(fighters + 4 * slot);
-        blocked[slot] = blocked[4 + slot] = UINT64_MAX;
-        for (unsigned i = 0; i < count; ++i)
-            if (s_live[i].handle == original[slot])
-                blocked[slot] = s_live[i].key;
-    }
-    uint32_t changed = 0;
+
+    const FighterStoryEntry *chosen[4] = {0};
+    assignments(database, match, cpu_mask, original, chosen);
     for (unsigned slot = 0; slot < 4; ++slot) {
-        if (!(cpu_mask & (1u << slot)) || original[slot] == UINT32_MAX)
+        const FighterStoryEntry *entry = chosen[slot];
+        if (!entry)
             continue;
-        uint64_t key = blocked[4 + slot] = choose(match, slot, blocked);
-        if (key == UINT64_MAX)
-            continue;
-        for (unsigned i = 0; i < count; ++i) {
-            const FighterStoryEntry *entry = &s_live[i];
-            if (entry->key != key)
-                continue;
-            defjam_fighter_story_select(slot);
-            MEM32(fighters + 4 * slot) = entry->handle;
-            changed |= 1u << slot;
-            fprintf(stderr, "[STORY-RANDOMIZER] match=%08" PRIx32 " slot=%u %08" PRIx32
-                            " -> %08" PRIx32 " selection=%" PRIu32 "\n",
-                    match, slot, original[slot], entry->handle, entry->selection);
-            break;
-        }
+        defjam_fighter_story_select(slot);
+        MEM32(fighters + 4 * slot) = entry->handle;
+        s_loading_ids[slot] = defjam_fighter_caf_presentation(slot, entry->selection);
+        s_loading_mask |= 1u << slot;
+        fprintf(stderr, "[STORY-RANDOMIZER] match=%08" PRIx32 " slot=%u %08" PRIx32
+                        " -> %08" PRIx32 " selection=%" PRIu32 "\n",
+                match, slot, original[slot], entry->handle, entry->selection);
     }
-    return changed;
+    return s_loading_mask;
 }

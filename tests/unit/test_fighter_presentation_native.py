@@ -21,7 +21,11 @@ DRIVER = r'''
 unsigned char memory[0x10000];
 uint32_t g_eax,g_ecx,g_edx,g_esp,g_ebx,g_esi,g_edi,g_ebp;
 int g_fp_top;
-static uint32_t formatted,loading_calls,result_calls,native_calls;
+static uint32_t formatted,loading_calls,story_calls,result_calls,native_calls;
+uint32_t defjam_story_randomizer_loading_identity(uint32_t key) {
+ story_calls++;
+ return key==0x7001 ? 333 : UINT32_MAX;
+}
 uint32_t defjam_fighter_loading_identity(uint32_t native) {
  loading_calls++;return native==102?257:native;
 }
@@ -45,7 +49,8 @@ int main(int argc,char **argv) {
  assert(formatted==expected&&native_calls==1&&g_esp==0x800C);
  assert(g_eax==0x4321&&g_ecx==0x9876&&g_edx==0x2468);
  assert(g_ebp==0xDEAD&&g_ebx==1&&MEM32(0x8008)==value);
- assert(loading_calls==(unsigned)(caller==0x46DA9));
+ assert(story_calls==(unsigned)(caller==0x46DA9));
+ assert(loading_calls==(unsigned)(caller==0x46DA9&&key!=0x7001));
  assert(result_calls==(unsigned)(caller==0x65653&&key==0x298C70));
  return 0;
 }
@@ -74,6 +79,9 @@ def formatter(tmp_path_factory):
 
 @pytest.mark.parametrize('caller,key,value,expected', [
     (0x46DA9, 0x7000, 102, 257),
+    (0x46DA9, 0x7001, 56, 333),
+    (0x46DA9, 0x7001, 102, 333),
+    (0x46DE7, 0x7001, 102, 102),
     (0x46DA9, 0x7000, 56, 56),
     (0x46DA9, 0x7000, 99, 99),
     (0x46DA9, 0x7000, 0xFFFFFFFF, 0xFFFFFFFF),
