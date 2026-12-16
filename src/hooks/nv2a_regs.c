@@ -59,6 +59,7 @@
 #include <stdlib.h>
 
 #include "mmio_decode.h"
+#include "xbox_memory_layout.h"
 
 #define NV2A_PAGE       0x1000u
 
@@ -68,7 +69,7 @@
 
 #define PTIMER_BASE     0xFD009000u
 #define PTIMER_INTR     0x100u       /* NV_PTIMER_INTR_0 */
-#define PTIMER_INTR_EN  0x140u       /* NV_PTIMER_INTR_EN_0 */
+#define INTR_ENABLE_DELTA 0x40u      /* Unit enable follows its status word. */
 #define PTIMER_NUM      0x200u       /* NV_PTIMER_NUMERATOR */
 #define PTIMER_DENOM    0x210u       /* NV_PTIMER_DENOMINATOR */
 #define PTIMER_TIME_0   0x400u       /* low 27 bits of the tick count, << 5 */
@@ -92,16 +93,6 @@ struct NvPage {
 #define PGRAPH_INTR     0x100u       /* NV_PGRAPH_INTR, write-1-to-clear */
 #define PCRTC_BASE      0xFD600000u
 #define PCRTC_INTR      0x100u       /* NV_PCRTC_INTR_0, write-1-to-clear */
-
-/* The runtime's interrupt model (kernel_bridge.c): recomputes PMC_INTR_0 from
- * the units' status, so an acknowledgement drops the summary at once. */
-extern void xbox_Nv2aIntrUpdate(void);
-
-/* The runtime reaches trapped pages through these once they are registered
- * (tools/xboxrecomp, xbox_memory_layout.c); its own threads would fault on a
- * direct access. */
-extern void xbox_Nv2aSetPageHooks(uint32_t page_va, uint32_t (*rd)(uint32_t va),
-                                  void (*wr)(uint32_t va, uint32_t value));
 
 static NvPage   s_pages[5];
 static int      s_page_count;
@@ -182,14 +173,19 @@ static int ptimer_special_read(NvPage *p, uint32_t off, uint32_t *out)
     return 1;
 }
 
-/* An interrupt status register was acknowledged: the summary follows it, as
- * the hardware's does. Without this the deferred routine that acknowledged it
- * re-reads a summary still naming the unit, and services it again. */
-static void intr_after_write(NvPage *p, uint32_t off, int size)
+/* An access can cover only one interrupt word, including byte/halfword
+ * accesses and writes that also span ordinary shadow bytes. */
+static uint32_t interrupt_word(const NvPage *p, uint32_t off, int size)
 {
-    (void)p; (void)size;
-    if (off == 0x100u)
-        xbox_Nv2aIntrUpdate();
+    if (!p->w1c_off)
+        return 0;
+    uint32_t end = off + (uint32_t)size;
+    uint32_t enable = p->w1c_off + INTR_ENABLE_DELTA;
+    if (off < p->w1c_off + 4 && end > p->w1c_off)
+        return p->w1c_off;
+    if (off < enable + 4 && end > enable)
+        return enable;
+    return 0;
 }
 
 /* ── the trap ─────────────────────────────────────────────────────────── */
@@ -204,8 +200,14 @@ static uint64_t nv_read(void *dev, uint32_t off, int size)
     p->reads++;
     if (p->special_read && size == 4 && p->special_read(p, off, &special))
         return special;
-    for (i = 0; i < size && off + i < NV2A_PAGE; i++)
-        v |= (uint64_t)p->shadow[off + i] << (8 * i);
+    uint32_t reg = interrupt_word(p, off, size);
+    uint32_t intr = reg ? xbox_Nv2aIntrRead(p->base + reg) : 0;
+    for (i = 0; i < size && off + i < NV2A_PAGE; i++) {
+        uint32_t byte = off + i;
+        uint8_t value = reg && byte - reg < 4 ? (uint8_t)(intr >> (8 * (byte - reg)))
+                                               : p->shadow[byte];
+        v |= (uint64_t)value << (8 * i);
+    }
     if (s_trace)
         fprintf(stderr, "  [%s] read +0x%03X -> %0*llX\n",
                 p->name, off, size * 2, (unsigned long long)v);
@@ -215,22 +217,25 @@ static uint64_t nv_read(void *dev, uint32_t off, int size)
 static void nv_write(void *dev, uint32_t off, uint64_t val, int size)
 {
     NvPage *p = (NvPage *)dev;
-    int i;
+    uint32_t reg = interrupt_word(p, off, size);
+    uint32_t bits = 0, mask = 0;
 
     p->writes++;
-    if (p->w1c_off && off == p->w1c_off && size == 4) {
-        /* Write-1-to-clear: the bits written are the ones acknowledged. */
-        uint32_t *reg = (uint32_t *)&p->shadow[off];
-        *reg &= ~(uint32_t)val;
-        if (s_trace)
-            fprintf(stderr, "  [%s] ack +0x%03X with %08llX -> %08X\n",
-                    p->name, off, (unsigned long long)val, *reg);
-        if (p->after_write)
-            p->after_write(p, off, size);
-        return;
+    for (int i = 0; i < size && off + i < NV2A_PAGE; i++) {
+        uint32_t byte = off + i;
+        uint8_t value = (uint8_t)(val >> (8 * i));
+        if (reg && byte - reg < 4) {
+            unsigned shift = 8 * (byte - reg);
+            mask |= 0xFFu << shift;
+            bits |= (uint32_t)value << shift;
+        } else {
+            p->shadow[byte] = value;
+        }
     }
-    for (i = 0; i < size && off + i < NV2A_PAGE; i++)
-        p->shadow[off + i] = (uint8_t)(val >> (8 * i));
+    if (reg == p->w1c_off && reg)
+        xbox_Nv2aIntrAck(p->base + reg, bits);
+    else if (reg)
+        xbox_Nv2aIntrEnable(p->base + reg, mask, bits);
     if (s_trace)
         fprintf(stderr, "  [%s] write +0x%03X = %0*llX\n",
                 p->name, off, size * 2, (unsigned long long)val);
@@ -284,10 +289,12 @@ int nv2a_regs_handle_mmio(void *ctx, uint32_t xbox_va)
         ok = mmio_emulate((PCONTEXT)ctx, xbox_va - p->base, p, nv_read, nv_write);
         if (watch && (xbox_va & ~3u) == watch) {
             static unsigned n;
-            if (n++ < 400)
+            if (n++ < 400) {
+                uint32_t value = interrupt_word(p, watch - p->base, 4)
+                    ? xbox_Nv2aIntrRead(watch) : host_read(watch);
                 fprintf(stderr, "  [%s] watch 0x%08X now 0x%08X from host RIP 0x%llX (#%u)\n",
-                        p->name, xbox_va, *(uint32_t *)&p->shadow[(xbox_va - p->base) & (NV2A_PAGE - 4)],
-                        (unsigned long long)rip, n);
+                        p->name, xbox_va, value, (unsigned long long)rip, n);
+            }
         }
     }
     if (!ok && p->undecoded++ < 10) {
@@ -315,7 +322,7 @@ void nv2a_regs_init(ptrdiff_t mem_offset)
          * spun, and the frame timer's alarm was never delivered again. The
          * page is read in D3D's fence waits, so this costs a fault per read
          * there, which is where correctness matters more than speed. */
-        { "PGRAPH", PGRAPH_BASE, NULL,                 intr_after_write, PGRAPH_INTR },
+        { "PGRAPH", PGRAPH_BASE, NULL,                 NULL, PGRAPH_INTR },
         /* PCRTC and PTIMER, for the same reason: their interrupt status is
          * write-1-to-clear, and the runtime's interrupts are level-triggered
          * on it (kernel_bridge.c, patch 0020). As plain memory an
@@ -324,8 +331,8 @@ void nv2a_regs_init(ptrdiff_t mem_offset)
          * twice -- the second time with its timer slot empty, which it takes
          * for a spurious alarm and answers by switching the alarm off. The
          * runtime reaches both pages through the register hooks. */
-        { "PCRTC",  PCRTC_BASE,  NULL,                 intr_after_write, PCRTC_INTR },
-        { "PTIMER", PTIMER_BASE, NULL,                 intr_after_write, PTIMER_INTR },
+        { "PCRTC",  PCRTC_BASE,  NULL,                 NULL, PCRTC_INTR },
+        { "PTIMER", PTIMER_BASE, NULL,                 NULL, PTIMER_INTR },
         /* PTIMER used to be modelled here. It moved into the runtime's timer
          * thread (patch 0007) once it turned out that this title's frame clock
          * is the PTIMER alarm: raising a guest interrupt needs the guest stack
