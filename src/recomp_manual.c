@@ -64,6 +64,27 @@
 #include "patches/fighter_film_proof.h"
 #include "patches/fighter_film_async.h"
 #include "patches/story_caf_hd.h"
+#include "hooks/fighter_portraits.h"
+
+/* Confirm the snapshot render and indexed copies came from the game's
+ * created-fighter portrait flow. The original bodies still handle the save. */
+void sub_00017D90_enter(void)
+{
+    if (MEM32(g_esp) == 0x000180BDu)
+        defjam_portrait_begin(g_ecx, MEM32(g_esp + 4));
+}
+
+void sub_00018600_enter(void)
+{
+    if (MEM32(g_esp) == 0x000179F0u)
+        defjam_portrait_store(128, MEM32(g_esp + 4), MEM32(g_esp + 8));
+}
+
+void sub_00018640_enter(void)
+{
+    if (MEM32(g_esp) == 0x000179E7u)
+        defjam_portrait_store(32, MEM32(g_esp + 4), MEM32(g_esp + 8));
+}
 
 /* Observe the original retail compositor. Native functions still run with
  * their exact original ABI and stack cleanup; host hooks never call guests. */

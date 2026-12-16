@@ -96,6 +96,48 @@ def test_layout_keeps_flags_counter_lists_and_appearance():
     assert struct.unpack_from('<38I', data, 0x5558) == tuple(range(38))
 
 
+@pytest.mark.parametrize(('ps2_at', 'xbox_at', 'size', 'ps2_offsets'), [
+    (0x184, 0x17E, 32, (21, 146, 479, 32, 512, 756, 1023)),
+    (0x984, 0x97E, 128, (21, 530, 1823, 32, 2048, 2868, 16383)),
+])
+def test_converts_embedded_portrait_pixels_and_palette(ps2_at, xbox_at, size, ps2_offsets):
+    payload = bytearray(story())
+    # Probes cross rows, columns and 16x16 tile boundaries.
+    xbox_offsets = (9, 96, 255, 256, 512, 803, size * size - 1)
+    indices = (8, 16, 24, 31, 32, 136, 255)
+    for pixel_offset, index in zip(ps2_offsets, indices):
+        payload[ps2_at + pixel_offset] = index
+
+    source_palette = ps2_at + size * size
+    palette_probes = {
+        16: (220, 75, 18, 128),
+        8: (15, 95, 225, 63),
+        24: (1, 2, 3, 0),
+        31: (12, 34, 56, 192),
+        32: (246, 128, 33, 1),
+        144: (23, 45, 67, 112),
+        255: (198, 211, 19, 127),
+    }
+    for index, rgba in palette_probes.items():
+        palette_offset = source_palette + 4 * index
+        payload[palette_offset:palette_offset + 4] = bytes(rgba)
+
+    converted = ps2.convert_story(bytes(payload))
+    assert all(xbox.signatures_ok(converted, xbox.PORT_KEY))
+    data = converted[xbox.IDENTITY_END:]
+    assert tuple(data[xbox_at + offset] for offset in xbox_offsets) == indices
+    assert data[xbox_at] == 0
+    palette = xbox_at + size * size
+    expected = (
+        (18, 75, 220, 255), (225, 95, 15, 126), (3, 2, 1, 0),
+        (56, 34, 12, 255), (33, 128, 246, 2), (67, 45, 23, 224), (19, 211, 198, 254),
+    )
+    for index, bgra in zip(indices, expected):
+        start = palette + 4 * index
+        assert data[start:start + 4] == bytes(bgra)
+    assert data[palette:palette + 4] == bytes(4)
+
+
 @pytest.mark.parametrize('offset', [0, 4, 8, 12, 16, 20, 24, 50, 120, 2000])
 def test_corrupt_source_is_rejected(offset):
     raw = bytearray(mc02(story()))
