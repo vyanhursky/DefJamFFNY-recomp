@@ -324,6 +324,30 @@ def test_mod_manager_installs_enables_and_disables_clothing(tmp_path, monkeypatc
     assert not (data / 'cache/clothing').exists()
 
 
+def test_recover_interrupted_removal_clears_enabled_clothing(tmp_path):
+    import mods
+
+    manager = mods.Manager(tmp_path, capabilities=('clothing-v1',))
+    pack_id = 'my-clothes'
+    backup = write_pack(manager.backups / pack_id)
+    receipt = mods.validate_pack(backup)
+    receipt['files'] = {p.relative_to(backup).as_posix(): mods.sha(p)
+                        for p in backup.rglob('*') if p.is_file()}
+    mods.atomic_json(manager.root / 'state.json', {
+        'schema': 1, 'installed': {pack_id: receipt}, 'clothing': [pack_id],
+    })
+    mods.atomic_json(manager.root / 'journal.json', {'id': pack_id, 'old': receipt, 'new': None})
+    cache = tmp_path / 'cache' / 'clothing'
+    cache.mkdir(parents=True)
+
+    manager.recover()
+    assert manager.clothing_changed
+    assert manager.state()['clothing'] == []
+    assert manager.state()['installed'] == {}
+    manager.refresh_clothing()
+    assert not cache.exists()
+
+
 def test_clothing_zip_needs_the_capability(tmp_path):
     import mods
     pack = write_pack(tmp_path / 'src' / 'p')

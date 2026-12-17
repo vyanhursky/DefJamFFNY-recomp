@@ -161,9 +161,15 @@ static int write_if_changed(const char *path, const uint8_t *data, size_t n)
     FILE *f = fopen(part, "wb");
     int ok = f && fwrite(data, 1, n, f) == n;
     if (f && fclose(f)) ok = 0;
-    remove(path);
-    if (!ok || rename(part, path)) { remove(part); return 0; }
-    return 1;
+    if (ok) {
+#if defined(_WIN32)
+        ok = MoveFileExA(part, path, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+        ok = rename(part, path) == 0;
+#endif
+    }
+    if (!ok) remove(part);
+    return ok;
 }
 
 /* "size:mtime" of a file, "-" when it is missing. */

@@ -710,6 +710,10 @@ class Manager:
             state['installed'].pop(journal['id'], None)
         else:
             raise ModError('Interrupted mod install needs recovery; files differ, preserved for inspection')
+        if journal['id'] in state.get('clothing', []):
+            self.clothing_changed = True
+            if state['installed'].get(journal['id'], {}).get('category') != 'clothing':
+                state['clothing'].remove(journal['id'])
         atomic_json(self.root / 'state.json', state)
         path.unlink()
         sync_directory(self.root)
@@ -727,8 +731,8 @@ class Manager:
                 self.fighters_changed = True
             if mod_id in state.get('clothing', []):
                 self.clothing_changed = True
-                if new is None:  # A removed clothing pack is no longer enabled.
-                    state['clothing'] = [item for item in state['clothing'] if item != mod_id]
+                if (new or {}).get('category') != 'clothing':
+                    state['clothing'].remove(mod_id)
             target, backup = self.mods / mod_id, self.backups / mod_id
             if old:
                 check(self.unchanged(target, old), 'Managed mod has local edits/missing files; preserve them before replacing')
@@ -801,12 +805,12 @@ class Manager:
         check(archive.is_file() and archive.stat().st_size <= MAX_ARCHIVE, 'Missing or oversized ZIP')
         with zipfile.ZipFile(archive) as bundle:
             entries = bundle.infolist()
-            check(0 < len(entries) <= MAX_FILES * 2, 'Fighter ZIP entry budget exceeded')
+            check(0 < len(entries) <= MAX_FILES * 2, 'ZIP entry budget exceeded')
             # A Thunderstore download has storefront files beside the pack folder.
             storefront = any(row.filename in STOREFRONT_FILES for row in entries)
             payload = [row for row in entries if not (storefront and row.filename in STOREFRONT_FILES)]
             roots = {safe_relative(row.filename.rstrip('/'))[0] for row in payload}
-            check(len(roots) == 1, 'Fighter ZIP needs one pack-id root folder')
+            check(len(roots) == 1, 'ZIP needs one pack-id root folder')
             root = roots.pop(); contract.slug(root)
             clothing = root + '/clothing.json' in bundle.namelist()
             check(clothing or root + '/fighters.json' in bundle.namelist(),
@@ -1063,7 +1067,7 @@ def main():
                 elif args.command == 'rollback':
                     manager.rollback(args.id)
                 elif args.command == 'install-local':
-                    check(args.archive is not None, 'Choose a Fighter ZIP file')
+                    check(args.archive is not None, 'Choose a Fighter or Clothing ZIP file')
                     manager.install_local(args.archive)
                 elif args.command in ('fighter-enable', 'fighter-disable'):
                     manager.activate_fighter(args.id, args.command == 'fighter-enable')
