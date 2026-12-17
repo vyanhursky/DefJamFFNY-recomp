@@ -53,9 +53,12 @@ unknown console key, so the importer checks their structure and signs them for
 Recomp; it cannot authenticate the original console's signatures. Modified
 source stats and currency are preserved.
 
-PS2 icons are not Xbox save images and are not copied. A converted profile may
-initially have a default/empty thumbnail. Enter and leave Wardrobe, then use Crib
-Exit and accept the save to generate a native thumbnail; see
+The PS2 importer converts the portrait and thumbnail embedded in the save to
+Xbox format. When the game takes a new Story snapshot, Def Jam Recompiled also
+renders a 384×384 portrait and a 96×96 thumbnail and loads them automatically
+on that installation. To refresh an existing profile, enter and leave Wardrobe,
+then use Crib Exit and accept the save. Xbox and PS2 imports can still display
+the original image sizes until you refresh the profile. See
 [thumbnail recovery](research/v0121-created-fighter-thumbnail.md).
 
 ## Shared unlocks and backups

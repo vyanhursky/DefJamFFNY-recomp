@@ -162,7 +162,19 @@ int main(int argc,char **argv) {
  make_head(0x10000,0x100000,s_data);make_head(0x30000,0x200000,s_data);
  g_esp=0xB00000;test_suppressed_skin();g_eax=123;g_ecx=456;
  if(!strncmp(mode,"odd-",4))MEM32(0x100000+0x100+8)=9; /* participant 0's head has an unsupported channel layout */
- defjam_caf_faces_apply(0x10000,0,101,0,recipe);assert(!calls);
+ int topology_mismatch=!strcmp(mode,"topology-mismatch");
+ if(topology_mismatch) {
+  uint32_t row=0x100100+12+s_rms[0]*16;
+  MEM16(row+4)=(uint16_t)(s_counts[0]-1);
+  MEM32(row+8)=(s_counts[0]-1)*12;
+ }
+ static uint8_t original_head[0x20000];
+ memcpy(original_head,XBOX_PTR(0x100000),sizeof original_head);
+ if(topology_mismatch) {
+  defjam_caf_faces_apply(0x10000,0,100,0,recipe);
+  assert(!s_arena && s_live[0][1]); /* Original head still participates in the peer proof. */
+ } else defjam_caf_faces_apply(0x10000,0,101,0,recipe);
+ assert(!calls);
  if(!strcmp(mode,"odd-head")) {
   /* No sculpt for participant 0: its unfamiliar head must not stop the game, and must not be touched. */
   assert(s_unknown[0]&&!s_live[0][1]&&!calls);
@@ -173,7 +185,8 @@ int main(int argc,char **argv) {
  if(!strcmp(mode,"alias"))MEM32(0x200100+12+12)=s_live[0][0];
  wrong_result=!strcmp(mode,"result");
  defjam_caf_faces_apply(0x30000,1,100,0,recipe);
- assert(!strcmp(mode,"good")&&calls==1);
+ assert(calls==1);
+ assert(!memcmp(original_head,XBOX_PTR(0x100000),sizeof original_head));
  assert(hash_bytes(control,s_sizes[0][1])==before&&MEM32(0x200000+0xd4)==0xABCD);
  assert(g_esp==0xB00000&&g_eax==123&&g_ecx==456);
  defjam_caf_faces_clear();assert(!s_live[0][1]&&!s_live[1][1]);return 0;
@@ -241,6 +254,14 @@ def test_fighter_without_a_sculpt_is_not_held_to_the_sculpt_head_layout(tool,tmp
     result=run(tool,tmp_path,payload,count,'odd-head')
     assert result.returncode==0,result.stdout+result.stderr
     assert 'stopped' not in result.stderr
+
+
+def test_live_topology_mismatch_keeps_native_head_and_peer_sculpt(tool,tmp_path):
+    count,payload=raw()
+    result=run(tool,tmp_path,payload,count,'topology-mismatch')
+    assert result.returncode==0,result.stdout+result.stderr
+    assert 'CAF sculpt skipped participant=0 logical=100 outfit=0: native head topology differs' in result.stderr
+    assert 'face sculpt participant=1' in result.stderr
 
 
 def test_a_sculpt_still_refuses_to_run_beside_a_head_it_cannot_prove_isolated(tool,tmp_path):
