@@ -69,7 +69,7 @@ int main(int argc, char **argv)
     c.enabled = 1;
     c.root = argv[1];
     c.video_fps = 30;
-    c.ring_seconds = 5;
+    c.ring_seconds = 60;   /* retain the full run even when host sleeps round up */
     c.thumb_height = 48;
     c.after_seconds = 0;
     c.hitch_ms = 50;
