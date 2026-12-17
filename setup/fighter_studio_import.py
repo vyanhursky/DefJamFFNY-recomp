@@ -1,0 +1,347 @@
+"""Local FFNY-Studio fighter conversion from a verified retail dump."""
+import hashlib
+import json
+import re
+import struct
+import zipfile
+
+import fighter_base
+from fighter_archive import Archive, MAX_ARCHIVE
+from fighter_assets import unpack, MAX_ASSET
+from fighter_build import document, retail_catalog
+from fighter_appearance import Appearance, AppearanceBaseline
+from fighter_elf import Model, ModelError
+from fighter_registry import BATTLE_BARS as BARS, BATTLE_STATS as STATS, slug
+from fighter_xsh import Textures
+from fighter_voice import presentation_stream
+from fighter_voice_bank import VoiceBankTemplate
+from fighter_voice_r2 import canonical_r2
+from mods import check, ordinary_path, safe_relative
+
+PARTS = {'model': '.o', 'textures': '.xsh', 'face': '_F.o'}
+VOICE_EVENTS = {
+    'Character': ('blazin', 'weapon', 'environment', 'special'),
+    'Taunts': ('taunt',),
+    'Enviro': ('crowd',),
+}
+
+
+class VoiceNeedsFallback(ValueError):
+    """Valid Studio voice layout that the native Fighter voice schema cannot express."""
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def bounded(path, limit):
+    with ordinary_path(path).open('rb') as stream:
+        data = stream.read(limit + 1)
+    check(len(data) <= limit, f'{path.name} exceeds its size limit')
+    return data
+
+
+def apply_delta(source, patch, entry):
+    size = entry.get('result_size')
+    check(type(size) is int and 0 < size <= MAX_ASSET, 'Invalid FFDL result size')
+    check(sha(source) == entry.get('original_sha256'), 'Retail donor member hash differs from install.json')
+    check(len(patch) >= 76 and patch[:8] == b'FFDL\x01\0\0\0'
+          and patch[8:40].hex() == entry['original_sha256'] and patch[40:72].hex() == entry.get('result_sha256')
+          and struct.unpack_from('<I', patch, 72)[0] == size, 'FFDL header disagrees with install.json')
+    output = bytearray()
+    at = 76
+    while at < len(patch):
+        op = patch[at]
+        at += 1
+        if op == 1:
+            check(at + 8 <= len(patch), 'Truncated FFDL copy')
+            offset, length = struct.unpack_from('<II', patch, at)
+            at += 8
+            buffer = source
+        else:
+            check(op == 2 and at + 4 <= len(patch), 'Invalid FFDL operation')
+            length, = struct.unpack_from('<I', patch, at)
+            at += 4
+            offset, buffer = at, patch
+            at += length
+        check(0 < length <= size - len(output) and offset + length <= len(buffer), 'FFDL operation is out of bounds')
+        output.extend(memoryview(buffer)[offset:offset + length])
+    check(len(output) == size and sha(output) == entry['result_sha256'], 'Reconstructed member failed its hash or size check')
+    return bytes(output)
+
+
+def read_recipe(folder):
+    install, _ = document(ordinary_path(folder / 'install.json'), 256 * 1024)
+    local, _ = document(ordinary_path(folder / 'local.json'), 64 * 1024)
+    check(type(install) is dict and install.get('schema') == 1 and install.get('type') == 'new-fighter',
+          'Expected an installed FFNY-Studio new-fighter recipe')
+    check(type(local) is dict and local.get('schema') == 1 and local.get('type') == 'new-fighter',
+          'Expected FFNY-Studio local.json metadata')
+    slug(local.get('pack_id'))
+    ops = install.get('ops')
+    check(type(ops) is list and len(ops) == 1 and type(ops[0]) is dict, 'Expected one fighter operation')
+    op = ops[0]
+    check(op.get('op') == 'new-fighter' and type(op.get('name')) is str and type(op.get('template_fe_id')) is int
+          and all(type(op.get(key)) is str and re.fullmatch('V2IP_[A-Z0-9]{4}', op[key])
+                  for key in ('model', 'template_model')), 'Invalid FFNY-Studio fighter operation')
+    return local, op, install.get('entries')
+
+
+def read_appearance(folder, op, entries, archive, cancel):
+    expected = {op['model'] + ext: (part, op['template_model'] + ext) for part, ext in PARTS.items()}
+    check(type(entries) is list and len(entries) == len(expected), 'Expected one body, texture and face delta')
+    assets = {}
+    for entry in entries:
+        cancel()
+        check(type(entry) is dict and type(entry.get('entry')) is str and entry['entry'] in expected,
+              'Unexpected or duplicate fighter entry')
+        part, base = expected.pop(entry['entry'])
+        check(entry.get('mode') == 'add' and entry.get('archive') == entry.get('base_archive') == 'assets/v2ip.viv'
+              and entry.get('base_entry') == base, f'{entry["entry"]}: unexpected archive or donor member')
+        path = safe_relative(entry.get('delta'))
+        check(len(path) == 2 and path[0] == 'deltas' and path[1].endswith('.ffdelta'), 'Invalid FFDL payload path')
+        try:
+            assets[part] = apply_delta(unpack(archive.read(base)), bounded(folder.joinpath(*path), MAX_ASSET), entry)
+        except (ValueError, OSError) as error:
+            raise ValueError(f'{entry["entry"]} (retail donor {base}): {error}') from error
+    return assets
+
+
+def descriptor(folder, name, data):
+    (folder / name).write_bytes(data)
+    return {'path': name, 'sha256': sha(data)}
+
+
+def normalize_model(identifier, donor, model, assets, archive, game):
+    try:
+        Model(assets['model'])
+        return assets['model']
+    except ModelError as error:
+        if 'pointer relocation' not in str(error):
+            raise
+    # The permissive read is only used here. Appearance rebuilds typed mesh
+    # data in a verified retail model, then its output is parsed strictly.
+    paths = {'shared': 'blingfx.viv', 'entities': 'entity.xml', 'cinematics': 'nis.viv', 'banks': 'v2ta.viv'}
+    originals = {key: bounded(fighter_base.path(game, 'assets/' + name), MAX_ARCHIVE) for key, name in paths.items()}
+    originals['models'] = archive.data
+    baseline = AppearanceBaseline(originals, fighter_base.pins())
+    manifest = dict(format='eagl-appearance-1', donor=donor)
+    manifest.update({key: dict(path='appearance' + PARTS[key], sha256=sha(data)) for key, data in assets.items()})
+    rebuilt = Appearance(identifier + '/body', manifest, assets, baseline, model, packed_source=True)
+    result = unpack(rebuilt.files[rebuilt.name + '.o'])
+    Model(result)
+    return result
+
+
+def portrait_images(source, target):
+    files = {name: ordinary_path(source / 'art' / (name + '.png')) for name in ('body', 'head', 'name')}
+    if not any(path.exists() for path in files.values()):
+        return {}
+    check(all(path.is_file() for path in files.values()), 'Expected body.png, head.png and name.png in art/')
+    roles = {'body': ('selector', 'loading'), 'head': ('icon', 'grid_normal', 'grid_selected'), 'name': ('titlecard',)}
+    result = {}
+    for name, path in files.items():
+        art = descriptor(target, path.name, bounded(path, 4 * 1024**2))
+        result.update(dict.fromkeys(roles[name], art))
+    return result
+
+
+def texture_mapping(identifier, textures, archive, game):
+    shared = Archive(bounded(fighter_base.path(game, 'assets/blingfx.viv'), MAX_ARCHIVE))
+    used = set(Textures(unpack(shared.read('assets/blingtex.xsh'))).name_sites)
+    for entry in archive.entries:
+        if entry.name.endswith('.xsh'):
+            used.update(Textures(unpack(archive.read(entry.name))).name_sites)
+    names = sorted(Textures(textures).name_sites)
+    used.update(names)
+    alphabet = '0123456789abcdefghijklmnopqrstuvwxyz'
+    result = {}
+    for name in names:
+        for attempt in range(256):
+            value = int(sha(f'{identifier}/{name}/{attempt}'.encode())[:8], 16)
+            candidate = ''.join(alphabet[value // 36**power % 36] for power in (3, 2, 1, 0))
+            if candidate not in used:
+                result[name] = candidate
+                used.add(candidate)
+                break
+        else:
+            raise ValueError(f'Could not allocate a texture shape for {name}')
+    return result
+
+
+def gameplay_components(op, skin):
+    gameplay = op.get('gameplay', {})
+    check(type(gameplay) is dict and (not gameplay or gameplay.get('version') == 1)
+          and not gameplay.keys() - {'version', 'stats', 'bars', 'styles', 'blazins', 'voice'},
+          'Unsupported FFNY-Studio gameplay declaration')
+    values, bars = gameplay.get('stats'), gameplay.get('bars')
+    components, unsupported = {}, []
+    if values is not None:
+        check(type(values) is dict and values.keys() == set(STATS)
+              and all(type(values[key]) is int and (0 if key == 'grapple' else 1) <= values[key] <= 15 for key in STATS)
+              and sum(values.values()) <= 60, 'Invalid FFNY-Studio battle stats or 60-point budget')
+        if bars is None:
+            bars = {key: min(50, values[key] * 5) for key in BARS}
+        check(type(bars) is dict and bars.keys() == set(BARS)
+              and all(type(value) is int and 0 <= value <= 50 for value in bars.values()), 'Invalid FFNY-Studio menu bars')
+        if skin:
+            unsupported.append('outfit battle stats')
+        else:
+            components['battle_stats'] = dict(values=values, bars=bars)
+    else:
+        check(bars is None, 'FFNY-Studio bars require a battle stat block')
+    for key, label in [('styles', 'style combination'), ('blazins', 'retail Blazin choices')]:
+        if key in gameplay:
+            unsupported.append(label)
+    return components, unsupported
+
+
+def voice_source(folder, target, game, op, donor_row, cancel):
+    voice = op.get('gameplay', {}).get('voice', {'mode': 'template'})
+    if voice == {'mode': 'template'}:
+        return None
+    check(type(voice) is dict and set(voice) == {'mode', 'lines'} and voice['mode'] == 'own'
+          and type(voice['lines']) is dict, 'Invalid FFNY-Studio voice declaration')
+    lines = voice['lines']
+    groups = {name for values in VOICE_EVENTS.values() for name in values} | {'intro', 'win'}
+    check(lines.keys() <= groups, 'Unknown FFNY-Studio voice event group')
+    clips = {}
+    for group, paths in lines.items():
+        limit = 1 if group in ('intro', 'win', 'blazin') else 8
+        check(type(paths) is list and len(paths) <= limit, f'Invalid FFNY-Studio voice group {group}')
+        clips[group] = []
+        for name in paths:
+            cancel()
+            parts = safe_relative(name)
+            suffix = '.asf' if group in ('intro', 'win') else '.sch'
+            check(len(parts) == 2 and parts[0] == 'voice' and parts[-1].endswith(suffix),
+                  f'Invalid FFNY-Studio voice path for {group}')
+            data = bounded(folder.joinpath(*parts), 4 * 1024**2)
+            clips[group].append(canonical_r2(data))
+    voice_id = {14: 506, 60: None, 61: None, 62: None}.get(
+        op['template_fe_id'], donor_row['fields']['SpeechId']['word'])
+    if voice_id is None:
+        raise VoiceNeedsFallback('custom voice requires a verified donor bank')
+    original = bounded(fighter_base.path(game, 'audio/speech2.viv'), MAX_ARCHIVE)
+    check(sha(original) == fighter_base.pins()['speech_sha256'], 'Retail speech archive hash differs')
+    archive = Archive(original, native_separators=True)
+    group_dir = 'Def_Jam_IP_Characters' if voice_id >= 500 else 'Def_Jam_Characters'
+
+    def member(name):
+        if archive.name_key(name) not in archive.by_name:
+            raise VoiceNeedsFallback('custom voice donor is missing retail member ' + name)
+        return archive.read(name)
+
+    compiled = {}
+    for category, events in VOICE_EVENTS.items():
+        stem = f'speech/{category}/{group_dir}/{voice_id:03d}'
+        header, audio = member(stem + '.hdr'), member(stem + '.dat')
+        bank = VoiceBankTemplate(header, audio, sha(header), sha(audio))
+        by_event = {event: [] for event in events}
+        for index in range(bank.count):
+            if category == 'Character':
+                if not bank.criteria:
+                    continue
+                event = header[14 + bank.stride * index]
+                if event >= len(events):
+                    continue
+            else:
+                event = 0
+            by_event[events[event]].append(index)
+        samples = {}
+        for group, ordinals in by_event.items():
+            own = clips.get(group, [])
+            if len(own) > len(ordinals):
+                raise VoiceNeedsFallback(f'custom voice {group} needs {len(own)} entries and the donor has {len(ordinals)}')
+            if own:
+                samples.update({index: own[turn % len(own)] for turn, index in enumerate(ordinals)})
+        compiled[category] = (bank.first_key, samples)
+    streams = {}
+    for purpose, group in [('intro', 'intro'), ('extro', 'win')]:
+        if clips.get(group):
+            raw = clips[group][0]
+        else:
+            stem = f'speech/streams/{purpose}/{voice_id:03d}'
+            raw = next((archive.read(name) for name in (stem + '.asf', stem + purpose[0] + '1.asf')
+                        if archive.name_key(name) in archive.by_name), None)
+            if raw is None:
+                raise VoiceNeedsFallback(f'custom voice lacks a {purpose} stream and its donor has none')
+        try:
+            raw = canonical_r2(raw)
+            presentation_stream(raw, purpose)
+        except ValueError as error:
+            raise VoiceNeedsFallback(f'custom voice {purpose} stream: {error}') from error
+        streams[purpose] = raw
+
+    def sample(name, data):
+        return dict(descriptor(target, name + '.asf', data), format='ea-adpcm-r2')
+
+    return dict(format='fighter-voice-3',
+                banks={category: dict(template_voice=voice_id, family=family,
+                       samples={str(i): sample(f'{category}-{i}', data) for i, data in samples.items()})
+                       for category, (family, samples) in compiled.items()},
+                **{purpose: sample(purpose, data) for purpose, data in streams.items()})
+
+
+def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel):
+    source = ordinary_path(source)
+    check(source.is_dir(), 'Choose one installed FFNY-Studio fighter folder')
+    local, op, entries = read_recipe(source)
+    identifier = local['pack_id']
+    skin = local.get('fighter_mode') == 'skin'
+    check(local.get('fighter_mode', 'fighter') in ('fighter', 'skin'), 'Unknown FFNY-Studio fighter mode')
+    check(not skin or local.get('skin_of') == op['template_fe_id'], 'Outfit target differs from its retail template')
+    progress('Reading the verified retail fighter template')
+    catalog = retail_catalog(fighter_base.path(game, 'assets/djv2.sod'))
+    donor = next((key for key, row in catalog.rows.items()
+                  if row['fields']['Model']['symbol'] == op['template_model']
+                  and row['native_binding']['selection_key'] == op['template_fe_id']), None)
+    check(donor is not None, 'FFNY-Studio template FE ID and model do not match the verified retail roster')
+    rig = next(row['compatibility'] for row in catalog.baseline()['resources']
+               if 'retail/' + row['id'] == donor + '-appearance')
+    progress('Reconstructing FFNY-Studio model, texture and face deltas')
+    archive = Archive(bounded(fighter_base.path(game, 'assets/v2ip.viv'), MAX_ARCHIVE))
+    assets = read_appearance(source, op, entries, archive, cancel)
+    try:
+        assets['model'] = normalize_model(identifier, donor, op['template_model'], assets, archive, game)
+    except ValueError as error:
+        raise ValueError(f'{op["model"]}.o: {error}') from error
+    target = work / identifier
+    target.mkdir()
+    appearance = dict(format='eagl-appearance-2', donor=donor,
+                      shape_names=texture_mapping(identifier, assets['textures'], archive, game))
+    appearance.update({key: descriptor(target, 'appearance' + PARTS[key], value) for key, value in assets.items()})
+    resources = [dict(id='body', kind='appearance', compatibility=rig, source=appearance)]
+    components, unsupported = gameplay_components(op, skin)
+    components['appearance'] = identifier + '/body'
+    images = portrait_images(source, target)
+    if images:
+        resources.append(dict(id='art', kind='portrait', compatibility={},
+                              source=dict(format='eagl-portrait-png-1', donor=donor, hd_scale=1, images=images)))
+        components['portrait'] = identifier + '/art'
+    try:
+        speech = voice_source(source, target, game, op, catalog.rows[donor], cancel)
+    except VoiceNeedsFallback as error:
+        unsupported.append(str(error))
+        speech = None
+    if speech is not None:
+        resources.append(dict(id='speech', kind='voice', compatibility={'events': rig['skeleton']}, source=speech))
+        components['voice'] = identifier + '/speech'
+    check(not unsupported or donor_fallback, 'Cannot preserve ' + ', '.join(unsupported)
+          + '. Select retail donor fallback to convert with the donor’s values for these features.')
+    row = dict(id='fighter', name=op['name'], inherits=donor, components=components)
+    if skin:
+        row['outfit_of'] = donor
+    pack = dict(schema='fighter-registry-draft-1', id=identifier, version=local.get('version'),
+                requires={}, resources=resources, fighters=[row], overrides=[])
+    (target / 'fighters.json').write_text(json.dumps(pack, indent=2) + '\n', encoding='utf-8')
+    return target, unsupported
+
+
+def write_zip(folder, output):
+    with zipfile.ZipFile(output, 'x') as bundle:
+        for file in sorted(folder.iterdir()):
+            info = zipfile.ZipInfo(folder.name + '/' + file.name)
+            with file.open('rb') as incoming, bundle.open(info, 'w') as entry:
+                while block := incoming.read(1024**2):
+                    entry.write(block)
