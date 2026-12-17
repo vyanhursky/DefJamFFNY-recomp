@@ -211,6 +211,38 @@ def build_action(screen, *, initialize_team=False, base=0):
     for method in ('redraw', 'selectChar', 'deselectChar'):
         setmember(grid_proto, string('_recompRandomBase' + method), member(grid_proto, method))
 
+    def random_highlighted():
+        equals(call('getSelectedChar', obj=this), tile)
+
+    # Color transforms are per channel. These values neutralize and dim the
+    # warm thumbnail in the resting state, while preserving the original
+    # pixels under the cursor. Apply them to the parent of the loaded movie.
+    for transform, red, green, blue in (
+        ('_recompRandomColorNormal', (73, 0), (77, 18), (95, 32)),
+        ('_recompRandomColorSelected', (100, 0), (100, 0), (100, 0)),
+    ):
+        setvar(transform, lambda: (action.integer(0), action.string('Object'), action.op('NewObject')))
+        for channel, (scale, offset) in zip('rgba', (red, green, blue, (100, 0))):
+            setmember(var(transform), string(channel + 'a'), integer(scale))
+            setmember(var(transform), string(channel + 'b'), integer(offset))
+
+    def art_state():
+        color = member(this, '_recompRandomArtColor')
+        muted, done = action.unique(), action.unique()
+        equals(color, undefined)
+        action.branch('BranchIfTrue', done)
+        var('highlighted')()
+        action.op('Not')
+        action.branch('BranchIfTrue', muted)
+        discard(call('setTransform', var('_recompRandomColorSelected'), obj=color))
+        action.branch('BranchAlways', done)
+        action.label(muted)
+        discard(call('setTransform', var('_recompRandomColorNormal'), obj=color))
+        action.label(done)
+        ret()
+
+    action.method('CThumbGrid', '_recompSetRandomArtState', ['highlighted'], art_state)
+
     def redraw():
         def dimension(name):
             return member(this, name)
@@ -259,6 +291,12 @@ def build_action(screen, *, initialize_team=False, base=0):
         discard(call('createEmptyMovieClip', string('_recompRandomArt'), var('depth'), obj=var('thumbs')))
         setvar('depth', lambda: (var('depth')(), action.op('Increment')))
         setvar('art', member(var('thumbs'), '_recompRandomArt'))
+        def art_color():
+            action.variable('art')
+            action.integer(1)
+            action.string('Color')
+            action.op('NewObject')
+        setmember(this, string('_recompRandomArtColor'), art_color)
         discard(call('createEmptyMovieClip', string('raster'), integer(1), obj=var('art')))
         discard(call('FuncCall', string('Random.TileArt()'), obj=root))
         action.string('test/test.swf')
@@ -289,6 +327,7 @@ def build_action(screen, *, initialize_team=False, base=0):
         equals(var('tileClip'), undefined)
         action.branch('BranchIfTrue', done)
         setmember(at(var('thumbs'), var('tileClip')), string('_visible'), integer(0))
+        discard(call('_recompSetRandomArtState', random_highlighted, obj=this))
         action.label(done)
         ret()
 
@@ -297,7 +336,9 @@ def build_action(screen, *, initialize_team=False, base=0):
     def select():
         ordinary, native = action.unique(), action.unique()
         action.local('slot', member(this, 'iPlayer'))
-        equals(call('getSelectedChar', obj=this), tile)
+        action.local('highlighted', random_highlighted)
+        discard(call('_recompSetRandomArtState', var('highlighted'), obj=this))
+        var('highlighted')()
         action.op('Not')
         action.branch('BranchIfTrue', ordinary)
         setmember(this, string('_recompRandomHover'), integer(1))
@@ -317,11 +358,14 @@ def build_action(screen, *, initialize_team=False, base=0):
     action.method('CThumbGrid', 'selectChar', [], select)
 
     def deselect():
-        done = action.unique()
-        equals(call('getSelectedChar', obj=this), tile)
-        action.branch('BranchIfTrue', done)
+        ordinary = action.unique()
+        random_highlighted()
+        action.op('Not')
+        action.branch('BranchIfTrue', ordinary)
+        discard(call('_recompSetRandomArtState', integer(0), obj=this))
+        ret()
+        action.label(ordinary)
         discard(call('_recompRandomBasedeselectChar', obj=this))
-        action.label(done)
         ret()
 
     action.method('CThumbGrid', 'deselectChar', [], deselect)
