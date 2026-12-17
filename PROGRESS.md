@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.3.3 stable candidate: ⏳ 14 milestone PRs on top of beta.1 with toolkit `05b7e6d`. D523–D539. Draft release PR #371. macOS full regression 21/21, packaged fresh install and Clean Update passed with 18 protected files identical. Windows and Steam Deck run in separate sessions. D540.
+- v1.3.3: ✅ published stable/Latest at 2026-12-17T06:13:29Z, tag at `97f2ba6`, toolkit `05b7e6d`. All 14 milestone feature PRs landed via #371. Mac 21/21. Windows 14/17 initially and 17/17 across retries. Steam Deck 19/21 initially and 20/21 across retries, with stock replay #98 still open. Fresh install and Clean Update passed on all three platforms. Source release 49987589113 41/41. Nine verified app assets. D541–D542.
 
 - v1.3.3 beta.1: published prerelease at `7e5d82e` through #352. It combines #348, #350 and #351 on toolkit `c42f50d`. D522 records the Windows beta gate and the approval required for stable qualification.
 - v1.3.2: ✅ published stable/Latest at 2026-12-06T22:09:52Z, tag at `4666484`, toolkit `c42f50d`. #338, #339, #306 and #322 merged via #340. Mac full 21/21, Steam Deck owner play-test, Mac fresh install and Clean Update with 15 protected files unchanged. Source release 47707093183 and Pages 47708460428 passed. D518–D521.
@@ -41,14 +41,14 @@
 - v1.0.1: ✅ hotfix, release PR = main after v1.0.0 + #199 only (D341, D342): Linux ships only the AppImage, renamed `DefJamRecompiled-1.0.1-linux-x86_64.AppImage`; no game, setup-engine or toolkit change besides the release-asset name (toolkit `6c0bd55` unchanged). Gate: unit tests, source policy and CI (three app/setup builds); no regression rerun (owner asked to ship it now). Notes: docs/releases/v1.0.1.md.
 - v1.0.0: ✅ stable, release PR #197 = main after beta 2 + #190 (Shops border #162, venue pins) + #198 (combo call-out #196), toolkit `6c0bd55`. Windows results below are on `4b73e78` (before #198, toolkit `351e28a`); no full regression after #198 (owner). Qualified on Windows only (D340): stock full regression 17/17, 16:9 HD lane 16/17 (combat memory-growth check fails, post-fight transition sample, #166), Clean Update from v0.13.0 and a fresh install pass. macOS/Deck not rerun on this head. Notes: docs/releases/v1.0.0.md; results: docs/regression-v1.0.0.md.
 
-Current published baseline: **v1.3.2** (`4666484`), stable/Latest. Workshop remains **0.3.1**. Historical rows below
+Current published baseline: **v1.3.3** (`97f2ba6`), stable/Latest. Workshop remains **0.3.1**. Historical rows below
 describe their original builds; they do not override this baseline or the current source.
-Stable toolkit pin: `c42f50d`, fork branch `defjam/release-1.3.2`.
+Stable toolkit pin: `05b7e6d`, fork branch `defjam/release-1.3.3`.
 
 | Area | State | Notes |
 |---|---|---|
 | Windows, Apple Silicon macOS, Linux/Steam Deck | ✅ released | Game-free Setup builds the supported dump locally; runtime/backend details are in the platform guides. |
-| Toolkit | ✅ published pins | Stable `c42f50d` and v1.3.3 candidate `05b7e6d` are on their respective fork release branches. |
+| Toolkit | ✅ published pin | Stable `05b7e6d` is on `defjam/release-1.3.3`. |
 | Input, launcher/overlay, HD/mod management, updates, language, custom/restored songs | ✅ shipped | See current guides and versioned release notes; old draft-PR statuses have been retired. |
 | v0.13 acceptance | ⚠ qualified | Windows16/17; Mac16/21 then4/5; Deck memory/golden discrepancies. Preserve original failures and omissions in docs/releases/v0.13.0.md and its linked evidence. No all-green claim. |
 | Open bugs and future work | ⏳ tracked in GitHub | Memory-allocation investigation #166 carried to v1.1.2 (D370); passing settled memory gates does not close it. Deck replay #98 and recorded Zig cinema fixture failures remain. Other scope is owned by issues/milestones. |
@@ -708,6 +708,9 @@ Run-log citations from retired status/planning prose remain protected by
 
 | D540 | 2026-12-16 | Record the macOS v1.3.3 qualification on the tested runtime `fd8d2f9` and toolkit `05b7e6d`. | The full stock suite passed 21/21 in 47 minutes. Both candidate app operations reached Press Start and Clean Update preserved all 18 protected files. The Windows and Steam Deck assessments remain separate in #371. |
 
+| D541 | 2026-12-16 | Vlad authorized merging and releasing v1.3.3 after the Windows and Steam Deck tests. | #371 retains the original Windows 14/17 and Deck 19/21 results. Windows reached 17/17 applicable checks across retries. Deck reached 20/21, with the stock replay discrepancy #98 and hands-on platform checks outstanding. The owner requested release now. |
+| D542 | 2026-12-16 | Publish v1.3.3 as stable/Latest from #371 at annotated tag `97f2ba6`, toolkit `05b7e6d`. | Source release 49987589113 passed 41/41. All nine assets matched GitHub SHA-256 digests and all three app payload inventories matched their exact source and toolkit provenance. |
+
 ## 2. Historical environment inventory (2026-09-17)
 
 - Current Windows RC test host (2026-10-23): Windows11Pro10.0.26200, RTX4070TiSUPER/driver32.0.16.1088; VS2019/MSVC14.29, CMake3.20/Ninja1.10.2. D3D11 `win-x64-release`; isolated app/data and copied harness saves in an isolated local work root. No original user saves/settings changed. Normal Windows process/compiler access required outside the restricted execution sandbox; no OS security settings changed.
@@ -756,7 +759,7 @@ defjam-recomp/
 
 ## 5. Open questions for Vlad
 
-- v1.3.3 still needs the Windows and Steam Deck full reports and native packaged checks. Vlad will start separate sessions on those machines and play-test after platform qualification.
+- v1.3.3 is published (D542). Keep Steam Deck stock replay #98 and the cold-start signature #331 open. Steam Deck Gaming Mode and physical input/audio plus Windows physical pad/audio remain outside the recorded qualification. Follow-up work is tracked in v1.4.0.
 
 - v1.3.2 is published (D521). See release PR #340 for the full qualification and the Power Plant Battle Free For All Instant KO limit. All four feature PRs merged.
 
@@ -793,7 +796,6 @@ Upstream PR submissions still need the owner's separate approval.
 
 > Recent entries only; older entries remain unchanged in the local `docs/worklog/` archive.
 
-- 2026-12-16 15:02 — D533: integrated #363 at `f0dc416`: Cover the Story hero swap with the CAF adapter. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D534: integrated #365 at `5feb5bc`: Release the Story CAF association after a hero swap. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D535: integrated #366 at `f7d504d`: Audit Fighter cache references before retention cleanup. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D536: integrated #367 at `dde0deb`: Name the Fighter resource redirect for managed Play. The release PR links to the feature's original checks and records the combined candidate results.
@@ -801,19 +803,14 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-16 15:02 — D538, D539: integrated #370 at `df33169`: Fix created-fighter portraits and generate 3x Story snapshots. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D523–D539: combined all 14 open v1.3.3 PRs from beta.1; D524 pin `05b7e6d`, ten CTest checks in seven toolkit fixtures passed. Initial vblank configure used an incorrect directory name; the `vblank_ack` fixture passed in `toolkit-vblank_ack.log`. The native candidate build and full regression follow.
 - 2026-12-16 16:11 — D540: #371 Mac M1 Pro `fd8d2f9` / toolkit `05b7e6d` passed 21/21 in 47 min (`regress-20261216-160337.txt`), native focused 262 pass / 7 skips and toolkit CTest 10/10. CI attempt 2 passed 39/39 and all three candidate app provenance pairs verified. Packaged fresh 241.8 s, Clean Update 105.7 s, 18 protected files identical and both boots reach Press Start. Windows, Steam Deck and owner play-test pending.
+- 2026-12-16 23:13 — D541–D542: released v1.3.3 from #371 at `97f2ba6` with toolkit `05b7e6d`. Mac 21/21 (`regress-20261216-160337.txt`), Windows 14/17 initially and 17/17 with focused retries (`regress-20261216-172311.txt`), Steam Deck 19/21 initially and 20/21 with retries (`regress-20261216-203041.txt`, #98). Source release 49987589113 41/41, nine digests and payload inventories verified.
 
 ## 7. Hand-off
 
-### v1.3.3 release candidate
+### v1.3.3 published
 
-Use draft release PR #371 and branch `release/v1.3.3`. The tested runtime is `fd8d2f9` with toolkit `05b7e6d2ac0b8095e9aace086a8f575d30a941bd` on `defjam/release-1.3.3`. The candidate contains #355–#363, #365–#368 and #370, with #348, #350 and #351 inherited from beta.1. GitHub CI 49916028932 passed 39/39 on attempt 2 and all three app receipts match its merge tree. The first Windows texture fixture job stopped in the Ninja download step.
+Stable/Latest at annotated tag `v1.3.3`, commit `97f2ba6`, toolkit `05b7e6d` on `defjam/release-1.3.3`. Release PR #371 has the tested runtime SHAs and Mac, Windows and Deck receipts. Tagged workflow 49987589113 passed 41/41 and all nine app assets verified. See D540–D542 and `docs/releases/v1.3.3.md`.
 
-macOS M1 Pro `posix-release` passed 21/21 in `regress-20261216-160337.txt`. The packaged fresh install took 241.8 s and the Clean Update from v1.3.2 took 105.7 s. Both reached Press Start. Clean Update preserved all 18 protected files. D540 and #371 carry the timing, fixture and original unit-attempt details.
-
-Use the checkout, fixture and install commands in #371 to run the stock full suite and packaged checks on Windows and Steam Deck. Record each native report in the PR, then collect the owner's play-test. Later evidence-only Markdown commits reuse the tested runtime and CI artifacts.
-
-### v1.3.2 published
-
-Stable/Latest at annotated tag `v1.3.2`, commit `4666484`, toolkit `c42f50d` on the fork's `defjam/release-1.3.2` ref. See #340 and D518–D521 for the original qualification. v1.4.0 remains the next planned milestone.
+v1.4.0 is the next open train. #345 is resolved by the released portrait fix. Keep the remaining review and startup work in #247 and #292 and the retained Deck failures in #98 and #331.
 
 Decisions are read by number or keyword with `scripts/progress.py decision D<n>` or `decisions --grep TEXT`.
