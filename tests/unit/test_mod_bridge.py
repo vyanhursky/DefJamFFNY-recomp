@@ -131,6 +131,18 @@ static inline RecompSetting *recomp_settings_find(const char *, const char *) { 
 static inline int recomp_settings_set_text(const char *, const char *, const char *) { abort(); }
 static inline int recomp_settings_set(const char *, const char *, int) { abort(); }
 ''')
+    if os.name != 'nt':
+        # The standalone driver has no display or SDL library. Keep it
+        # independent of installed SDL development headers.
+        sdl = folder / 'SDL3'
+        sdl.mkdir()
+        (sdl / 'SDL_messagebox.h').write_text(r'''#pragma once
+#include <cstdlib>
+enum { SDL_MESSAGEBOX_WARNING = 0x20 };
+static inline bool SDL_ShowSimpleMessageBox(unsigned, const char *, const char *, void *) {
+    std::abort();
+}
+''', encoding='utf-8')
     compiler=shutil.which('cl') or shutil.which('clang++') or shutil.which('g++')
     if not compiler:pytest.skip('C++ compiler required')
     exe=folder/('bridge.exe' if os.name=='nt' else 'bridge')
