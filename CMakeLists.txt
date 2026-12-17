@@ -195,7 +195,8 @@ if(DEFJAM_BUILD_GAME)
     add_custom_command(OUTPUT "${RANDOM_FIGHTER_HEADER}"
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/setup/fighter_menu_random.py"
                 "${RANDOM_FIGHTER_HEADER}"
-        DEPENDS setup/fighter_menu_random.py setup/fighter_menu.py setup/fighter_apt.py
+        DEPENDS setup/fighter_menu_random.py setup/fighter_random_tile_art.py
+                setup/fighter_menu.py setup/fighter_apt.py
                 setup/fighter_assets.py setup/fighter_keys.py
         VERBATIM)
     target_sources(${PROJECT_NAME} PRIVATE "${RANDOM_FIGHTER_HEADER}")

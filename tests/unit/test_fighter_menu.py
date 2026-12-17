@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'setup'))
 import fighter_apt as apt
 from fighter_menu import Action, AssetError, character_parameters, compile_menu, functions
 from fighter_menu_random import build_action as random_menu_action
+from fighter_random_tile_art import pixels
 
 
 @pytest.mark.parametrize(('screen', 'initialize'), [('selector', False), ('team', False), ('team', True)])
@@ -27,7 +28,15 @@ def test_random_menu_relocation_matches_the_assembler(screen, initialize):
     assert all(not instruction.note for instruction in instructions)
     literals = {value for _, value in action.literals}
     assert ('keyOption1' in literals) == (screen == 'selector')
+    assert {'_recompRandomTile', 'Random.TileArt()', 'test/test.swf'}.issubset(literals) == (
+        screen == 'selector'
+    )
     assert ('Initialize' in literals) == initialize
+
+
+def test_random_tile_fits_the_native_dxt5_surface():
+    # One 16-byte DXT5 block per four by four pixels, including padding.
+    assert len(pixels()) == (128 // 4) ** 2 * 16
 
 
 def test_authored_selector_logo_uses_native_loader_and_keeps_other_text_names():

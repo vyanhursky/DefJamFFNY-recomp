@@ -1,4 +1,4 @@
-"""Generate the owned APT actions for Battle's Y shortcut and team previews.
+"""Generate the owned APT actions for Battle's Random tile, Y and team previews.
 
 The selectors still submit the real fighter through their normal confirmation
 path. The only added selection state belongs to the front-end movie.
@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 from fighter_menu import Action
+from fighter_random_tile_art import pixels
 
 
 def build_action(screen, *, initialize_team=False, base=0):
@@ -125,6 +126,21 @@ def build_action(screen, *, initialize_team=False, base=0):
 
     setmember(root, string('_recompRandomSlots'), array)
 
+    # The native first frame has built the roster and the fighter-pack
+    # extension has appended its entries. The grids construct on frame two.
+    tile = var('_recompRandomTile')
+    setvar('_recompRandomTile', lambda: (action.integer(0), action.string('Object'), action.op('NewObject')))
+    for method, value in (('getID', var('BAD_INDEX')), ('getThumbID', var('BAD_INDEX')),
+                          ('isLocked', lambda: action.op('EA_PushFalse'))):
+        def getter(value=value):
+            value()
+            action.op('Return')
+        tile()
+        action.string(method)
+        action.function('', [], getter)
+        action.op('SetMember')
+    discard(call('push', tile, obj=var('aCharacters')))
+
     # Keep the cursor and its roster position untouched. While a pick is ready,
     # the stock confirm/cancel paths read this separate CCharacter reference.
     grid_proto = member(var('CThumbGrid'), 'prototype')
@@ -190,6 +206,126 @@ def build_action(screen, *, initialize_team=False, base=0):
 
     action.function('_recompShowOrdinaryChoice', ['slot','show'], show_choice)
 
+    # The stock redraw creates a cell for the tile. Hide that cell's native
+    # thumbnail and draw our artwork below its separate cursor highlight.
+    for method in ('redraw', 'selectChar', 'deselectChar'):
+        setmember(grid_proto, string('_recompRandomBase' + method), member(grid_proto, method))
+
+    def redraw():
+        def dimension(name):
+            return member(this, name)
+
+        def final_index():
+            dimension('iNumChars')()
+            action.op('Decrement')
+
+        def row():
+            final_index()
+            dimension('iWidth')()
+            action.op('Divide')
+            action.op('ToInteger')
+            dimension('iWindowTop')()
+            action.op('Subtract')
+
+        def column():
+            final_index()
+            dimension('iWidth')()
+            action.op('Modulo')
+
+        def thumbnails():
+            dimension('sTargetClip')()
+            action.string('.thumbNails')
+            action.op('Add2')
+            action.op('GetVariable')
+
+        action.local('thumbs', thumbnails)
+        action.local('row', row)
+        action.local('art', member(var('thumbs'), '_recompRandomArt'))
+        action.local('tileClip', undefined)
+        hidden, existing, native, done = [action.unique() for _ in range(4)]
+        var('row')()
+        action.integer(0)
+        action.op('LessThan2')
+        action.branch('BranchIfTrue', hidden)
+        var('row')()
+        dimension('iHeight')()
+        action.op('LessThan2')
+        action.op('Not')
+        action.branch('BranchIfTrue', hidden)
+
+        equals(var('art'), undefined)
+        action.op('Not')
+        action.branch('BranchIfTrue', existing)
+        discard(call('createEmptyMovieClip', string('_recompRandomArt'), var('depth'), obj=var('thumbs')))
+        setvar('depth', lambda: (var('depth')(), action.op('Increment')))
+        setvar('art', member(var('thumbs'), '_recompRandomArt'))
+        discard(call('createEmptyMovieClip', string('raster'), integer(1), obj=var('art')))
+        discard(call('FuncCall', string('Random.TileArt()'), obj=root))
+        action.string('test/test.swf')
+        member(var('art'), 'raster')()
+        action.op('GetURL2')
+        action.label(existing)
+        for axis, coordinate, pitch in (('_x', column, 'kThumbXMove'), ('_y', var('row'), 'kThumbYMove')):
+            setmember(var('art'), string(axis), lambda: (coordinate(), var(pitch)(), action.op('Multiply')))
+        setmember(var('art'), string('_visible'), integer(1))
+
+        def tile_clip():
+            # The scrollable rows name the thumbnails thumb1, thumb2, etc.
+            action.string('thumb')
+            action.variable('row')
+            dimension('iWidth')()
+            action.op('Multiply')
+            column()
+            action.op('Add2')
+            action.op('Increment')
+            action.op('Add2')
+
+        setvar('tileClip', tile_clip)
+        action.branch('BranchAlways', native)
+        action.label(hidden)
+        setmember(var('art'), string('_visible'), integer(0))
+        action.label(native)
+        discard(call('_recompRandomBaseredraw', obj=this))
+        equals(var('tileClip'), undefined)
+        action.branch('BranchIfTrue', done)
+        setmember(at(var('thumbs'), var('tileClip')), string('_visible'), integer(0))
+        action.label(done)
+        ret()
+
+    action.method('CThumbGrid', 'redraw', [], redraw)
+
+    def select():
+        ordinary, native = action.unique(), action.unique()
+        action.local('slot', member(this, 'iPlayer'))
+        equals(call('getSelectedChar', obj=this), tile)
+        action.op('Not')
+        action.branch('BranchIfTrue', ordinary)
+        setmember(this, string('_recompRandomHover'), integer(1))
+        discard(call('_recompShowOrdinaryChoice', var('slot'), integer(0)))
+        ret()
+        action.label(ordinary)
+        member(this, '_recompRandomHover')()
+        action.op('Not')
+        action.branch('BranchIfTrue', native)
+        setmember(this, string('_recompRandomHover'), integer(0))
+        for obj in (clip('portrait'), clip('player', 'Stats')):
+            setmember(obj, string('_visible'), integer(1))
+        action.label(native)
+        discard(call('_recompRandomBaseselectChar', obj=this))
+        ret()
+
+    action.method('CThumbGrid', 'selectChar', [], select)
+
+    def deselect():
+        done = action.unique()
+        equals(call('getSelectedChar', obj=this), tile)
+        action.branch('BranchIfTrue', done)
+        discard(call('_recompRandomBasedeselectChar', obj=this))
+        action.label(done)
+        ret()
+
+    action.method('CThumbGrid', 'deselectChar', [], deselect)
+
     def random_choice():
         unavailable, loop, next_char, choose = [action.unique() for _ in range(4)]
         action.local('slot', slot)
@@ -210,6 +346,8 @@ def build_action(screen, *, initialize_team=False, base=0):
         action.op('Not')
         action.branch('BranchIfTrue', choose)
         action.local('candidate', at(var('aCharacters'), var('index')))
+        equals(var('candidate'), tile)
+        action.branch('BranchIfTrue', next_char)
         equals(member(var('candidate'), 'iTakenBy'), var('BAD_INDEX'))
         action.op('Not')
         action.branch('BranchIfTrue', next_char)
@@ -250,6 +388,27 @@ def build_action(screen, *, initialize_team=False, base=0):
         ret()
 
     action.function('keyOption1', ['port'], random_choice)
+
+    setvar('_recompRandomBaseConfirm', var('keyXHandler'))
+
+    def confirm():
+        native = action.unique()
+        var('_recompConfirmingRandom')()
+        action.branch('BranchIfTrue', native)
+        action.local('slot', slot)
+        equals(at(var('nFocus'), var('slot')), integer(0))
+        action.op('Not')
+        action.branch('BranchIfTrue', native)
+        equals(call('getSelectedChar', obj=grid), tile)
+        action.op('Not')
+        action.branch('BranchIfTrue', native)
+        discard(call('keyOption1', var('port')))
+        ret()
+        action.label(native)
+        discard(call('_recompRandomBaseConfirm', var('port')))
+        ret()
+
+    action.function('keyXHandler', ['port'], confirm)
 
     setvar('_recompStockShowCharTaken', var('showCharTaken'))
     def taken():
@@ -305,6 +464,7 @@ def write_header(destination):
         return '\n'.join([*lines, '};'])
 
     out = ['/* Generated from fighter_menu_random.py. No original movie data. */']
+    out.append(emit('random_tile_pixels', pixels(), 'uint8_t'))
     for name, screen, initialize in (('selector', 'selector', False),
                                      ('team', 'team', True),
                                      ('team_outfits', 'team', False)):

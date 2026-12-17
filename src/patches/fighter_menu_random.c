@@ -13,11 +13,14 @@
 #define APT_RECORD_NAME 12u
 #define MAX_MOVIE_BYTES (16u * 1024u * 1024u)
 #define MAX_FRAME_ITEMS 256u
-#define MAX_ADDON_BYTES 4096u
+#define MAX_ADDON_BYTES 8192u
 
 /* The native loader only reuses a record once its previous movie is unloaded.
  * Reuse one small allocation per record as well, including on a restart. */
 static uint32_t s_addons[256];
+/* GetURL2 can defer the load until after the selector action returns. */
+static uint32_t s_selector_record;
+static unsigned s_pending_art;
 
 typedef struct {
     const uint8_t *code;
@@ -50,6 +53,56 @@ static int teams_name(uint32_t name)
     const uint8_t *value = (const uint8_t *)XBOX_PTR(name);
     return !memcmp(value, "chs", 3) && (value[3] == 'T' || value[3] == 't') &&
         !memcmp(value + 4, "eam4", 5);
+}
+
+int defjam_fighter_random_ui_command(uint32_t command)
+{
+    if (!command || strcmp((const char *)XBOX_PTR(command), "Random.TileArt()")) return 0;
+    if (s_selector_record && MEM32(s_selector_record) == 1 &&
+        selector_name(s_selector_record + APT_RECORD_NAME) && s_pending_art < 4)
+        ++s_pending_art;
+    return 1;
+}
+
+static uint32_t fingerprint(const uint8_t *bytes, size_t size)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < size; ++i)
+        hash = (hash ^ bytes[i]) * 16777619u;
+    return hash;
+}
+
+/* Instantiate the tile in the grid using the native test movie's single
+ * Shape and texture. This is a private copy of that BIG in guest memory.
+ * Only a request from our grid action may use it. This runs before the
+ * loader copies the XSH into its texture heap and fixes up the APT. */
+void defjam_fighter_random_art_archive(uint32_t archive, uint32_t name)
+{
+    const unsigned archive_size = 0x4f00, apt_offset = 0x80, movie_offset = 28;
+    const unsigned pixels_offset = 0xe80; /* test.xsh plus its 128-byte header */
+    if (!s_pending_art || !archive || !name || strcmp((const char *)XBOX_PTR(name), "test") ||
+        MEM32(s_selector_record) != 1 ||
+        !selector_name(s_selector_record + APT_RECORD_NAME)) return;
+    --s_pending_art;
+    if (MEM32(archive) != 0x46474942u || MEM32(archive + 4) != archive_size ||
+        fingerprint((const uint8_t *)XBOX_PTR(archive), archive_size) != 0x155f4330u) return;
+
+    memcpy((void *)XBOX_PTR(archive + pixels_offset), random_tile_pixels, sizeof random_tile_pixels);
+    uint32_t apt = archive + apt_offset;
+    uint32_t movie = apt + movie_offset;
+    uint32_t frame = apt + MEM32(movie + 12);
+    /* Skip the background and place Shape 2 directly, without the animated
+     * sprite in the original placement. Fit its bounds to a 37px cell. */
+    MEM32(movie + 8) = 1;
+    MEM32(frame) = 1;
+    MEM32(frame + 4) += 4;
+    uint32_t place = apt + MEM32(apt + MEM32(frame + 4));
+    MEM32(place + 4) = 6; /* hasCharacter | hasMatrix */
+    MEM32(place + 12) = 2;
+    MEMF(place + 16) = 0.5f;
+    MEMF(place + 28) = 37.0f / 92.0f;
+    MEMF(place + 32) = 18.5f;
+    MEMF(place + 36) = 18.5f;
 }
 
 void defjam_fighter_random_menu(uint32_t apt, uint32_t constants, uint32_t record)
@@ -119,4 +172,8 @@ void defjam_fighter_random_menu(uint32_t apt, uint32_t constants, uint32_t recor
     if (defer_init) MEM16(defer_init) = 0x1717u;
     MEM32(frame) = count + 1;
     MEM32(frame + 4) = list - apt;
+    if (!team) {
+        s_selector_record = record;
+        s_pending_art = 0;
+    }
 }

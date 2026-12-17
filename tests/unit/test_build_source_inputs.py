@@ -11,7 +11,9 @@ state = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(state)
 
 
-@pytest.mark.parametrize('relative', ['src/host_macos.m', 'setup/fighter_menu_random.py'])
+@pytest.mark.parametrize('relative', [
+    'src/host_macos.m', 'setup/fighter_menu_random.py', 'setup/fighter_random_tile_art.py',
+])
 def test_changed_source_rejects_certified_build(tmp_path, monkeypatch, relative):
     repo, toolkit = tmp_path / 'game-free-fixture', tmp_path / 'toolkit'
     for name in ('src/host_macos.m', *state.GAME_GENERATOR_INPUTS):

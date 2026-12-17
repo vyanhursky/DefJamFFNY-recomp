@@ -22,7 +22,8 @@ REPO = Path(__file__).resolve().parents[1]
 # The game executable in a build folder: an .exe on Windows only.
 EXE_NAME = 'defjam_recomp.exe' if os.name == 'nt' else 'defjam_recomp'
 GAME_GENERATOR_INPUTS = (
-    'setup/fighter_menu_random.py', 'setup/fighter_menu.py', 'setup/fighter_apt.py',
+    'setup/fighter_menu_random.py', 'setup/fighter_random_tile_art.py',
+    'setup/fighter_menu.py', 'setup/fighter_apt.py',
     'setup/fighter_assets.py', 'setup/fighter_keys.py',
 )
 ANALYSIS_FILES = (
