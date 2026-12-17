@@ -1,4 +1,4 @@
-"""The Mac screen helper must invalidate an executable built from older inputs."""
+"""Build receipts cover the Mac screen helper and generated Battle actions."""
 import importlib.util
 import json
 from pathlib import Path
@@ -11,11 +11,13 @@ state = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(state)
 
 
-def test_changed_objective_c_source_rejects_certified_build(tmp_path, monkeypatch):
+@pytest.mark.parametrize('relative', ['src/host_macos.m', 'setup/fighter_menu_random.py'])
+def test_changed_source_rejects_certified_build(tmp_path, monkeypatch, relative):
     repo, toolkit = tmp_path / 'game-free-fixture', tmp_path / 'toolkit'
-    helper = repo / 'src/host_macos.m'
-    helper.parent.mkdir(parents=True)
-    helper.write_text('int fixture_screen(void) { return 1; }')
+    for name in ('src/host_macos.m', *state.GAME_GENERATOR_INPUTS):
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('synthetic source')
     gen = repo / 'src/recomp/gen'
     gen.mkdir(parents=True)
     (gen / 'lift-state.json').write_text('{}')
@@ -33,6 +35,6 @@ def test_changed_objective_c_source_rejects_certified_build(tmp_path, monkeypatc
                    'exe': state.digest(exe)}
     (folder / 'build-state.json').write_text(json.dumps(certificate))
     assert state.verify_build(repo, 'posix-release') == certificate
-    helper.write_text('int fixture_screen(void) { return 2; }')
+    (repo / relative).write_text('changed synthetic source')
     with pytest.raises(ValueError, match='stale'):
         state.verify_build(repo, 'posix-release')

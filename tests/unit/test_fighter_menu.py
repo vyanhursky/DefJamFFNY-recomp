@@ -8,6 +8,26 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'setup'))
 import fighter_apt as apt
 from fighter_menu import Action, AssetError, character_parameters, compile_menu, functions
+from fighter_menu_random import build_action as random_menu_action
+
+
+@pytest.mark.parametrize(('screen', 'initialize'), [('selector', False), ('team', False), ('team', True)])
+def test_random_menu_relocation_matches_the_assembler(screen, initialize):
+    # The native loader relocates only references into the new action. Branch
+    # displacements and the original movie's action list are independent.
+    action = random_menu_action(screen, initialize_team=initialize)
+    relocated = bytearray(action.finish())
+    base = 0x12000
+    for at, *_ in action.literals + action.lists:
+        pointer, = struct.unpack_from('<I', relocated, at)
+        struct.pack_into('<I', relocated, at, pointer + base)
+    assert relocated == random_menu_action(screen, initialize_team=initialize, base=base).finish()
+
+    instructions = apt.disassemble_block(action.code, 0, [])
+    assert all(not instruction.note for instruction in instructions)
+    literals = {value for _, value in action.literals}
+    assert ('keyOption1' in literals) == (screen == 'selector')
+    assert ('Initialize' in literals) == initialize
 
 
 def test_authored_selector_logo_uses_native_loader_and_keeps_other_text_names():

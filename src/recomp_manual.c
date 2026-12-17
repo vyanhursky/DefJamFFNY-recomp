@@ -886,7 +886,16 @@ void sub_0001D2C0_enter(void)
 void ws_apt_load_begin(uint32_t name);
 void ws_apt_load_done(uint32_t apt);
 void sub_001810B0_enter(void) { ws_apt_load_begin(MEM32(g_esp + 8)); }
-void sub_00056F50_enter(void) { ws_apt_load_done(MEM32(g_esp + 8)); }
+void defjam_fighter_random_menu(uint32_t apt, uint32_t constants, uint32_t record);
+void sub_00056F50_enter(void)
+{
+    uint32_t apt = MEM32(g_esp + 8);
+    ws_apt_load_done(apt);
+    /* This call site supplies the raw archive's APT, constants and live
+     * loader record. The unrelated copy/assignment call does not. */
+    if (MEM32(g_esp) == 0x0018201Au)
+        defjam_fighter_random_menu(apt, MEM32(g_esp + 16), MEM32(g_esp + 20));
+}
 /* DynamicLoader's ELF parser: the input descriptor's +0x10 is the raw header,
  * still before section fixup, relocation and vertex-buffer upload. */
 void sub_00109F80_enter(void) {
