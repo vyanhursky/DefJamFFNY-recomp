@@ -1276,6 +1276,14 @@ void defjam_fighter_menu_event(const char *text) {
     }
 }
 
+int defjam_fighter_custom_match_core(uint32_t participant, uint32_t core) {
+    FighterWindowRow row;
+    return s_window.frozen && participant < FIGHTER_WINDOW_BANKS
+        && s_window.selected[participant]
+        && fighter_window_at(&s_window, s_window.selected[participant] - 1, &row)
+        && row.core_id == core;
+}
+
 uint32_t defjam_fighter_result_identity(uint32_t index, uint32_t native) {
     FighterWindowRow row;
     uint32_t participant = FIGHTER_WINDOW_BANKS;
