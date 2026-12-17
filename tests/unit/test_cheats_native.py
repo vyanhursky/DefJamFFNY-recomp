@@ -363,7 +363,8 @@ int main(int argc, char **argv)
         assert(cheats_in_story());
         cheats_on_funccall("Control.GetScreenInfo(battle/chsVenue.swf)");   /* the Story map */
         assert(cheats_in_story());
-        printf("inside %d cash %u devpts %u styles %d %d %d\n", cheats_story_info(&s), s.cash, s.devpts,
+        int inside = cheats_story_info(&s);
+        printf("inside %d cash %u devpts %u styles %d %d %d\n", inside, s.cash, s.devpts,
                s.style[0], s.style[1], s.style[2]);
         cheats_story_request(CHEAT_STORY_CASH, 0, 0, 0);
         cheats_game_tick();
