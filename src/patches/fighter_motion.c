@@ -15,8 +15,7 @@
 #include <math.h>
 
 #define ORIGINAL_CORES 141u
-#define E3_HERO_CORE 141u
-#define E3_HERO_AUDIO_TEMPLATE 100u
+enum { E3_HERO_CORE = 141, E3_HERO_AUDIO_TEMPLATE = 100 };
 #define MAX_CORES 16384u
 #define MAX_MOTION (64u * 1024u * 1024u)
 #define MAX_BINDINGS (56u + 296u * (MAX_CORES - ORIGINAL_CORES))
