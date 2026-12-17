@@ -214,11 +214,10 @@ def build_action(screen, *, initialize_team=False, base=0):
     def random_highlighted():
         equals(call('getSelectedChar', obj=this), tile)
 
-    # Color transforms are per channel. These values neutralize and dim the
-    # warm thumbnail in the resting state, while preserving the original
-    # pixels under the cursor. Apply them to the parent of the loaded movie.
+    # Match the warm, low-contrast tones of the unselected fighter portraits.
+    # Apply the transform to the parent so it survives loading the artwork.
     for transform, red, green, blue in (
-        ('_recompRandomColorNormal', (73, 0), (77, 18), (95, 32)),
+        ('_recompRandomColorNormal', (42, 48), (41, 47), (53, 24)),
         ('_recompRandomColorSelected', (100, 0), (100, 0), (100, 0)),
     ):
         setvar(transform, lambda: (action.integer(0), action.string('Object'), action.op('NewObject')))
