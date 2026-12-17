@@ -26,9 +26,10 @@ def check(value, message):
 
 
 class Model:
-    def __init__(self, data):
+    def __init__(self, data, *, packed_source=False):
         check(isinstance(data, bytes) and 52 <= len(data) <= MAX_BYTES, 'Invalid model size')
         self.data = data
+        self.packed_source = packed_source
         check(data[:16] == b'\x7fELF\x01\x01\x01' + bytes(9), 'Unsupported model ELF identification')
         kind, machine, version, entry, program, sections, flags, header, pw, pn, sw, sn, strings = self.unpack('<HHIIIIIHHHHHH', 16)
         check((kind, machine, version, entry, program, header, pw, pn, sw, sn, strings)
@@ -90,7 +91,7 @@ class Model:
         for position in range(rel[4], rel[4] + rel[5], 8):
             offset, info = self.unpack('<II', position)
             symbol, method = info >> 8, info & 255
-            check(method == 2 and 0 < symbol < total and offset % 4 == 0
+            check(method == 2 and 0 < symbol < total and (packed_source or offset % 4 == 0)
                   and offset <= self.sections[1][5] - 4 and offset not in seen,
                   'Invalid/duplicate model pointer relocation')
             seen.add(offset)
@@ -101,6 +102,10 @@ class Model:
             self.pointers[offset] = {'symbol': name, 'imported': section == 0,
                                      'target': None if section == 0 else value + addend}
         self.relocations = len(seen)
+        if packed_source:
+            offsets = sorted(seen)
+            check(all(left + 4 <= right for left, right in zip(offsets, offsets[1:])),
+                  'Overlapping packed model pointer relocations')
 
     def data_range(self, offset, size):
         check(type(offset) is int and type(size) is int and 0 <= offset <= self.sections[1][5]
