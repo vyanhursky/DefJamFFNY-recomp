@@ -3,15 +3,17 @@
 #ifndef DEFJAM_PC_SETTINGS_H
 #define DEFJAM_PC_SETTINGS_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* Call first thing in WinMain: finds the game folder, makes it the working
  * directory's `game`, opens a log when nothing captures the output, supplies
- * the runtime's required switches, then loads settings.ini. Returns 0 when no
- * game folder could be found (a message has been shown). */
-int pc_settings_init(void);
+ * the runtime's required switches, then loads settings.ini.
+ * Returns 1 to boot, 0 on failure, or -1 for a deferred quit. */
+int pc_settings_init(uint64_t process_start);
 
 /* The command line, for the options that are not settings (--launcher, --no-launcher). Off
  * Windows only: there the program is started through main, which has it. */

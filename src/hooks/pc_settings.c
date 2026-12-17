@@ -37,6 +37,8 @@
 #include "pc_debug.h"
 #include "pc_language.h"
 #include "pc_songs.h"
+#include "pc_startup_progress.h"
+#include "pc_startup_trace.h"
 #include "patches/widescreen.h"
 #include "patches/picture.h"
 #include "patches/cheats.h"
@@ -420,7 +422,7 @@ static void run_launcher_if_wanted(void)
 #endif
 }
 
-int pc_settings_init(void)
+int pc_settings_init(uint64_t process_start)
 {
     char root[MAX_PATH * 2];
     const char *env = getenv("RECOMP_SETTINGS");
@@ -429,6 +431,7 @@ int pc_settings_init(void)
 
     if (have_game)
         open_log_if_needed();
+    pc_startup_mark_at(process_start, "game_start", DEFJAM_VERSION);
     if (!have_game) {
         host_fatal(
             "The game files were not found.\n\n"
@@ -457,7 +460,9 @@ int pc_settings_init(void)
         fprintf(stderr, "[SETTINGS] no data folder found; saves use the runtime's default location\n");
 
     pc_input_start();
+    pc_startup_mark("game_launcher_check", NULL);
     run_launcher_if_wanted();
+    pc_startup_mark("game_launcher_done", NULL);
     {
         extern int pc_mods_game_lock(void);
         if (!pc_mods_game_lock()) {
@@ -469,7 +474,9 @@ int pc_settings_init(void)
         /* A rolling copy of save/UserData (and the fighter unlock sidecar) for every
          * player, before anything this launch could write: src/hooks/save_backup.cpp. */
         extern void pc_save_backup(void);
+        pc_startup_mark("save_backup_begin", NULL);
         pc_save_backup();
+        pc_startup_mark("save_backup_end", NULL);
     }
 
     /* Settings read once at start-up by code that looks at the environment (after the launcher,
@@ -511,14 +518,24 @@ int pc_settings_init(void)
 #endif
     /* [language] pack: rebuild the pack's files from the dump if needed and serve them in place of
      * the originals. After the launcher, which chooses it, and before the XBE is loaded. */
+    pc_startup_mark("language_begin", NULL);
     pc_language_start(have_root ? root : NULL, "game");
+    pc_startup_mark("language_end", NULL);
     {
-        extern int pc_fighters_prepare(const char *language);
         char language[RECOMP_SETTING_TEXT_MAX];
         recomp_settings_get_text("language", "pack", language, sizeof language, "");
-        if (!pc_fighters_prepare(language)) {
+        int prepared = pc_fighters_prepare(language, pc_startup_progress_tick);
+        if (prepared == PC_FIGHTER_PREPARE_QUIT) {
+            pc_input_stop();
+            return -1;
+        }
+        if (prepared == PC_FIGHTER_PREPARE_TIMEOUT) {
             extern const char *pc_fighters_error(void);
-            extern int pc_fighters_saves_pending(void);
+            host_fatal(pc_fighters_error());
+            return 0;
+        }
+        if (prepared == PC_FIGHTER_PREPARE_FAILED) {
+            extern const char *pc_fighters_error(void);
             extern void pc_fighters_notice(const char *message);
             extern void pc_fighters_disable(const char *reason);
             char message[2048];
@@ -534,6 +551,7 @@ int pc_settings_init(void)
             pc_fighters_disable(pc_fighters_error());
         }
     }
+    pc_startup_mark("fighter_prepare_done", NULL);
     /* Publish the admitted fighter database before songs compose their table.
      * Both adapters preserve unrelated tables; reversing this order would make
      * the fighter redirect correctly reject a competing djv2.sod owner. */

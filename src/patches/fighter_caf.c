@@ -271,17 +271,17 @@ static uint8_t *read_container(const char *path,size_t *size) {
 }
 /* The header must describe sections that tile the file exactly: header, recipes, extras, hd, faces. */
 int defjam_fighter_caf_container(const uint8_t *data,size_t size,CafContainer *out) {
-    if(size<CAF_CONTAINER_HEADER_BYTES || size>CAF_CONTAINER_MAX_BYTES || memcmp(data,CAF_CONTAINER_MAGIC,4) || (word(data+4)!=CAF_CONTAINER_VERSION && word(data+4)!=CAF_CONTAINER_NORMAL_VERSION)) return 0;
+    if(size<CAF_CONTAINER_HEADER_BYTES || size>CAF_CONTAINER_MAX_BYTES || memcmp(data,CAF_CONTAINER_MAGIC,4) || (word(data+4)!=CAF_CONTAINER_VERSION && word(data+4)!=CAF_CONTAINER_NORMAL_VERSION && word(data+4)!=3)) return 0;
     CafContainer c={word(data+CAF_HEADER_RECIPE_COUNT),word(data+CAF_HEADER_EXTRAS_COUNT),word(data+CAF_HEADER_EXTRAS_BYTES),
         word(data+CAF_HEADER_HD_COUNT),word(data+CAF_HEADER_HD_BYTES),word(data+CAF_HEADER_FACES_COUNT),0,0};
-    if(word(data+4)==CAF_CONTAINER_NORMAL_VERSION) {
+    if(word(data+4)==CAF_CONTAINER_NORMAL_VERSION || word(data+4)==3) {
         c.normals_count=word(data+CAF_HEADER_NORMALS_COUNT);c.normals_bytes=word(data+CAF_HEADER_NORMALS_BYTES);
         if(!c.normals_count || c.normals_count>CAF_MAX_ROWS || c.normals_bytes!=(size_t)c.normals_count*CAF_NORMAL_STRIDE)return 0;
     } else if(word(data+52)||word(data+56)||word(data+60))return 0;
     if(!c.recipe_count || c.recipe_count>CAF_MAX_ROWS || c.extras_count>CAF_MAX_ROWS || c.extras_bytes>EXTRA_MAX || (!c.extras_count && c.extras_bytes) || (c.extras_count && !c.extras_bytes)
         || c.hd_count>CAF_MAX_ROWS || c.hd_bytes>CAF_HD_MAX_BYTES || (!c.hd_count && c.hd_bytes) || (c.hd_count && !c.hd_bytes) || c.faces_count>CAF_MAX_ROWS) return 0;
     size_t recipes=CAF_CONTAINER_HEADER_BYTES,extras=recipes+(size_t)c.recipe_count*CAF_ROW_STRIDE,hd=extras+c.extras_bytes,faces=hd+c.hd_bytes;
-    size_t normals=faces+(size_t)c.faces_count*CAF_FACE_STRIDE,total=normals+c.normals_bytes;
+    size_t normals=faces+(size_t)c.faces_count*CAF_FACE_STRIDE,total=normals+c.normals_bytes+(word(data+4)==3?751184u:0);
     if(c.normals_count && word(data+CAF_HEADER_NORMALS_OFFSET)!=normals)return 0;
     if(word(data+CAF_HEADER_RECIPE_OFFSET)!=recipes || word(data+CAF_HEADER_EXTRAS_OFFSET)!=extras || word(data+CAF_HEADER_HD_OFFSET)!=hd
         || word(data+CAF_HEADER_FACES_OFFSET)!=faces || word(data+CAF_HEADER_TOTAL_BYTES)!=total || total!=size) return 0;
@@ -297,12 +297,14 @@ int defjam_fighter_caf_start(void) {
     if (!defjam_fighter_caf_container(data,size,&c)) {free(data);return 0;}
     const uint8_t *extras=data+CAF_CONTAINER_HEADER_BYTES+(size_t)c.recipe_count*CAF_ROW_STRIDE,*hd=extras+c.extras_bytes,*faces=hd+c.hd_bytes;
     s_rows=data+CAF_CONTAINER_HEADER_BYTES;s_count=c.recipe_count;
-    if (!recipes_valid(s_rows,c.recipe_count) || (c.extras_count && !extras_valid(extras,c.extras_bytes,c.extras_count))
+    size_t refinement_size=word(data+4)==3?751184u:0;
+    if (!head_start(data+size-refinement_size,refinement_size) || !recipes_valid(s_rows,c.recipe_count) || (c.extras_count && !extras_valid(extras,c.extras_bytes,c.extras_count))
         || (c.faces_count && !defjam_caf_faces_start(recipe_row,faces,c.faces_count))
         || (c.normals_count && !defjam_caf_normals_start(faces+(size_t)c.faces_count*CAF_FACE_STRIDE,c.normals_count))
         || (c.hd_count && !defjam_caf_hd_start(recipe_row,hd,c.hd_bytes,c.hd_count))) {
         /* Sections keep pointers into the container, so release them all before freeing it. */
         defjam_caf_faces_release();defjam_caf_hd_release();
+        head_start(NULL,0);
         free(data);s_rows=NULL;s_count=0;return 0;
     }
     if (c.extras_count) {s_extras=(uint8_t *)extras;s_extra_count=c.extras_count;fprintf(stderr,"[FIGHTERS] validated %u CAF extras (%u bytes)\n",c.extras_count,c.extras_bytes);}
@@ -461,6 +463,17 @@ void defjam_fighter_caf_story(uint32_t service,uint32_t fighters) {
         fprintf(stderr,"[FIGHTERS] Story CAF retail moveset participant=%u core=%u profile=%08X context=%08X career=%u\n",slot,core,profile,context,value);
     }
 }
+
+void defjam_fighter_caf_story_hero_swapped(uint32_t service, uint32_t participant) {
+    if (service != s_service || participant >= 4 || !s_story_profiles[participant]) return;
+
+    /* StartGame will use the retail fighter. Drop only this slot's CAF
+     * bookkeeping. The native service still owns the context and profile. */
+    s_story_profiles[participant] = 0;
+    s_contexts[participant] = 0;
+    s_recipes[participant] = NULL;
+}
+
 void defjam_fighter_caf_participant(uint32_t service,uint32_t participant,uint32_t selection) {
     uint32_t outfit=confirmed_outfit(participant,selection);
     const uint8_t *row=recipe_row(selection,outfit);

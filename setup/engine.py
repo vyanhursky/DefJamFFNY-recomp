@@ -202,12 +202,23 @@ def windows_contract():
     return load_module('setup_windows_toolchain', Path(__file__).with_name('windows_toolchain.py'))
 
 
+def preflight_dump(dump, source):
+    module = load_module('setup_dump_preflight', source / 'scripts/dump_preflight.py')
+    manifest = json.loads((source / 'config/dump-manifest.json').read_text(encoding='utf-8'))
+    try:
+        module.check_dump(Path(dump), manifest, source / 'tools/xboxrecomp/tools/xiso/xdvdfs.py')
+    except module.DumpProblem as ex:
+        raise SetupError(str(ex), 2) from ex
+
+
 def validate_dump(folder, source):
     module = load_module('setup_verify_dump', source / 'scripts/verify-dump.py')
     manifest = json.loads((source / 'config/dump-manifest.json').read_text(encoding='utf-8'))
     problems = module.verify(str(folder), manifest)
     if problems:
-        raise SetupError('Dump verification failed: ' + '; '.join(problems), 2)
+        detail = ValueError('; '.join(problems))
+        raise SetupError('These game files could not be verified. Dump or copy the USA Xbox game again, '
+                         'then choose that copy.', 2) from detail
 
 
 def nearest_existing(path):
@@ -626,16 +637,32 @@ class Engine:
             fingerprint = {p.relative_to(self.dump).as_posix(): digest(p) for p in files}
         else:
             fingerprint = {'image': digest(self.dump)}
+        recorded = {}
+        unchanged = False
         if state.is_file() and extracted.is_dir():
             recorded = json.loads(state.read_text(encoding='utf-8'))
             current = {p.relative_to(extracted).as_posix(): digest(p)
                        for p in extracted.rglob('*') if p.is_file()}
-            if recorded.get('input') == fingerprint and recorded.get('outputs') == current:
+            unchanged = recorded.get('outputs') == current
+            if unchanged and recorded.get('input') == fingerprint:
                 validate_dump(extracted, self.source)
                 self.event('Verified extraction reused')
                 return
         if extracted.exists():
-            raise SetupError('Existing data/extracted differs from this dump; choose a new data folder', 2)
+            name = recorded.get('source_name')
+            original = f'“{name}”' if name else 'the original disc image or extracted folder'
+            if unchanged:
+                reason = f'This data folder was prepared from {original}.'
+                reuse = ('For an update or repair, you can also leave the dump field empty. '
+                         if (self.install / 'installed.json').is_file() else '')
+                advice = f'Choose {original} again to reuse this data folder and keep your saves. {reuse}'
+            else:
+                reason = (f'The game files in this data folder differ from the extraction made from {original}.'
+                          if recorded else 'This data folder already holds an unrecognized game extraction.')
+                advice = ''
+            raise SetupError(f'{reason} {advice}To use a fresh copy, choose a new data folder '
+                             '(and a new install folder if this one is already installed). '
+                             'Your saves stay in the old data folder.', 2)
         staging = Path(tempfile.mkdtemp(prefix='extract-pending-', dir=self.data))
         try:
             if self.dump.is_dir():
@@ -656,32 +683,33 @@ class Engine:
                         while pending:
                             directory, sector, size = pending.pop()
                             if (sector, size) in seen_dirs or size > 16 * 1024 * 1024:
-                                raise SetupError('Malformed disc directory', 2)
+                                raise XisoError('Malformed disc directory')
                             seen_dirs.add((sector, size))
                             if iso.base + sector * SECTOR + size > total_size:
-                                raise SetupError('Truncated disc directory', 2)
+                                raise XisoError('Truncated disc directory')
                             for entry in iso._read_dir(sector, size):
                                 self.cancelled()
                                 name = (directory + '/' + entry.name).lstrip('/')
                                 destination = staging / safe_relative(name)
                                 folded = name.casefold()
                                 if folded in seen_files or len(seen_files) >= 100000:
-                                    raise SetupError('Duplicate or excessive disc entries', 2)
+                                    raise XisoError('Duplicate or excessive disc entries')
                                 seen_files.add(folded)
                                 if iso.base + entry.sector * SECTOR + entry.size > total_size:
-                                    raise SetupError('Truncated disc entry', 2)
+                                    raise XisoError('Truncated disc entry')
                                 if entry.is_dir:
                                     pending.append((name, entry.sector, entry.size))
                                 else:
                                     iso.extract(entry, str(destination))
                 except XisoError as ex:
-                    raise SetupError('Invalid Xbox disc image: ' + str(ex), 2) from ex
+                    raise SetupError('Setup could not read this Xbox image. Dump or copy the disc again, '
+                                     'then choose that copy.', 2) from ex
                 finally:
                     sys.path.pop(0)
             validate_dump(staging, self.source)
             outputs = {p.relative_to(staging).as_posix(): digest(p)
                        for p in staging.rglob('*') if p.is_file()}
-            write_json(state, {'input': fingerprint, 'outputs': outputs})
+            write_json(state, {'input': fingerprint, 'outputs': outputs, 'source_name': self.dump.name})
             staging.rename(extracted)
         finally:
             # Only this fresh, owned staging directory may be removed.
@@ -1857,6 +1885,8 @@ def main(argv=None):
     parser.add_argument('--payload', required=True)
     parser.add_argument('--silent', action='store_true')
     parser.add_argument('--dump')
+    parser.add_argument('--check-dump', action='store_true',
+                        help='Check the selected copy without installing or extracting anything')
     parser.add_argument('--install-dir')
     parser.add_argument('--operation', choices=['auto', 'install', 'repair', 'update', 'downgrade', 'rebuild'], default='auto')
     parser.add_argument('--release', help='Exact published GitHub release tag, or latest')
@@ -1928,6 +1958,11 @@ def main(argv=None):
     engine = None
     selection = None
     try:
+        if args.check_dump:
+            if not args.dump:
+                raise SetupError('Choose the disc image or extracted game folder.', 2)
+            preflight_dump(args.dump, Path(args.payload) / 'source')
+            return 0
         bootstrap = verify_payload(Path(args.payload))
         cache = Path(args.download_cache) if args.download_cache else releases.default_cache()
         def cancelled():
@@ -1993,6 +2028,8 @@ def main(argv=None):
             raise SetupError('Choose a shorter writable install folder', 2)
         if args.data_dir:
             validate_locations(root, args.data_dir, args.dump)
+        if args.dump and not (args.uninstall or args.steam_art):
+            preflight_dump(args.dump, Path(args.payload) / 'source')
         if not args.handoff_parent:
             selection = install_lock(releases.default_cache().parent / 'locks' / hashlib.sha256(str(root).encode('utf-8')).hexdigest())
             try:
@@ -2061,8 +2098,10 @@ def main(argv=None):
             error_log.parent.mkdir(parents=True, exist_ok=True)
             with error_log.open('a', encoding='utf-8') as log:
                 log.write(message + '\n')
+                if ex.__cause__:
+                    log.write('Details: ' + getattr(ex.__cause__, 'detail', str(ex.__cause__)) + '\n')
         if args.status_file:
-            write_status(args.status_file, message)
+            write_status(args.status_file, str(ex) if args.check_dump else message)
         discard_failed_attempt(engine)
         return ex.code if isinstance(ex, SetupError) else 4
     finally:

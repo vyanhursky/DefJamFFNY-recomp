@@ -25,7 +25,7 @@ PACKAGES = ['pyxbe==1.0.4', 'capstone==5.0.9', 'Pillow==12.3.0', 'numpy==2.5.2',
 SAVE_IMPORT_SOURCES = ('scripts/save-import.py', 'scripts/save_import.py',
                        'scripts/xbox_save_format.py', 'scripts/ps2_save_format.py',
                        'scripts/ps2_save_containers.py', 'scripts/ps2_lzari.py')
-MOD_SOURCES = ('setup/mods.py', 'setup/mod_catalogue.py', 'config/mods/catalogue-keys.json')
+MOD_SOURCES = ('setup/mods.py', 'setup/safe_fs.py', 'setup/mod_catalogue.py', 'config/mods/catalogue-keys.json')
 HD_SOURCES = ('scripts/build-hd-pack.py', 'scripts/hd_assets.py',
               'scripts/hd_corpus.py', 'scripts/hd_corpus.html',
               'config/hd-runtime-aliases.json')

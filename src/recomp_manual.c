@@ -43,6 +43,7 @@
 #include "hooks/dev_module.h"
 #include "hooks/pc_speech_subs.h"
 #include "hooks/pc_restart_match.h"
+#include "hooks/pc_startup_trace.h"
 #include "patches/picture.h"
 #include "patches/cheats.h"
 #include "patches/song_store.h"
@@ -63,6 +64,27 @@
 #include "patches/fighter_film_proof.h"
 #include "patches/fighter_film_async.h"
 #include "patches/story_caf_hd.h"
+#include "hooks/fighter_portraits.h"
+
+/* Confirm the snapshot render and indexed copies came from the game's
+ * created-fighter portrait flow. The original bodies still handle the save. */
+void sub_00017D90_enter(void)
+{
+    if (MEM32(g_esp) == 0x000180BDu)
+        defjam_portrait_begin(g_ecx, MEM32(g_esp + 4));
+}
+
+void sub_00018600_enter(void)
+{
+    if (MEM32(g_esp) == 0x000179F0u)
+        defjam_portrait_store(128, MEM32(g_esp + 4), MEM32(g_esp + 8));
+}
+
+void sub_00018640_enter(void)
+{
+    if (MEM32(g_esp) == 0x000179E7u)
+        defjam_portrait_store(32, MEM32(g_esp + 4), MEM32(g_esp + 8));
+}
 
 /* Observe the original retail compositor. Native functions still run with
  * their exact original ABI and stack cleanup; host hooks never call guests. */
@@ -434,6 +456,13 @@ void sub_00045180(void)
     uint32_t key = MEM32(g_esp + 4), self = g_ecx;
     sub_00045180_gen();
     g_eax = defjam_fighter_localized(key, g_eax, self);
+}
+
+/* The front-end initializer installs the Character SOD owner at 0x00341540.
+ * Retire any previous validation even if the native allocation is reused. */
+void sub_00054A30_enter(void)
+{
+    defjam_fighter_database_reset();
 }
 
 /* Packed Character handles cross a stable identity boundary here. Other SOD
@@ -1640,6 +1669,7 @@ extern void defjam_unlock_all_on_funccall(const char *text);
 static void funccall_hook(void)
 {
     static long printed;
+    static int reached_title;
     char text[192];
     uint32_t p = MEM32(g_esp + 4);
     int i;
@@ -1651,6 +1681,10 @@ static void funccall_hook(void)
         text[i] = c;
     }
     text[i] = 0;
+    if (!reached_title && !strcmp(text, "Control.GetScreenInfo(intMain/preStart.swf)")) {
+        reached_title = 1;
+        pc_startup_mark("title_requested", NULL);
+    }
     if (printed++ < 4000)
         fprintf(stderr, "[FUNCCALL] %s\n", text);
     /* The play-test recorder keeps every one, with its time (the log stops at 4000). */
@@ -2317,4 +2351,14 @@ extern void sub_00118030_gen(void);
 void sub_00118030(void) {
     if(defjam_caf_normals_stream(MEM32(0x3a597c),MEM32(0x3a5978)))sub_00118030_gen();
     else {g_eax=MEM32(0x3a5388);MEM32(0x3a5978)+=8;g_esp+=4;} /* native parameter advance and ret */
+}
+
+/* Supply a participant-local copy of the skin matrices for the private eye rig. */
+extern void sub_00118E30_gen(void);
+extern uint32_t private_eye_palette(uint32_t,uint32_t);
+void sub_00118E30(void) {
+    uint32_t arg=g_esp+28, original=MEM32(arg);
+    MEM32(arg)=private_eye_palette(MEM32(g_esp+4),original);
+    sub_00118E30_gen();
+    MEM32(arg)=original;
 }

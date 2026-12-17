@@ -38,6 +38,7 @@ extern "C" {
 }
 #include "pc_input.h"
 #include "pc_settings.h"
+#include "pc_startup_trace.h"
 #include "pc_ui.h"
 #include "pc_ui_actions.h"
 #include "pc_ui_internal.h"
@@ -193,6 +194,7 @@ extern "C" int pc_launcher_window(int *open_setup_out)
     SDL_StartTextInput(window);
     SDL_RaiseWindow(window);
     fprintf(stderr, "[UI] launcher shown\n");
+    pc_startup_mark("launcher_shown", nullptr);
     fflush(stderr);
 
     const char *shot_first = getenv("RECOMP_WINDOW_SHOT");
@@ -376,6 +378,7 @@ extern "C" int pc_launcher_window(int *open_setup_out)
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     fprintf(stderr, "[UI] launcher closed: %s\n", *result ? "play" : "quit");
+    pc_startup_mark("launcher_closed", *result ? "play" : "quit");
     fflush(stderr);
     *open_setup_out = open_setup;
     return *result;

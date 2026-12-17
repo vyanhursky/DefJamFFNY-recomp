@@ -108,6 +108,7 @@ def enabled(state):
 def build(manager, state, *, ids=None, replacements=None, language=None):
     """Validate all inputs before writing a cache; never change settings/saves."""
     ids = enabled(state) if ids is None else ids
+    language = manager.input_path(language) if language else None
     replacements = replacements or {}
     paths, packs, sources = [], [], {}
     for identifier in sorted(ids):

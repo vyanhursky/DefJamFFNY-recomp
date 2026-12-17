@@ -157,6 +157,10 @@ If you choose **Cancel**, you can run setup again later and it picks up the work
 
 When it finishes, the app tells you the version it installed and offers **Play**.
 
+Setup checks your copy as soon as you choose it. Follow the message under the game-copy
+field if it asks you to extract an archive, convert a compressed image or choose the
+folder that holds `default.xbe`. Setup verifies the full extracted copy before it builds.
+
 ## 4. Play
 
 Home is where the app opens from now on. From here you can open **Settings**, **Controls**, **Mods** and **Help**,
@@ -200,6 +204,10 @@ Open **Help** on Home.
 
 If setup stops, it tells you why and offers **Try again**, **Change setup options** and **Open log**. Your installed
 game, if you have one, stays unchanged and playable.
+
+The expected SHA-256 of `default.xbe` from the supported USA Xbox release is
+`31cc0d11f7c656b1a6f337fdf7d9bbaac9df11c324a2fb881f7eb639d4be00c2`.
+Compare it with the executable inside your extracted game folder.
 
 See [troubleshooting](troubleshooting.md), then
 [report the problem](https://github.com/vyanhursky/DefJamFFNY-recomp/issues/new/choose) and include the setup log.

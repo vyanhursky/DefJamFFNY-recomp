@@ -17,6 +17,8 @@ import subprocess
 import sys
 import time
 
+from qualification.setup_fixture import stage_dump_check, synthetic_xbe
+
 
 def inventory(folder):
     return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -28,8 +30,7 @@ def payload(base, target, version):
     shutil.rmtree(target/'source')
     source=target/'source';(source/'scripts').mkdir(parents=True);(source/'config').mkdir()
     (source/'src/recomp/gen').mkdir(parents=True)
-    (source/'config/dump-manifest.json').write_text('{}')
-    (source/'scripts/verify-dump.py').write_text("def verify(root, manifest):\n from pathlib import Path\n return [] if (Path(root)/'default.xbe').read_bytes()==b'synthetic setup fixture' else ['wrong fixture']\n")
+    stage_dump_check(base / 'source', source)
     (source/'scripts/pipeline.py').write_text("import sys\nfrom pathlib import Path\nPath(sys.argv[1]+'.state').write_text('verified')\n")
     (source/'scripts/pipeline-state.py').write_text("from pathlib import Path\ndef verify_analysis(root, toolkit, python=None):\n assert (root/'analyze.state').read_text()=='verified'\ndef verify_lift(root, toolkit, python=None):\n assert (root/'recomp.state').read_text()=='verified'\ndef verify_build(root, preset, python=None):\n if not (root/'build'/preset/'defjam_recomp').is_file(): raise ValueError('unbuilt')\n")
     (source/'CMakePresets.json').write_text(json.dumps(dict(version=2,configurePresets=[dict(name='posix-release',generator='Ninja',binaryDir='${sourceDir}/build/posix-release',cacheVariables={'CMAKE_BUILD_TYPE':'Release'})],buildPresets=[dict(name='posix-release',configurePreset='posix-release')])))
@@ -50,7 +51,7 @@ def main():
     if work.exists():parser.error('Choose a new disposable work folder')
     work.mkdir(parents=True)
     app,data,dump=(work/name for name in ('app','data','dump'))
-    dump.mkdir();(dump/'default.xbe').write_bytes(b'synthetic setup fixture')
+    dump.mkdir();(dump/'default.xbe').write_bytes(synthetic_xbe())
     data.mkdir();(data/'save').mkdir();(data/'save/profile').write_bytes(b'preserve current progress')
     (data/'settings.ini').write_bytes(b'; user comments\r\n[controls]\r\ncustom=keep\r\n')
     sentinels=inventory(data)

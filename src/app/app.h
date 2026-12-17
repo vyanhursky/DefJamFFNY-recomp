@@ -201,4 +201,21 @@ void update_request_cancel();
 // --payload), in the plain environment the setup wizards give it (app_setup.cpp).
 bool spawn_engine(const std::vector<std::string> &engine_args, os::Process *process, std::string *error);
 
+// Shared by the install page and first-run setup. Only the current path can enable setup.
+class DumpCheck
+{
+public:
+    void update(const std::string &path, const std::filesystem::path &payload_override = {});
+    bool ready() const { return accepted; }
+    bool pending() const { return !selected.empty() && !settled; }
+    const std::string &message() const { return text; }
+
+private:
+    os::Process process;
+    std::filesystem::path status;
+    std::string selected, running, text;
+    uint64_t changed = 0;
+    bool accepted = false, settled = false;
+};
+
 } // namespace app

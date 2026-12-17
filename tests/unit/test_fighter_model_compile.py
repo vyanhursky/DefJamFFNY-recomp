@@ -83,3 +83,40 @@ def test_shape_table_rejects_short_bitmap_and_missing_terminator():
     struct.pack_into('<I', data, start + sites['shape-table'] + 68, 1)
     with pytest.raises(ModelError, match='Unterminated template shape table'):
         compile_geometry(Model(bytes(data)), Model(bytes(data)))
+
+
+def donor_batch():
+    from fighter_model_compile import SkinnedBatch
+    count = 5
+    streams = (struct.pack('<15f', *range(15)), bytes(count * 8), bytes(count * 4),
+               bytes(count * 4), struct.pack('<5h', *([-96] * count)))
+    return SkinnedBatch(streams, struct.pack('<5H', 0, 1, 2, 3, 4), struct.pack('<4f', 1, 0, 0, 0))
+
+
+def test_donor_batch_grows_streams_and_preserves_peer_and_rig():
+    from fighter_model_compile import compile_donor_mesh
+    from fighter_skin import Skin
+    data, _, _ = geometry_fixture(with_skin=True)
+    donor = Model(bytes(data))
+    output = compile_donor_mesh(donor, {0: donor_batch()})
+    meshes = Geometry(output).meshes
+    assert (meshes[0]['vertex_count'], meshes[0]['index_count'], meshes[0]['nondegenerate_triangles']) == (5, 5, 3)
+    assert meshes[1:] == Geometry(donor).meshes[1:]
+    assert output.imports == donor.imports
+    assert len(Skin(output).resources[0]['palette']) == 1
+    assert output.bone_indices() == donor.bone_indices()
+    assert Geometry(compile_donor_mesh(donor, {0: None})).meshes[0]['nondegenerate_triangles'] == 0
+
+
+@pytest.mark.parametrize('field,value,error', [
+    ('strip', struct.pack('<3H', 0, 1, 5), 'out-of-range vertex'),
+    ('palette', bytes(41 * 16), 'palette span'),
+    ('palette', struct.pack('<4f', 1, 0, 0, float(2 << 24)), 'missing bone'),
+    ('streams', donor_batch().streams[:4] + (struct.pack('<5h', *([-92] * 5)),), 'selector exceeds'),
+])
+def test_donor_batch_errors_identify_draw(field, value, error):
+    from dataclasses import replace
+    from fighter_model_compile import compile_donor_mesh
+    data, _, _ = geometry_fixture(with_skin=True)
+    with pytest.raises(ModelError, match='Render mesh 0: .*' + error):
+        compile_donor_mesh(Model(bytes(data)), {0: replace(donor_batch(), **{field: value})})

@@ -103,6 +103,7 @@ int g_setup_step = 0, g_experience = 1;
 bool g_apply_experience = false;
 bool g_confirm_cancel = false;
 std::string g_form_error;
+DumpCheck g_dump_check;
 
 // What the last operation was started with, to start it again with the Build Tools (Windows).
 struct Request
@@ -180,9 +181,9 @@ fs::path python_in(const fs::path &payload)
 
 } // namespace
 
-bool spawn_engine(const std::vector<std::string> &engine_args, os::Process *process, std::string *error)
+static bool spawn_from_payload(const fs::path &payload, const std::vector<std::string> &engine_args,
+                               os::Process *process, std::string *error)
 {
-    fs::path payload = app::payload();
     fs::path python = python_in(payload);
     if (payload.empty() || python.empty()) {
         *error = "This copy of the app has no setup files. Start it with --payload <setup payload folder>.";
@@ -210,6 +211,51 @@ bool spawn_engine(const std::vector<std::string> &engine_args, os::Process *proc
         return false;
     }
     return true;
+}
+
+bool spawn_engine(const std::vector<std::string> &args, os::Process *process, std::string *error)
+{
+    return spawn_from_payload(app::payload(), args, process, error);
+}
+
+void DumpCheck::update(const std::string &path, const fs::path &payload_override)
+{
+    if (path != selected) {
+        selected = path;
+        changed = SDL_GetTicks();
+        accepted = false;
+        settled = false;
+        text = path.empty() ? "" : "Checking your game copy...";
+    }
+    if (process.id) {
+        int code = os::finished(process);
+        if (code < 0) return;
+        if (running == selected) {
+            settled = true;
+            accepted = code == 0;
+            text = accepted ? "" : read_text(status);
+            if (!accepted && text.empty())
+                text = "Setup could not check your game copy. Close and reopen the app, then try again.";
+        }
+        std::error_code ec;
+        fs::remove(status, ec);
+        fs::path pending = status;
+        fs::remove(pending.replace_extension(".pending"), ec);
+    }
+    if (!pending() || SDL_GetTicks() - changed < 150) return;
+    running = selected;
+    std::error_code ec;
+    static unsigned serial = 0;
+    status = fs::temp_directory_path(ec) / ("DefJamRecompiled-dump-" + std::to_string(os::process_id()) +
+                                           "-" + std::to_string(++serial) + ".txt");
+    if (ec) {
+        settled = true;
+        text = "Setup could not open its temporary folder. Close and reopen the app, then try again.";
+        return;
+    }
+    settled = !spawn_from_payload(payload_override.empty() ? app::payload() : payload_override,
+                                  {"--check-dump", "--dump", selected, "--status-file", status.string(),
+                                   "--log", (app::log_dir() / "dump-check.log").string()}, &process, &text);
 }
 
 namespace
@@ -578,6 +624,8 @@ void first_run_page(float width, float height, UiResult *result)
     if (g_setup_step == 0) {
         ImGui::TextWrapped("Choose your USA Xbox copy of Def Jam: Fight for NY. Setup builds the PC game locally; your game files stay on this computer.");
         path_row("Your game copy", "setup.dump", g_dump, true, true);
+        g_dump_check.update(g_dump);
+        if (!g_dump_check.message().empty()) ImGui::TextWrapped("%s", g_dump_check.message().c_str());
         if (ImGui::CollapsingHeader("Use an existing installation"))
             path_row("Installation folder", "setup.install", g_root, true, false);
         if (found) ImGui::TextWrapped("Found v%s. Your current settings, saves and mods will be kept.", g_found.version.c_str());
@@ -611,7 +659,7 @@ void first_run_page(float width, float height, UiResult *result)
     if (g_setup_step == 2 && !g_space.valid)
         ImGui::TextWrapped("%s", g_space_job.valid() ? "Checking space before setup..." : "Check the location / free-space message above before starting.");
     bool next = g_setup_step < 2;
-    bool ready = found || (g_dump[0] && g_root[0] && g_data[0] && (next || (!g_space_job.valid() && g_space.valid)));
+    bool ready = found || (g_dump_check.ready() && g_root[0] && g_data[0] && (next || (!g_space_job.valid() && g_space.valid)));
     ImGui::BeginDisabled(!ready);
     const char *label = found ? (older ? "Update existing game" : "Use existing game") : next ? "Continue" : "Set up game";
     if (ImGui::Button(label)) {
@@ -1142,13 +1190,18 @@ bool screen_draw(float width, float height, UiResult *result)
     poll_tools_check();
     // From the install page: its choices were the whole first run, so setup starts by itself once the
     // Build Tools are known (installed with it when missing; Windows asks for permission).
-    if (g_first_setup && g_tools_known) {
-        g_first_setup = false;
-        g_form_error.clear();
-        g_apply_experience = true;
-        app::install().root = g_root;
-        if (!start("install", "SETTING UP YOUR GAME", g_root, g_data, g_dump, g_hd))
-            g_screen = Screen::FirstRun;
+    if (g_first_setup) {
+        g_dump_check.update(g_dump);
+        if (g_tools_known && g_dump_check.ready()) {
+            g_first_setup = false;
+            g_form_error.clear();
+            g_apply_experience = true;
+            app::install().root = g_root;
+            if (!start("install", "SETTING UP YOUR GAME", g_root, g_data, g_dump, g_hd))
+                g_screen = Screen::FirstRun;
+        } else if (!g_dump_check.ready() && !g_dump_check.pending()) {
+            g_first_setup = false;
+        }
     }
     poll();
     if (optimization_screen_draw(width, height, result)) return true;

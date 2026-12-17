@@ -47,7 +47,8 @@ int main(int argc,char **argv) {
  MEM8(profile+0x140)=0;MEM8(profile+0x141)=255;MEM8(profile+0x142)=255;
  memset(XBOX_PTR(profile+0x5564),37,152);memset(XBOX_PTR(profile+0x55fc),17,38);
  int expected=1;
- if(!strcmp(mode,"story")){MEM32(test_service+0x344)=0;MEM32(test_game+0x14)=0;MEM8(test_game+0x18)=1;}
+ int story_swap=!strcmp(mode,"story-swap");
+ if(!strcmp(mode,"story")||story_swap){MEM32(test_service+0x344)=0;MEM32(test_game+0x14)=0;MEM8(test_game+0x18)=1;}
  if(!strcmp(mode,"retail")){MEM8(test_service+0x1aaa)=5;expected=0;}
  if(!strcmp(mode,"caf")){MEM32(test_service+0x168)=87;expected=0;}
  if(!strcmp(mode,"guest")){profile_index=-1;expected=0;}
@@ -76,6 +77,22 @@ int main(int argc,char **argv) {
   assert(!memcmp(s_recipes[0]+CAF_ROW_VALUES,XBOX_PTR(profile+0x5564),152));
   assert(!memcmp(s_recipes[0]+CAF_ROW_COLORS,XBOX_PTR(profile+0x55fc),38));
  }
+ if(story_swap) {
+  /* Another profile and a standalone CAF still belong to this match. */
+  s_story_profiles[1]=profile+0x5950;
+  s_contexts[1]=0xB001C;s_recipes[1]=s_story_rows[1];
+  s_contexts[2]=0xB0038;s_recipes[2]=s_story_rows[2];
+  defjam_fighter_caf_story_hero_swapped(test_service+4,0);
+  assert(s_story_profiles[0]==profile&&s_contexts[0]==0xB0000&&s_recipes[0]==s_story_rows[0]);
+  defjam_fighter_caf_story_hero_swapped(test_service,4);
+  defjam_fighter_caf_story_hero_swapped(test_service,2);
+  defjam_fighter_caf_story_hero_swapped(test_service,0);
+  assert(!s_story_profiles[0]&&!s_contexts[0]&&!s_recipes[0]);
+  assert(s_service==test_service&&s_story_profiles[1]==profile+0x5950);
+  assert(s_contexts[1]==0xB001C&&s_recipes[1]==s_story_rows[1]);
+  assert(s_contexts[2]==0xB0038&&s_recipes[2]==s_story_rows[2]);
+  assert(!memcmp(before,XBOX_PTR(profile),sizeof before));
+ }
  return 0;
 }
 '''
@@ -91,7 +108,9 @@ def tool(tmp_path_factory):
     (folder / 'recomp/gen/recomp_types.h').write_text(TYPES)
     source = (ROOT / 'src/patches/fighter_caf.c').read_text()
     driver = folder / 'driver.c'
-    driver.write_text(DRIVER.replace('@STORY@', definition(source, 'story_fallback') + '\n' + definition(source, 'defjam_fighter_caf_story')))
+    story = '\n'.join(definition(source, name) for name in
+                      ('story_fallback', 'defjam_fighter_caf_story', 'defjam_fighter_caf_story_hero_swapped'))
+    driver.write_text(DRIVER.replace('@STORY@', story))
     exe = folder / ('story.exe' if os.name == 'nt' else 'story')
     command = ([cc, '/nologo', '/W4', '/WX', '/D_CRT_SECURE_NO_WARNINGS', '/I'+str(folder), '/I'+str(ROOT/'src'), str(driver), '/Fe:'+str(exe)]
         if os.name == 'nt' else [cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(folder), '-I', str(ROOT/'src'), str(driver), '-o', str(exe)])
@@ -100,7 +119,7 @@ def tool(tmp_path_factory):
     return exe
 
 
-@pytest.mark.parametrize('mode', ['battle','story','retail','caf','guest','career','mismatch','styles','no-styles','inactive'])
+@pytest.mark.parametrize('mode', ['battle','story','story-swap','retail','caf','guest','career','mismatch','styles','no-styles','inactive'])
 def test_story_profile_context_bounds_and_preservation(tool,mode):
     result = subprocess.run([tool,mode],capture_output=True,text=True)
     # Review E3: nothing a save holds may close the game here, and with no pack it does nothing.
