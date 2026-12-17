@@ -8,7 +8,7 @@ from copy import deepcopy
 import hashlib
 import re
 
-from fighter_registry import SCHEMA, check, fingerprint, resolve, slug
+from fighter_registry import SCHEMA, check, fingerprint, resolve, slug, INLINE, BATTLE_BARS
 from fighter_sod import Database, CHARACTER
 from fighter_names import encode_names
 from fighter_bindings import seed, allocate, materialize, symbol, encode_bindings
@@ -77,6 +77,8 @@ class RetailCatalog:
             stats[role] = self.db.word(donor['record_offset'] + position * 4)
         stats.update({letter: components['stats'][name] for letter, name in
                       [('S', 'speed'), ('T', 'toughness'), ('H', 'health'), ('C', 'charisma')]})
+        if 'battle_stats' in components:
+            stats = dict(zip('ULSTHC', (components['battle_stats']['bars'][key] for key in BATTLE_BARS)))
         check(all(type(value) is int and 0 <= value <= 100 for value in stats.values()),
               'native-menu-stats', 'Native menu attributes exceed the supported range')
         check(self.db.schema.get(0xD841C77B ^ CHARACTER) == (18, 6), 'native-menu-schema',
@@ -142,14 +144,14 @@ class RetailCatalog:
         additions, edits, donor_keys, localization, portrait_donors, menu_roster = [], [], {}, {}, {}, {}
         for identifier, fighter in snapshot['fighters'].items():
             components = fighter['components']
-            unsupported = set(components) - set(RESOURCE_FIELDS) - {'moveset', 'stats', 'tier', 'caf'} - ({'ai', 'intro', 'victory', 'blazin'} if behavior else set())
+            unsupported = set(components) - set(RESOURCE_FIELDS) - ({'moveset', 'caf'} | INLINE) - ({'ai', 'intro', 'victory', 'blazin'} if behavior else set())
             check(not unsupported, 'native-component', 'Native adapter does not yet implement these components',
                   {'fighter': identifier, 'components': sorted(unsupported)})
             check(set(components.get('stats', {})) == set(STATS), 'native-component',
                   'Native preview requires all four stats, explicitly or through inheritance',
                   {'fighter': identifier})
             for group, resource in components.items():
-                if group not in ('stats', 'tier', 'caf'):
+                if group not in INLINE | {'caf'}:
                     check(resource in self.bindings or group == 'appearance' and resource in appearances
                           or group == 'portrait' and resource in portraits
                           or behavior is not None and resource in behavior.sources,
@@ -205,6 +207,8 @@ class RetailCatalog:
                 # This cache requires a future merged localization registration.
                 native_fields['DisplayName'] = native_name
                 localization[native_name] = fighter['name']
+                if 'battle_stats' in components:
+                    check(binding_window, 'battle-stats', 'Raw battle stats require the participant window')
                 additions.append({'key': identifier, 'native_name': native_name,
                                   'template': donor['record_offset'], 'fields': native_fields})
                 if logical_menu or binding_window:
@@ -311,10 +315,14 @@ class RetailCatalog:
         if binding_window:
             report.update(binding_mode='participant-window', native_character_count=len(self.rows) + BANKS,
                           menu_roster=menu_roster, window=build_window(output, native, additions, ledger))
+            by_selection = {value['selection']: key for key, value in ledger['fighters'].items()}
             for row in report['window']['fighters']:
-                entry=next((k for k,v in ledger['fighters'].items() if v['selection']==row['selection_key']),None)
-                parent=snapshot['fighters'].get(entry,{}).get('outfit_of')
+                fighter = snapshot['fighters'][by_selection[row['selection_key']]]
+                parent = fighter.get('outfit_of')
                 if parent:row['reserved']=(self.rows[parent]['native_binding']['selection_key'] if parent in self.rows else ledger['fighters'][parent]['selection'])+1
+                stats = fighter['components'].get('battle_stats')
+                if stats is not None:
+                    row['battle_stats'] = stats['values']
             report['window_sha256'] = hashlib.sha256(encode_window(report['window'])).hexdigest()
             report['blockers'].extend(['window-lifetime-acceptance', 'window-save-extension'])
         if any(len(label.encode('utf-8')) > 19 for label in localization.values()):

@@ -829,6 +829,37 @@ class Manager:
             if stage.exists():
                 shutil.rmtree(stage)
 
+    def import_studio(self, source, output=None, *, donor_fallback=False):
+        from fighter_packages import build
+        from fighter_studio_import import stage_fighter, write_zip
+        check('fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
+        with tempfile.TemporaryDirectory(prefix='studio-', dir=self.staging) as temporary:
+            work = Path(temporary)
+            folder, warnings = stage_fighter(source, work, self.game, donor_fallback=donor_fallback,
+                                             progress=self.progress, cancel=self.cancelled)
+            note = ' Retail donor fallback: ' + ', '.join(warnings) + '.' if warnings else ''
+            archive = work / (folder.name + '.zip')
+            if output is None:
+                write_zip(folder, archive)
+                self.install_local(archive)
+                if note:
+                    self.progress(self.message + note)
+                return
+            output = ordinary_path(output)
+            check(output.is_dir(), 'Choose an existing folder for the exported Fighter ZIP')
+            destination = ordinary_path(output / archive.name)
+            check(not destination.exists(), f'Export already exists: {destination}')
+            build(self, self.state(), ids=[folder.name], replacements={folder.name: folder}, language=self.language)
+            self.cancelled()
+            with destination.open('xb') as stream:
+                try:
+                    write_zip(folder, stream)
+                except BaseException:
+                    stream.close()
+                    destination.unlink()
+                    raise
+            self.progress(f'Exported {destination}.' + note)
+
     def activate_fighter(self, identifier, selected):
         from fighter_packages import build, enabled
         import fighter_manifest
@@ -930,7 +961,7 @@ class Manager:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('status', 'refresh', 'check-updates', 'install', 'remove', 'rollback', 'recover', 'install-local', 'fighter-enable', 'fighter-disable', 'fighter-prepare', 'fighter-digest'))
+    parser.add_argument('command', choices=('status', 'refresh', 'check-updates', 'install', 'remove', 'rollback', 'recover', 'install-local', 'install-studio', 'convert-studio', 'fighter-enable', 'fighter-disable', 'fighter-prepare', 'fighter-digest'))
     parser.add_argument('--data-dir', type=Path, required=True)
     parser.add_argument('--runtime', default='0.0.0')
     parser.add_argument('--capability', action='append', default=['textures-v1'])
@@ -940,6 +971,9 @@ def main():
     parser.add_argument('--cancel-file')
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--game-dir', type=Path)
+    parser.add_argument('--studio-folder', type=Path)
+    parser.add_argument('--zip-output-folder', type=Path)
+    parser.add_argument('--studio-donor-fallback', action='store_true')
     parser.add_argument('--language-pack', type=Path)
     args = parser.parse_args()
     manager = None
@@ -980,6 +1014,12 @@ def main():
                 elif args.command == 'install-local':
                     check(args.archive is not None, 'Choose a Fighter ZIP file')
                     manager.install_local(args.archive)
+                elif args.command in ('install-studio', 'convert-studio'):
+                    check(args.studio_folder is not None, 'Choose a FFNY-Studio fighter folder')
+                    exporting = args.command == 'convert-studio'
+                    check(not exporting or args.zip_output_folder is not None, 'Choose a ZIP output folder')
+                    manager.import_studio(args.studio_folder, args.zip_output_folder if exporting else None,
+                                          donor_fallback=args.studio_donor_fallback)
                 elif args.command in ('fighter-enable', 'fighter-disable'):
                     manager.activate_fighter(args.id, args.command == 'fighter-enable')
                 elif args.command == 'fighter-prepare':
