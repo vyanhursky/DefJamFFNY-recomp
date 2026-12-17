@@ -200,6 +200,7 @@ if(DEFJAM_BUILD_GAME)
                 setup/fighter_assets.py setup/fighter_keys.py
         VERBATIM)
     target_sources(${PROJECT_NAME} PRIVATE "${RANDOM_FIGHTER_HEADER}")
+    target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_17)
     if(WIN32)
         # UTF-8 process code page (P10 of the 2026-11-12 review): one path encoding in the whole game.
