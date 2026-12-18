@@ -108,11 +108,13 @@ class RetailCatalog:
             check(type(behavior) is BehaviorPlan, 'native-behavior', 'Expected a validated behavior generation')
             behavior.validate(self, snapshot)
         caf = {} if caf is None else caf
-        for fighter in snapshot['fighters'].values():
+        for identifier, fighter in snapshot['fighters'].items():
             parent = fighter.get('outfit_of')
             if parent and parent not in self.rows:
                 check(binding_window, 'outfit-parent', 'Standalone outfits require the participant binding window')
-                check(parent not in caf, 'outfit-parent', 'CAF parents use their recipe outfit adapter')
+                check(parent not in caf or (caf[parent].get('standalone_appearance')
+                                             and caf.get(identifier, {}).get('standalone_appearance')),
+                      'outfit-parent', 'Separate CAF outfit records require standalone appearances')
         appearances = {} if appearances is None else appearances
         check(type(appearances) is dict, 'native-resource', 'Expected validated appearance resources')
         from fighter_appearance import Appearance

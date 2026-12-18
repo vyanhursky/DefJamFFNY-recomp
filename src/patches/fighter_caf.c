@@ -168,7 +168,9 @@ static void restore_finishers(void) {
 }
 void defjam_fighter_caf_finishers(void) {
     for(unsigned slot=0;slot<4;++slot) {
-        if(!s_recipes[slot] || !s_contexts[slot]) continue;
+        if(!s_recipes[slot]) continue;
+        int standalone_appearance=s_recipes[slot][CAF_ROW_FLAGS]&CAF_FLAG_STANDALONE_APPEARANCE;
+        if(!standalone_appearance && !s_contexts[slot]) continue;
         const uint8_t *extra=extra_row(word(s_recipes[slot]+CAF_ROW_SELECTION),row_outfit(s_recipes[slot]));
         int story=s_story_profiles[slot]!=0;
         if(!story && (!extra || !word(extra+CAF_EXTRA_HAS_FINISHERS))) continue;
@@ -176,7 +178,7 @@ void defjam_fighter_caf_finishers(void) {
         if(story) {
             context=s_contexts[slot];
             if(!MEM8(context) || !MEM8(context+1) || !MEM32(context+8))stop("Story CAF context was not assembled by its native loader");
-        } else if(!s_service || !defjam_fighter_caf_context(s_service,slot,&context))
+        } else if(!standalone_appearance && (!s_service || !defjam_fighter_caf_context(s_service,slot,&context)))
             stop("finisher CAF context is no longer active");
         uint32_t actor=0x3B92E0u+slot*0x12E8u;
         if(MEM32(actor+0x28)==UINT32_MAX || MEM32(actor+0x2C)+1!=word(s_recipes[slot]+CAF_ROW_CORE))
@@ -222,7 +224,8 @@ static int recipes_valid(const uint8_t *data,uint32_t count) {
         const uint8_t *row=data+(size_t)i*CAF_ROW_STRIDE;
         uint32_t core=word(row+CAF_ROW_CORE),styles=word(row+CAF_ROW_STYLE_COUNT);
         /* A retail moveset borrows a retail core; every other row is one of the 55 CAF style combinations. */
-        int retail=row[CAF_ROW_RETAIL]==1;
+        uint8_t flags=row[CAF_ROW_FLAGS];
+        int retail=flags&CAF_FLAG_RETAIL_MOVESET;
         valid=word(row+CAF_ROW_SELECTION)>=DEFJAM_FIGHTER_LOGICAL_FIRST && (retail?(core>=1&&core<=86):(core>=87&&core<=141)) && styles>=1 && styles<=CAF_ROW_STYLE_COUNT_MAX
             && word(row+CAF_ROW_VALUE_AT(0))<6 && word(row+CAF_ROW_VALUE_AT(1))<=36
             && word(row+CAF_ROW_VALUE_AT(5))>=1 && word(row+CAF_ROW_VALUE_AT(5))<=8;
@@ -243,7 +246,9 @@ static int recipes_valid(const uint8_t *data,uint32_t count) {
             }
         }
         if(index && previous!=index-1) valid=0;
-        if(row[CAF_ROW_RETAIL]>1 || row[CAF_ROW_FINAL_STATS]>1 || row[CAF_ROW_CHARISMA]>50
+        if(flags>(CAF_FLAG_RETAIL_MOVESET|CAF_FLAG_STANDALONE_APPEARANCE)
+            || ((flags&CAF_FLAG_STANDALONE_APPEARANCE) && (index || !row[CAF_ROW_FINAL_STATS]))
+            || row[CAF_ROW_FINAL_STATS]>1 || row[CAF_ROW_CHARISMA]>50
             || (!row[CAF_ROW_FINAL_STATS] && row[CAF_ROW_CHARISMA])) valid=0;
         if(word(row+CAF_ROW_VOICE)<1 || word(row+CAF_ROW_VOICE)>86) valid=0;
     }
@@ -478,6 +483,15 @@ void defjam_fighter_caf_participant(uint32_t service,uint32_t participant,uint32
     uint32_t outfit=confirmed_outfit(participant,selection);
     const uint8_t *row=recipe_row(selection,outfit);
     if(!row) return;
+    if(row[CAF_ROW_FLAGS]&CAF_FLAG_STANDALONE_APPEARANCE) {
+        if(participant>=4 || (s_service && s_service!=service)) stop("standalone appearance owner differs");
+        s_service=service;
+        s_recipes[participant]=row;
+        apply_final_stats(service,participant,row);
+        fprintf(stderr,"[FIGHTERS] CAF behavior with standalone appearance participant=%u logical=%u core=%u\n",
+                participant,selection,word(row+CAF_ROW_CORE));
+        return;
+    }
     if(recipe_row(selection,1) && (participant>=4 || s_menu_selection[participant]!=selection))
         fprintf(stderr,"[FIGHTERS] CAF outfit not confirmed participant=%u logical=%u; using the default outfit\n",participant,selection);
     uint32_t context=construct_caf(service,participant,row,prepare_profile(row));

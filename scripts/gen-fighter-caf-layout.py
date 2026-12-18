@@ -43,6 +43,7 @@ def render():
         '#define CAF_ROW_TRAINING_COUNT %du' % layout.TRAINING,
         '#define CAF_ROW_STYLE_COUNT_MAX %du' % layout.STYLES,
     ]
+    lines += ['#define CAF_FLAG_%s %du' % (name.upper(), flag) for name, flag in layout.RECIPE_FLAGS.items()]
     lines += ['#define CAF_ROW_%s %du' % (name.upper(), offset) for name, offset in layout.RECIPE.items()]
     lines += [
         '#define CAF_ROW_TRAINING_AT(i) (CAF_ROW_TRAINING + 4u * (i))',

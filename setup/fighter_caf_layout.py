@@ -33,6 +33,7 @@ HEADER = ('recipe_offset', 'recipe_count', 'extras_offset', 'extras_count', 'ext
           'hd_offset', 'hd_count', 'hd_bytes', 'faces_offset', 'faces_count', 'total_bytes')
 HEADER_FORMAT = '<4sI11I12x'
 
+RECIPE_FLAGS = {'retail_moveset': 1, 'standalone_appearance': 2}
 RECIPE_STRIDE = 240
 VALUES = 38        # CAF appearance values, u32 each
 COLORS = 38        # CAF colour indexes, one byte each
@@ -46,7 +47,7 @@ RECIPE = {
     'values': 32,     # VALUES u32
     'colors': 184,    # COLORS bytes
     'styles': 222,    # STYLES bytes
-    'retail': 225,    # byte: 1 when `core` is a retail moveset
+    'flags': 225,     # byte: bit 0 retail moveset, bit 1 standalone appearance
     'final_stats': 226, # byte: 1 means the five training words hold final 0..50 attributes
     'charisma': 227,    # byte: final 0..50 charisma, zero in legacy training mode
     'voice': 228,     # retail voice core, 1..86

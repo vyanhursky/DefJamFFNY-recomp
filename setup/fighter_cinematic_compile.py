@@ -125,7 +125,9 @@ class CinematicArchive:
         compiled_bytes = len(self.archive.data)
         next_number = {'FI': 0, 'FV': 0}
         for key, resource in sorted(resources.items()):
-            require(type(resource) is dict and set(resource) == {'template', 'rig_sha256', 'bone_count', 'tracks'},
+            require(type(resource) is dict and set(resource) in (
+                        {'template', 'rig_sha256', 'bone_count', 'tracks'},
+                        {'template', 'rig_sha256', 'bone_count', 'tracks', 'output_context'}),
                     'Cinematic resource requires typed tracks and a verified template association')
             token = resource['template']
             require(isinstance(token, str) and re.fullmatch(r'C[IE]_[A-Za-z0-9]{4}', token),
@@ -145,7 +147,8 @@ class CinematicArchive:
             if full and resource['tracks'].get('format') in ('fighter-caf-cinematic-1','fighter-caf-cinematic-2'):
                 from fighter_caf_cinematic import compose as caf_compose
                 require(game is not None,'CAF donor compiler needs verified game contexts')
-                data,receipt=caf_compose(game,resource['tracks'],assigned)
+                data,receipt=caf_compose(game,resource['tracks'],assigned,
+                                         output_context=resource.get('output_context'))
             elif full:
                 require(graphs is not None,'Full cinematic needs its verified graph compiler')
                 data,receipt=graphs.compose(resource['tracks'],assigned,resource['rig_sha256'],resource['bone_count'],hands)
@@ -184,7 +187,7 @@ def bind_cinematics(banks, receipt, nis, expected_nis_sha256, cores):
     compiler = Cinematics(xml, hashlib.sha256(xml).hexdigest())
     version=2 if any(type(value) is dict and value.get('full_graph') for value in receipt['bindings'].values()) else 1
     if any(core & CAF_BIT for core in cores):version=3
-    if any(type(v) is dict and v.get('caf_profile')==1 for v in receipt['bindings'].values()):version=4
+    if any(type(v) is dict and v.get('caf_profile') in (1, 2) for v in receipt['bindings'].values()):version=4
     entries, rows, report = [], bytearray(), {}
     caf_index=16384
     for core, pair in sorted(cores.items()):
