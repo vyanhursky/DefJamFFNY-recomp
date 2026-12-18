@@ -1888,6 +1888,7 @@ struct SongRow
     SongTags tags;
 };
 static std::vector<SongRow> g_song_rows[3];
+static std::map<std::string, size_t> g_blazin_index;
 static bool g_songs_scanned = false;
 static std::string g_songs_status;
 
@@ -1895,8 +1896,11 @@ static void songs_scan()
 {
     std::string data = pcui::folder_path(pcui::Folder::Data);
     std::vector<SongEntry> found(SONG_LIBRARY_MAX);
+    g_blazin_index.clear();
     for (SongPool pool : {SONG_MENU, SONG_STAGE, SONG_BLAZIN})
     {
+        if (pool == SONG_BLAZIN)
+            found.resize(SONG_BLAZIN_MAX);
         int n = song_library_scan(data.c_str(), pool, found.data(), (int)found.size());
         auto &rows = g_song_rows[pool];
         rows.clear();
@@ -1906,6 +1910,8 @@ static void songs_scan()
             row.entry = found[i];
             if (!song_read_tags(found[i].path, &row.tags))
                 snprintf(row.tags.title, sizeof row.tags.title, "(cannot read)");
+            if (pool == SONG_BLAZIN)
+                g_blazin_index.emplace(row.entry.id, rows.size());
             rows.push_back(row);
         }
     }
@@ -1924,8 +1930,8 @@ static void songs_save(SongPool pool)
 }
 
 // The Beatbox of a profile, from the state file the game writes when the profile loads
-// (<data>/song-state/<profile>.txt): every song with its state byte (bits 0-1: 0 never arranged,
-// 1 or 3 on, 2 off; bits 2-7 its place) and name. Saving adds a "launcher" line; the next load of
+// (<data>/song-state/<profile>.txt): every song with its packed state (bits 0-1: 0 never arranged,
+// 1 or 3 on, 2 off; the remaining bits give its place) and name. Saving adds a "launcher" line; the next load of
 // that profile follows the file over the save (src/patches/song_store.c).
 struct BeatboxSong
 {
@@ -1937,7 +1943,6 @@ static int g_bb_profile = 0;
 static std::vector<BeatboxSong> g_bb_songs;
 static std::string g_bb_retail, g_bb_status;
 static bool g_bb_loaded = false;
-static const int k_bb_on_limit = 35;
 
 static std::string bb_dir() { return pcui::folder_path(pcui::Folder::Data) + "/song-state"; }
 
@@ -1977,7 +1982,8 @@ static void bb_load()
         char id[32] = "";
         unsigned state = 0;
         int used = 0;
-        if (sscanf(line.c_str(), "%31s %x %n", id, &state, &used) < 2)
+        if (sscanf(line.c_str(), "%31s %x %n", id, &state, &used) < 2 || state >= SONG_BEATBOX_MAX * 4u ||
+            g_bb_songs.size() >= SONG_BEATBOX_MAX)
             continue;
         BeatboxSong s{id, used > 0 && used < (int)line.size() ? line.substr(used) : std::string(id), (int)state};
         if (s.label.empty() || s.label == " - ")
@@ -1995,8 +2001,14 @@ static bool bb_on(const BeatboxSong &s) { return (s.state & 3) != 0 && (s.state 
 
 static void bb_save()
 {
-    std::string path = bb_dir() + "/" + g_bb_profiles[g_bb_profile] + ".txt";
-    std::ofstream f(std::filesystem::u8path(path), std::ios::trunc);
+    auto path = std::filesystem::u8path(bb_dir() + "/" + g_bb_profiles[g_bb_profile] + ".txt");
+    auto part = path;
+#if defined(_WIN32)
+    part += "." + std::to_string(GetCurrentProcessId()) + ".part";
+#else
+    part += "." + std::to_string(getpid()) + ".part";
+#endif
+    std::ofstream f(part, std::ios::trunc);
     f << "# The Beatbox of profile " << g_bb_profiles[g_bb_profile]
       << ", changed on the launcher's Songs page: the next load of the profile follows it.\n";
     if (!g_bb_retail.empty())
@@ -2004,13 +2016,20 @@ static void bb_save()
     f << "launcher 1\n";
     for (size_t k = 0; k < g_bb_songs.size(); k++)
     {
-        int state = (int)(std::min<size_t>(k, 62) << 2) | (bb_on(g_bb_songs[k]) ? 3 : 2);
+        unsigned state = (unsigned)(k << 2) | (bb_on(g_bb_songs[k]) ? 3u : 2u);
         g_bb_songs[k].state = state;
         char hex[8];
         snprintf(hex, sizeof hex, "%02X", state);
         f << g_bb_songs[k].id << " " << hex << " " << g_bb_songs[k].label << "\n";
     }
-    g_bb_status = f.good() ? "Saved. The game uses it the next time this profile loads." : "Could not save the Beatbox.";
+    f.close();
+    std::error_code ec;
+    if (f.good())
+        std::filesystem::rename(part, path, ec);
+    bool saved = f.good() && !ec;
+    if (!saved)
+        std::filesystem::remove(part, ec);
+    g_bb_status = saved ? "Saved. The game uses it the next time this profile loads." : "Could not save the Beatbox.";
 }
 
 static void page_beatbox()
@@ -2043,9 +2062,7 @@ static void page_beatbox()
     for (auto &s : g_bb_songs)
         on += bb_on(s);
     ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Text, on >= k_bb_on_limit ? ImVec4(1, 0.75f, 0.2f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Text));
-    ImGui::Text("%d of %d songs on", on, k_bb_on_limit);
-    ImGui::PopStyleColor();
+    ImGui::Text("%d of %d songs on", on, (int)g_bb_songs.size());
     ImGui::TextDisabled("The songs this profile's Beatbox plays, in its order. Changes apply the next time the profile loads.");
     bool changed = false;
     int move_from = -1, move_to = -1;
@@ -2062,16 +2079,11 @@ static void page_beatbox()
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             bool v = bb_on(s);
-            bool can = v || on < k_bb_on_limit;
-            if (!can)
-                ImGui::BeginDisabled();
             if (ImGui::Checkbox("##on", &v))
             {
-                s.state = (s.state & 0xFC) | (v ? 3 : 2);
+                s.state = (s.state & ~3) | (v ? 3 : 2);
                 changed = true;
             }
-            if (!can)
-                ImGui::EndDisabled();
             ui_target(("songs.beatbox.on." + s.id).c_str());
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(s.label.c_str());
@@ -2110,8 +2122,12 @@ static bool choose_blazin_cue(SongEntry &entry)
     const char *selected = entry.cue[0] ? "Unavailable (using retail default)" : retail[0].label;
     for (size_t i = 0; i < count; i++)
         if (active == std::string("r:") + retail[i].id) selected = retail[i].label;
-    for (const auto &row : g_song_rows[SONG_BLAZIN])
-        if (active == std::string("c:") + row.entry.id) selected = row.tags.title;
+    const auto &cues = g_song_rows[SONG_BLAZIN];
+    if (active.compare(0, 2, "c:") == 0)
+    {
+        auto it = g_blazin_index.find(active.substr(2));
+        if (it != g_blazin_index.end()) selected = cues[it->second].tags.title;
+    }
     ImGui::SetNextItemWidth(-1);
     bool changed = false;
     if (ImGui::BeginCombo("##blazin", selected))
@@ -2126,16 +2142,36 @@ static bool choose_blazin_cue(SongEntry &entry)
                 changed = true;
             }
         }
-        if (!g_song_rows[SONG_BLAZIN].empty())
-            ImGui::SeparatorText("Your cues");
-        for (const auto &row : g_song_rows[SONG_BLAZIN])
+        if (!cues.empty())
         {
-            std::string key = std::string("c:") + row.entry.id;
-            const std::string label = std::string(row.tags.title) + " - " + row.tags.artist + "##" + key;
-            if (ImGui::Selectable(label.c_str(), key == active))
+            ImGui::SeparatorText("Your cues");
+            static ImGuiTextFilter filter;
+            if (ImGui::IsWindowAppearing()) filter.Clear();
+            filter.Draw("Filter", -55 * ImGui::GetStyle().FontScaleMain);
+            std::vector<size_t> matching;
+            if (filter.IsActive())
             {
-                snprintf(entry.cue, sizeof entry.cue, "%s", key.c_str());
-                changed = true;
+                for (size_t i = 0; i < cues.size(); i++)
+                {
+                    std::string label = std::string(cues[i].tags.title) + " - " + cues[i].tags.artist;
+                    if (filter.PassFilter(label.c_str())) matching.push_back(i);
+                }
+            }
+            ImGuiListClipper clipper;
+            clipper.Begin((int)(filter.IsActive() ? matching.size() : cues.size()));
+            while (clipper.Step())
+            {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+                {
+                    const auto &row = cues[filter.IsActive() ? matching[i] : (size_t)i];
+                    std::string key = std::string("c:") + row.entry.id;
+                    std::string label = std::string(row.tags.title) + " - " + row.tags.artist + "##" + key;
+                    if (ImGui::Selectable(label.c_str(), key == active))
+                    {
+                        snprintf(entry.cue, sizeof entry.cue, "%s", key.c_str());
+                        changed = true;
+                    }
+                }
             }
         }
         ImGui::EndCombo();

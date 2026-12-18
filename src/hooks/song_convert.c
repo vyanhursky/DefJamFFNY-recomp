@@ -864,6 +864,23 @@ static int convert_pieces(const int16_t *pcm, size_t frames, const SongTemplate 
     return 1;
 }
 
+/* Event 5 of the Stage template finishes a fighter sound effect. Its first and
+ * last commands replace the music stream. Match them so the fighter callback
+ * can skip those commands while keeping the effect reset between them. */
+static void plan_stage_effect(const uint8_t *mpf, size_t n, const MapInfo *map, SongPlan *plan)
+{
+    if (map->track0 != SONG_BLAZIN_LAST || map->nodes <= SONG_STAGE_OUTRO_NODE || mpf[0x0F] <= 5)
+        return;
+    size_t event = 4u * rd16le(mpf + map->events_table + 2u * 5);
+    if (event + 0x40 > n || rd16le(mpf + event + 0x0C) != 5 || (mpf[event + 0x0E] & 63u) != 3)
+        return;
+    const uint8_t *first = mpf + event + 0x10, *last = mpf + event + 0x30;
+    if (first[0] == 1 && first[9] == 4 && rd16le(first + 12) == 0 && rd16le(first + 14) == 0x100 &&
+        last[0] == 1 && last[9] == 4 && rd16le(last + 12) == SONG_STAGE_OUTRO_NODE &&
+        rd16le(last + 14) == 255)
+        plan->stage_effect_event = (uint32_t)event;
+}
+
 /* The play-time order of a converted song (song_convert.h). */
 int song_plan(const uint8_t *mpf, size_t n, const char *pieces_txt, SongPlan *p)
 {
@@ -874,6 +891,7 @@ int song_plan(const uint8_t *mpf, size_t n, const char *pieces_txt, SongPlan *p)
     if (!map_info(mpf, n, &m) || sscanf(pieces_txt, "pieces %u lanes %u%n", &K, &lanes, &used) != 2) return 0;
     if (!K || K > 256 || !lanes || lanes > 4) return 0;
     p->table = m.samples_table;
+    plan_stage_effect(mpf, n, &m, p);
     p->track0 = (int)(m.track0 < 256 ? m.track0 : 256);
     p->pieces = (int)K;
     p->lanes = (int)lanes;

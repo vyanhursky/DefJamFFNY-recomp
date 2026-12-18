@@ -11,9 +11,11 @@ extern "C" {
 
 #define SONG_LIBRARY_PATH 1024
 #define SONG_LIBRARY_MAX  1024
-/* Custom songs the game holds next to its own 33 (pc_songs.h: 60 rows). */
-#define SONG_LIBRARY_ROOM 27
-#define SONG_STAGE_ROOM 32
+#define SONG_BLAZIN_MAX   4096
+/* Beatbox's shared shop list has 128 handles, including its end marker. */
+#define SONG_BEATBOX_MAX 127
+#define SONG_LIBRARY_ROOM (SONG_BEATBOX_MAX - 33)
+#define SONG_STAGE_ROOM 256
 
 typedef enum { SONG_MENU, SONG_STAGE, SONG_BLAZIN } SongPool;
 
