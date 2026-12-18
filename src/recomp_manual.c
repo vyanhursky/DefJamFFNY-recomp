@@ -1027,6 +1027,25 @@ void sub_00020C40(void) { song_store_build_playlist(sub_00020C40_gen, 0); }
  * segment and after every jump). */
 void sub_00131080_enter(void) { song_cursor_map_load(); }
 void sub_001350E0_enter(void) { song_cursor_play_node(MEM32(g_esp + 4)); }
+extern void sub_0001CBE0_gen(void);
+void sub_0001CBE0(void)
+{
+    uint32_t path = MEM32(g_esp + 4);
+    sub_0001CBE0_gen();
+    song_cursor_stream_loaded((g_eax & 0xFF) ? path : 0);
+}
+extern void sub_0001D000_gen(void);
+void sub_0001D000(void)
+{
+    /* Both synchronous and asynchronous loading attach the bank before dispatching event 12.
+     * The callers expect a successful cdecl return. Leave the bank and ready state intact. */
+    if (MEM32(g_esp + 4) == 12) {
+        g_eax = (g_eax & ~0xFFu) | 1u;
+        g_esp += 4;
+        return;
+    }
+    sub_0001D000_gen();
+}
 extern void sub_00020D70_gen(void);
 /* With songs added, the shuffled list is the ordered one shuffled on the host: the game's own
  * shuffle keeps 36 songs in a stack array. */

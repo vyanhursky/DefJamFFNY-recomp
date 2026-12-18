@@ -46,6 +46,12 @@ void song_template_free(SongTemplate *t);
  * Returns 1, or 0 with a reason in err. */
 int song_convert(const char *path, const char *out_dir, const SongTemplate *t, int interactive, char *err, size_t errn);
 
+#define SONG_BLAZIN_FIRST 61
+#define SONG_BLAZIN_LAST 64
+/* Exactly one cue source is supplied. Retail streams are read from the installed dump. */
+int song_convert_stage(const char *path, const char *out_dir, const SongTemplate *t, const char *game_dir,
+                       const char *retail_cue, const char *custom_cue, char *err, size_t errn);
+
 /* The play-time order of a converted song: its pieces in the song's order, per lane, from its
  * tune.mpf and the pieces.txt written next to it. The game plays a map's samples in whatever order
  * its sections, events and routes take; the play-time remap (src/patches/song_cursor.c) hands each

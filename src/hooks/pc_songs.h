@@ -29,6 +29,9 @@ void pc_songs_start(const char *data_root, const char *game_dir);
 /* The extra songs in effect after pc_songs_start: count, and each one's folder under music/. */
 int pc_songs_count(void);
 const char *pc_songs_entity(int i);
+int pc_songs_stage_count(void);
+const char *pc_songs_stage_field(int i, int field); /* entity, title, artist, album */
+int pc_songs_is_menu_custom(const char *entity);
 
 /* After pc_songs_start: Song rows in the retail database, rows in the served one, and the
  * entity (folder under music/) of the row a record handle names (handle & 0xFFFFFF = rank). */

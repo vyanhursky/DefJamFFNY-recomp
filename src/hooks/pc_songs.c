@@ -425,8 +425,30 @@ typedef struct {
     char dir[SONGS_PATH];
     SongTags tags;
 } Custom;
-static Custom g_custom[PC_SONGS_MAX_ROWS];
-static int g_ncustom;
+static Custom g_custom[PC_SONGS_MAX_ROWS + SONG_STAGE_ROOM];
+static int g_ncustom, g_stage_first, g_stage_count;
+
+int pc_songs_stage_count(void) { return g_stage_count; }
+
+const char *pc_songs_stage_field(int i, int field)
+{
+    if (i < 0 || i >= g_stage_count) return NULL;
+    const Custom *song = &g_custom[g_stage_first + i];
+    switch (field) {
+    case 0: return song->id;
+    case 1: return song->tags.title;
+    case 2: return song->tags.artist;
+    case 3: return song->tags.album;
+    default: return NULL;
+    }
+}
+
+int pc_songs_is_menu_custom(const char *entity)
+{
+    for (int i = 0; i < g_stage_first; i++)
+        if (!strcmp(entity, g_custom[i].id)) return 1;
+    return 0;
+}
 
 static BOOL serve(const char *host, xbox_host_char *host_path, DWORD size)
 {
@@ -598,41 +620,54 @@ static int file_meta(const char *path, long long *size, long long *mtime)
 }
 
 
-static void add_custom_songs(const char *data_root, const char *game_dir, int room)
+static void add_custom_songs(const char *data_root, const char *game_dir, SongPool pool, int room)
 {
     char err[200];
-    int nfound, converted = 0, failed = 0, off = 0;
-    SongTemplate tmpl[2];
-    int have[2] = { 0, 0 };
-    g_ncustom = 0;
-    song_cursor_clear();
-    memset(tmpl, 0, sizeof tmpl);
+    int converted = 0, failed = 0, off = 0, admitted = 0;
+    SongTemplate tmpl;
+    int have = 0;
     if (room <= 0) return;
     SongEntry *found = (SongEntry *)calloc(SONG_LIBRARY_MAX, sizeof *found);
     if (!found) return;
-    nfound = song_library_scan(data_root, found, SONG_LIBRARY_MAX);
+    int nfound = song_library_scan(data_root, pool, found, SONG_LIBRARY_MAX);
     if (!nfound) {
         free(found);
         return;
     }
-    for (int i = 0; i < nfound && g_ncustom < room; i++) {
+    int stage = pool == SONG_STAGE;
+    SongEntry *cues = stage ? (SongEntry *)calloc(SONG_LIBRARY_MAX, sizeof *cues) : NULL;
+    int ncue = cues ? song_library_scan(data_root, SONG_BLAZIN, cues, SONG_LIBRARY_MAX) : 0;
+    size_t retail_n = 0;
+    const SongRetailCue *retail = song_retail_cues(&retail_n);
+    for (int i = 0; i < nfound && admitted < room; i++) {
         Custom *c = &g_custom[g_ncustom];
-        char stamp_path[SONGS_PATH + 32], stamp[SONGS_PATH + 128], old[SONGS_PATH + 128] = "";
-        long long size = 0, mtime = 0;
+        char stamp_path[SONGS_PATH + 32], stamp[SONGS_PATH * 2 + 256], old[SONGS_PATH * 2 + 256] = "";
+        long long size = 0, mtime = 0, cue_size = 0, cue_mtime = 0;
         if (!found[i].on) { off++; continue; }
-        int mode = found[i].interactive ? 1 : 0;
-        if (!have[mode]) {
-            have[mode] = song_template_load(game_dir, mode, &tmpl[mode], err, sizeof err) ? 1 : -1;
-            if (have[mode] < 0) fprintf(stderr, "[SONGS] %s songs not used: %s\n", mode ? "interactive" : "straight", err);
+        if (!have) {
+            have = song_template_load(game_dir, 0, &tmpl, err, sizeof err) ? 1 : -1;
+            if (have < 0) fprintf(stderr, "[SONGS] %s songs unavailable: %s\n", stage ? "stage" : "menu", err);
         }
-        if (have[mode] < 0) { failed++; continue; }
-        SongTemplate *tp = &tmpl[mode];
+        if (have < 0) break;
         snprintf(c->id, sizeof c->id, "%s", found[i].id);
-        if (!file_meta(found[i].path, &size, &mtime) || !song_read_tags(found[i].path, &c->tags)) continue;
+        if (!file_meta(found[i].path, &size, &mtime) || !song_read_tags(found[i].path, &c->tags)) { failed++; continue; }
+        const char *retail_cue = retail[0].id, *custom_cue = NULL;
+        if (stage && found[i].cue[0] == 'r')
+            for (size_t k = 0; k < retail_n; k++)
+                if (!strcmp(found[i].cue + 2, retail[k].id)) { retail_cue = retail[k].id; break; }
+        if (stage && found[i].cue[0] == 'c') {
+            for (int k = 0; k < ncue; k++)
+                if (!strcmp(found[i].cue + 2, cues[k].id) && file_meta(cues[k].path, &cue_size, &cue_mtime)) {
+                    custom_cue = cues[k].path;
+                    break;
+                }
+            if (!custom_cue) fprintf(stderr, "[SONGS] %s: selected Blazin file missing, using %s\n", c->id, retail_cue);
+        }
         snprintf(c->dir, sizeof c->dir, "%s" HOST_SEP "cache" HOST_SEP "songs" HOST_SEP "%s", data_root, c->id);
         snprintf(stamp_path, sizeof stamp_path, "%s" HOST_SEP "stamp.txt", c->dir);
-        snprintf(stamp, sizeof stamp, "v%d t%08x s%lld m%lld %s %s\n", SONG_CONVERT_VERSION, tp->hash, size, mtime,
-                 found[i].interactive ? "interactive" : "straight", found[i].path);
+        snprintf(stamp, sizeof stamp, "v%d t%08x s%lld m%lld %s %s c%lld m%lld %s\n",
+                 SONG_CONVERT_VERSION, tmpl.hash, size, mtime, stage ? "stage" : "menu", found[i].path,
+                 cue_size, cue_mtime, stage ? (custom_cue ? custom_cue : retail_cue) : "");
         FILE *f = fopen(stamp_path, "r");
         if (f) {
             if (!fgets(old, sizeof old, f)) old[0] = 0;
@@ -641,26 +676,34 @@ static void add_custom_songs(const char *data_root, const char *game_dir, int ro
         if (strcmp(old, stamp)) {
             make_dirs(stamp_path);
             remove(stamp_path);
-            fprintf(stderr, "[SONGS] converting %s (%s) ...\n", found[i].path, found[i].interactive ? "interactive" : "straight");
-            if (!song_convert(found[i].path, c->dir, tp, mode, err, sizeof err)) {
+            fprintf(stderr, "[SONGS] converting %s (%s) ...\n", found[i].path, stage ? "stage" : "menu");
+            int ok = stage ? song_convert_stage(found[i].path, c->dir, &tmpl, game_dir, retail_cue, custom_cue, err, sizeof err)
+                           : song_convert(found[i].path, c->dir, &tmpl, 0, err, sizeof err);
+            int cache = ok;
+            if (stage && !ok && (custom_cue || strcmp(retail_cue, retail[0].id))) {
+                fprintf(stderr, "[SONGS] %s: Blazin conversion failed (%s), using %s\n", c->id, err, retail[0].id);
+                ok = song_convert_stage(found[i].path, c->dir, &tmpl, game_dir, retail[0].id, NULL, err, sizeof err);
+            }
+            if (!ok) {
                 fprintf(stderr, "[SONGS] %s not used: %s\n", found[i].path, err);
                 failed++;
                 continue;
             }
-            f = fopen(stamp_path, "w");
-            if (f) { fputs(stamp, f); fclose(f); }
+            if (cache && (f = fopen(stamp_path, "w"))) { fputs(stamp, f); fclose(f); }
             converted++;
         }
-        SongInfo s = { c->id, c->tags.title, c->tags.artist, c->tags.album };
-        g_songs[g_song_count++] = s;
-        song_cursor_register(c->id, c->dir, mode);
+        if (!stage) {
+            SongInfo s = { c->id, c->tags.title, c->tags.artist, c->tags.album };
+            g_songs[g_song_count++] = s;
+        }
+        song_cursor_register(c->id, c->dir, stage);
         g_ncustom++;
+        admitted++;
     }
-    fprintf(stderr, "[SONGS] custom songs: %d file(s) found, %d in the game (%d converted now), %d turned off%s%s\n",
-            nfound, g_ncustom, converted, off, failed ? ", some not usable" : "",
-            nfound > g_ncustom + failed + off ? "; the rest past the room the game has" : "");
-    song_template_free(&tmpl[0]);
-    song_template_free(&tmpl[1]);
+    fprintf(stderr, "[SONGS] %s songs: %d found, %d admitted (%d converted), %d disabled, %d failed\n",
+            stage ? "stage" : "menu", nfound, admitted, converted, off, failed);
+    if (have > 0) song_template_free(&tmpl);
+    free(cues);
     free(found);
 }
 
@@ -672,6 +715,10 @@ void pc_songs_start(const char *data_root, const char *game_dir)
     int added = 0;
 
     g_song_count = 0;
+    g_ncustom = g_stage_first = g_stage_count = 0;
+    g_served_host[0] = 0;
+    if (g_xbox_game_file_redirect != songs_redirect) g_previous_redirect = g_xbox_game_file_redirect;
+    song_cursor_clear();
     if (recomp_settings_get("songs", "restored", 1))
         for (size_t i = 0; i < sizeof k_restored / sizeof k_restored[0]; i++) g_songs[g_song_count++] = k_restored[i];
     {
@@ -705,10 +752,15 @@ void pc_songs_start(const char *data_root, const char *game_dir)
             }
         }
     }
-    if (data_root && *data_root && recomp_settings_get("songs", "custom", 1))
-        add_custom_songs(data_root, game_dir, PC_SONGS_MAX_ROWS - 32 - g_song_count);
+    if (data_root && *data_root && recomp_settings_get("songs", "custom", 1)) {
+        add_custom_songs(data_root, game_dir, SONG_MENU, PC_SONGS_MAX_ROWS - 32 - g_song_count);
+        g_stage_first = g_ncustom;
+        add_custom_songs(data_root, game_dir, SONG_STAGE, SONG_STAGE_ROOM);
+        g_stage_count = g_ncustom - g_stage_first;
+        if (g_ncustom) g_xbox_game_file_redirect = songs_redirect;
+    }
     if (!g_song_count) {
-        fprintf(stderr, "[SONGS] the game's own soundtrack (no extra songs)\n");
+        fprintf(stderr, "[SONGS] the retail Beatbox list (no extra rows)\n");
         return;
     }
     if (!data_root || !*data_root) {
@@ -718,7 +770,6 @@ void pc_songs_start(const char *data_root, const char *game_dir)
     }
 
     snprintf(g_data_root, sizeof g_data_root, "%s", data_root);
-    g_previous_redirect = g_xbox_game_file_redirect;
     g_error[0] = 0;
     if (!source_database(game_dir, source, sizeof source) || !read_all(source, &in, &in_n)) {
         fprintf(stderr, "[SONGS] cannot read %s; playing the game's own soundtrack\n", source);
