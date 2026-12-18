@@ -1044,7 +1044,14 @@ void sub_0001D000(void)
         g_esp += 4;
         return;
     }
-    sub_0001D000_gen();
+    song_cursor_music_event(sub_0001D000_gen);
+}
+extern void sub_00131E90_gen(void);
+void sub_00131E90(void)
+{
+    uint32_t source = MEM32(g_esp + 4);
+    sub_00131E90_gen();
+    song_cursor_effect_copy(source, g_eax);
 }
 extern void sub_00020D70_gen(void);
 void sub_00020D70(void) { song_store_build_playlist(sub_00020D70_gen, 1); }

@@ -60,6 +60,8 @@ static int s_request_wait;          /* frames it has waited for the song to be p
 static uint32_t s_table;            /* the guest table as this file last left it ... */
 static uint32_t s_left[512];        /* ... and its contents */
 static int s_left_n;
+static uint32_t s_stage_effect_source;
+static RECOMP_TLS uint32_t s_effect_event_source;
 
 static double now_ms(void)
 {
@@ -82,6 +84,7 @@ void song_cursor_clear(void)
     s_songs = NULL;
     s_count = 0;
     s_cur = s_bound = -1;
+    s_stage_effect_source = 0;
     s_reload = 1;
 }
 
@@ -187,6 +190,7 @@ static void remember(uint32_t table, int words)
 void song_cursor_map_load(void)
 {
     s_reload = 1;
+    s_stage_effect_source = 0;
     if (s_cur < 0 || !s_table || !same_as_left(s_table)) return;
     const CursorSong *s = &s_songs[s_cur];
     for (int i = 0; i < s->plan.track0 * 2 && i < s_left_n; i++) MEM32(s_table + i * 4) = s->orig[i];
@@ -194,6 +198,29 @@ void song_cursor_map_load(void)
 }
 
 void song_cursor_match_start(void) { s_match++; s_reload = 1; }
+
+/* The fighter effect callback at 0x35740 also sends event 5 during the fight.
+ * The Stage template's jumps interfere with the next Blazin' transition.
+ * Suppress them in the callback's queued copy and let Blazin' drive the music. */
+void song_cursor_music_event(void (*dispatch)(void))
+{
+    uint32_t saved = s_effect_event_source;
+    s_effect_event_source = MEM32(g_esp) == 0x0003580Cu && MEM32(g_esp + 4) == 5 ?
+                            s_stage_effect_source : 0;
+    dispatch();
+    s_effect_event_source = saved;
+}
+
+void song_cursor_effect_copy(uint32_t source, uint32_t queued)
+{
+    if (!queued || !s_effect_event_source || source != s_effect_event_source) return;
+    if (MEM8(queued + 0x19) != 4 || MEM8(queued + 0x39) != 4 ||
+        MEM16(queued + 0x3C) != SONG_STAGE_OUTRO_NODE) return;
+    /* PathFinder completes unrecognized opcodes without executing a command. */
+    MEM8(queued + 0x19) = 0xFF;
+    MEM8(queued + 0x39) = 0xFF;
+    if (trace()) fprintf(stderr, "[SONGS] fighter effect ended, skipped Stage stream jumps\n");
+}
 
 void song_cursor_play_node(uint32_t track)
 {
@@ -210,8 +237,11 @@ void song_cursor_play_node(uint32_t track)
         /* a map set up again over the table this file left (the engine kept it): the same song */
         if (!(same && s_cur >= 0 && s_cur == s_bound)) s_cur = identify(table);
         remember(table, s_cur >= 0 ? s_songs[s_cur].plan.track0 * 2 : 64);
+        s_stage_effect_source = 0;
         if (s_cur >= 0) {
             CursorSong *s = &s_songs[s_cur];
+            if (s->stage && s->plan.stage_effect_event)
+                s_stage_effect_source = map + s->plan.stage_effect_event;
             int resume = s->stage && !s_fresh && s->match && s->match == s_match &&
                          (s->cursor || s->playing >= 0);
             if (!resume) {
