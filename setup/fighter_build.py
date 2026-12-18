@@ -93,14 +93,13 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
             continue
         if key.startswith('retail/'):
             raise ValueError('CAF recipes add independent fighters; retail CAF overrides are not supported')
-        # This restriction belongs to this CAF, not to unrelated enabled packs.
-        # CAF construction owns its body and styles; other fighters keep their
-        # independently validated appearance, behavior and voice adapters.
+        # The CAF adapter owns match behavior. A verified standalone appearance
+        # can opt out of CAF visual construction without changing that behavior.
         if any((group not in ('appearance', 'moveset', 'voice') or value not in catalog.bindings)
-               and not (group in ('voice','ai','intro','victory')
+               and not (group in ('appearance','voice','ai','intro','victory')
                         and value in snapshot['resources'] and 'source' in snapshot['resources'][value])
                for group, value in components.items() if group not in ('caf', 'portrait', 'stats', 'tier')):
-            raise ValueError('CAF recipes currently support retail behavior and optional portraits only: ' + key)
+            raise ValueError('Unsupported resource in CAF fighter: ' + key)
     caf_recipes = {name: load_caf(roots[value['owner']], value['source'], catalog, game)
                    for name, value in caf_sources.items()}
     caf={}
@@ -110,6 +109,11 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
         donor=catalog.bindings[voice]['donor'] if voice in catalog.bindings else item.get('voice_donor')
         if donor is None:raise ValueError('Authored CAF voice needs an explicit retail voice_donor')
         item['audio_core']=catalog.rows[donor]['native_binding']['core_id'];caf[key]=item
+        if row['components']['appearance'] in sourced:
+            if (item.get('outfits') or item.get('face') or item.get('extras', {}).get('atlases')
+                    or 'final_stats' not in item['recipe']):
+                raise ValueError('Standalone CAF appearances require final stats and no CAF visual overrides: ' + key)
+            item['standalone_appearance'] = True
     if any(not 1 <= item['audio_core'] <= 86 for item in caf.values()):
         raise ValueError('CAF voice requires a retail presentation donor')
     appearance_sources = {key: value for key, value in sourced.items() if value['kind'] == 'appearance'}

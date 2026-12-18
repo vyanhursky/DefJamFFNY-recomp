@@ -31,4 +31,4 @@ def test_recipe_rows_explicitly_mark_a_retail_core():
     count,data=encode_rows({'example/fighter':item},report)
     assert count==3
     assert struct.unpack_from('<I',data,R['core'])==(51,)
-    assert all(data[i*RECIPE_STRIDE+R['retail']]==1 for i in range(3))
+    assert all(data[i*RECIPE_STRIDE+R['flags']]==1 for i in range(3))

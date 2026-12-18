@@ -205,9 +205,15 @@ class BehaviorPlan:
                     ai_keys[fighter]=components['ai']
                 if 'intro' in components or 'victory' in components:
                     rig=rig_for(components)
-                    model=catalog.rows[catalog.bindings[components['appearance']]['donor']]['fields']['Model']['symbol']
+                    appearance=appearances.get(components['appearance'])
+                    model=(appearance.donor_model if appearance else
+                           catalog.rows[catalog.bindings[components['appearance']]['donor']]['fields']['Model']['symbol'])
                     nis=Archive(original('assets/nis.viv','nis_sha256'))
                     inherited=Cinematics(unpack(nis.read('assets/IntroExtro.xml')),pins['intro_extro_sha256']).inherit(model,model)
+                    context = {}
+                    if appearance:
+                        context['output_context'] = tuple(unpack(appearance.files[appearance.name + suffix])
+                                                          for suffix in ('.o', '_F.o'))
                     pair={}
                     for role in ('intro','victory'):
                         ref=components.get(role);source=typed.get(ref)
@@ -215,8 +221,12 @@ class BehaviorPlan:
                         token=source['template'] if source else getattr(inherited,role)
                         require(token.startswith('CI_' if role=='intro' else 'CE_'),'CAF cinematic category differs')
                         tracks=source.get('tracks') if source else None
-                        internal='@caf-retail/'+fingerprint([token,rig.pose_sha256,tracks])
-                        cinematic_resources[internal]=dict(template=token,tracks=tracks,rig_sha256=rig.pose_sha256,bone_count=len(rig.rows))
+                        identity = [token, rig.pose_sha256, tracks]
+                        if context:
+                            identity.append(digest(context['output_context'][1]))
+                        internal='@caf-retail/'+fingerprint(identity)
+                        cinematic_resources[internal]=dict(template=token,tracks=tracks,rig_sha256=rig.pose_sha256,
+                                                           bone_count=len(rig.rows), **context)
                         from fighter_timelines import TagTimelines
                         library=TagTimelines(original('audio/animtags.dat','tags_sha256'),pins['tags_sha256'])
                         timeline=library.library.export(library.by_name[token]['events']) if token in library.by_name else None

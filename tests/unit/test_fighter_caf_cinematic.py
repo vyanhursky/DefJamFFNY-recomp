@@ -45,7 +45,8 @@ unsigned defjam_fighter_cpu_film(uint32_t p){(void)p;return current;}
 int defjam_fighter_cpu_range(uint32_t p,uint32_t n){return p>=0x10000 && p<0x60000 && n<=64;}
 int defjam_fighter_events_has(const char*n,unsigned flags){return !strcmp(n,"FV00000")&&!flags;}
 int defjam_fighter_graph_visual(uint32_t v,uint32_t b,const uint8_t*r,unsigned count,const uint32_t*f,const uint32_t*h){
- assert(v==0x200000&&b==94&&count==2&&r[0]==0x10&&r[32]==0x14);
+ assert(v==0x200000&&b==94&&r[0]==0x10);
+ assert(count==(MEM8(v+0xabb4)?2u:1u)&&r[32]==(count==2?0x14:0));
  assert(f&&f[0]==5&&f[1]==15&&h[0]==23&&h[1]==22);return 1;
 }
 int main(int argc,char**argv){
@@ -64,9 +65,9 @@ int main(int argc,char**argv){
  uint32_t e=0x1000,d=0x2000,t=0x8000,v=0x200000;
  MEM32(e+0x24)=0x10010;MEM32(e+0x30)=0x40010;MEM32(e+0x3c)=0x50010;
  MEM32(d+0x88)=t;MEM32(d+0x8c)=2;MEM32(d+0xa4)=1;MEM32(d+0x13c)=0x9000;
- strcpy((char*)memory+t,"CAM_TARGET");strcpy((char*)memory+t+0x2c,"CAM_EYE");MEM32(t+0x24)=0x30010;MEM32(t+0x50)=0x20010;MEM8(v+0xabb4)=1;
+ strcpy((char*)memory+t,"CAM_TARGET");strcpy((char*)memory+t+0x2c,"CAM_EYE");MEM32(t+0x24)=0x30010;MEM32(t+0x50)=0x20010;MEM8(v+0xabb4)=strcmp(argv[4],"standalone")!=0;
  assert(defjam_fighter_film_bind("FV00000",e,v,d));
- MEM8(v+0xabb4)=0;assert(!defjam_fighter_film_bind("FV00000",e,v,d));MEM8(v+0xabb4)=1;
+ MEM8(v+0xabb4)^=1;assert(!defjam_fighter_film_bind("FV00000",e,v,d));MEM8(v+0xabb4)^=1;
  MEM32(e+0x30)=0x10010;assert(!defjam_fighter_film_bind("FV00000",e,v,d));MEM32(e+0x30)=0x40010;
  defjam_fighter_film_release();assert(!defjam_fighter_film_bind("FV00000",e,v,d));return 0;
 }
@@ -123,3 +124,13 @@ def test_camera_constructor_order_keeps_locals_and_export_bindings():
     assert emitted.symbols[2][0].startswith('__AnimationBank:::')
     assert set(emitted.symbols[2:])==set(exports)
     assert source.symbols==local+exports and emitted.payload is payload
+
+def test_caf_film_can_bind_a_validated_standalone_visual(caf_tool, caf_files):
+    proof, archive, digest = caf_files
+    data = bytearray(proof.read_bytes())
+    for at in range(52, len(data), 184):
+        struct.pack_into('<I2II32s', data, at + 128, 2, 5, 15, 1, bytes(32))
+    proof.write_bytes(data)
+    result = subprocess.run([str(caf_tool), str(proof), str(archive), digest, 'standalone'],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
