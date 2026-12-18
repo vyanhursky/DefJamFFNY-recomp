@@ -127,12 +127,22 @@ class Db:
 DRIVER = r'''
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "pc_songs.h"
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "--blazin")) {
+        SongEntry *cues = calloc(SONG_BLAZIN_MAX, sizeof *cues);
+        if (!cues) return 2;
+        int n = song_library_scan(argv[2], SONG_BLAZIN, cues, SONG_BLAZIN_MAX);
+        printf("found %d\n", n);
+        if (n > 0) printf("%s\n", cues[n - 1].path);
+        free(cues);
+        return 0;
+    }
     /* driver in.sod out.sod [entity title artist album]... */
     static const char *const fields[] = { 0, "Title", "Artist", "Album", "Entity" };
-    const char *values[5 * 64];
+    const char *values[5 * PC_SONGS_MAX_ROWS];
     int n = 0, added = 0;
     FILE *f = fopen(argv[1], "rb");
     if (!f) return 2;
@@ -140,7 +150,7 @@ int main(int argc, char **argv)
     unsigned char *in = malloc(len);
     if (fread(in, 1, len, f) != (size_t)len) return 2;
     fclose(f);
-    for (int a = 3; a + 3 < argc && n < 64; a += 4, n++) {
+    for (int a = 3; a + 3 < argc && n < PC_SONGS_MAX_ROWS; a += 4, n++) {
         values[n * 5 + 0] = argv[a + 1];
         values[n * 5 + 1] = argv[a + 1];
         values[n * 5 + 2] = argv[a + 2];
@@ -260,14 +270,26 @@ def test_several_songs_rank_after_retail(writer, tmp_path):
 
 
 def test_a_full_store_of_added_songs(writer, tmp_path):
-    # 32 retail-like rows + 32 added: every added row still ranks after every retail row.
+    # 32 retail-like rows + Holler and 94 custom tracks.
     names = [f'Retail {i:02d}' for i in range(32)]
     before = build_database([dict(name=x, Album='A', Artist='B', Entity=f'r{i}', Unknown=0, Title=x)
                              for i, x in enumerate(names)])
-    extra = [[f'c{i:02d}', f'Custom {i}', 'X', 'Y'] for i in range(32)]
+    extra = [HOLLER] + [[f'c{i:02d}', f'Custom {i}', 'X', 'Y'] for i in range(94)]
     after, count = add(writer, tmp_path, before, *extra)
-    assert count == 32
+    assert count == 95
     check_added(before, after, [e[0] for e in extra])
+
+
+def test_blazin_library_scans_past_the_old_cutoff(writer, tmp_path):
+    cues = tmp_path / "blazin-loops"
+    cues.mkdir()
+    for i in range(4096):
+        (cues / f"cue-{i:04}.wav").touch()
+    result = subprocess.run([str(writer), "--blazin", str(tmp_path)], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    count, last = result.stdout.splitlines()
+    assert count == "found 4096"
+    assert Path(last).name == "cue-4095.wav"
 
 
 def test_users_own_database(writer, tmp_path):

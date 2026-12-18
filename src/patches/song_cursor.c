@@ -36,6 +36,7 @@
 #include "hooks/pc_songs.h"
 #include "hooks/song_library.h"
 #include "song_cursor.h"
+#include "song_store.h"
 
 #define CTX_PTR   0x3AD928u
 #define MAX_SONGS (PC_SONGS_MAX_ROWS + SONG_STAGE_ROOM)
@@ -320,8 +321,8 @@ void song_cursor_game_tick(void)
     test_schedule();
     int what = s_request;
     if (!what) return;
-    uint32_t mode = MEM32(0x340374), count = MEM32(0x33E9DC), state = MEM32(0x340398), loading = MEM32(0x3407B4);
-    if (!MEM8(0x33E794) || !count || count > 64 || (mode != 1 && mode != 2)) {
+    uint32_t mode = MEM32(0x340374), count = song_playlist_count(), state = MEM32(0x340398), loading = MEM32(0x3407B4);
+    if (!MEM8(0x33E794) || !count || (mode != 1 && mode != 2)) {
         s_request = 0;
         s_request_wait = 0;
         fprintf(stderr, "[SONGS] shortcut: no music playlist playing (mode %u, %u songs)\n", mode, count);
@@ -337,11 +338,7 @@ void song_cursor_game_tick(void)
     }
     s_request = 0;
     s_request_wait = 0;
-    uint32_t idx = MEM32(0x33EC94) % count;
-    int hold = MEM8(0x33EC90) != 0;
-    if (what == SONG_REQUEST_SKIP && hold) idx = (idx + 1) % count;            /* the machine will not */
-    if (what == SONG_REQUEST_RESTART && !hold) idx = (idx + count - 1) % count; /* it moves on by one */
-    MEM32(0x33EC94) = idx;
+    MEM32(0x33EC94) = song_playlist_shortcut_index(what == SONG_REQUEST_SKIP, MEM8(0x33EC90) != 0);
     MEMF(0x33E790) = MEMF(0x33EC40) + 1.0f;
     MEM32(0x340398) = 2;
     s_fresh = 1;

@@ -1047,13 +1047,17 @@ void sub_0001D000(void)
     sub_0001D000_gen();
 }
 extern void sub_00020D70_gen(void);
-/* With songs added, the shuffled list is the ordered one shuffled on the host: the game's own
- * shuffle keeps 36 songs in a stack array. */
-void sub_00020D70(void) { song_store_build_playlist(song_store_active() ? sub_00020C40_gen : sub_00020D70_gen, 1); }
+void sub_00020D70(void) { song_store_build_playlist(sub_00020D70_gen, 1); }
 extern void sub_0004FD80_gen(void);
 void sub_0004FD80(void) { song_jukebox_build(sub_0004FD80_gen); }
 extern void sub_00050E00_gen(void);
-void sub_00050E00(void) { song_jukebox_enable(sub_00050E00_gen); }
+void sub_00050E00(void) { song_jukebox_edit(sub_00050E00_gen, SONG_JUKEBOX_ENABLE); }
+extern void sub_00051140_gen(void);
+void sub_00051140(void) { song_jukebox_edit(sub_00051140_gen, SONG_JUKEBOX_DISABLE); }
+extern void sub_00050A00_gen(void);
+void sub_00050A00(void) { song_jukebox_edit(sub_00050A00_gen, SONG_JUKEBOX_UP); }
+extern void sub_000505C0_gen(void);
+void sub_000505C0(void) { song_jukebox_edit(sub_000505C0_gen, SONG_JUKEBOX_DOWN); }
 extern void sub_0004EEC0_gen(void);
 void sub_0004EEC0(void) { song_jukebox_play(sub_0004EEC0_gen); }
 /* The music engine's song names: 36 fixed slots in the game, room for every song here
@@ -1068,6 +1072,10 @@ void sub_0003CFF0(void)
     song_store_set_playlist(sub_0003CFF0_gen);
     song_store_playlist_built();
 }
+void sub_0003D060_enter(void) { song_playlist_tick(); }
+void sub_0003CF70_enter(void) { song_playlist_frontend_start(); }
+extern void sub_00049310_gen(void);
+void sub_00049310(void) { song_playlist_frontend_stop(sub_00049310_gen); }
 extern void sub_000D7BF0_gen(void);
 void sub_000D7BF0(void)
 {
