@@ -69,6 +69,24 @@ static char s_written[16384];                                     /* the state f
 static uint32_t s_rotate;
 
 static int on_count(uint32_t store);
+static int prepare_stage_info(void);
+
+static void write_name(uint32_t dest, size_t size, const char *name)
+{
+    size_t i = 0;
+    while (i + 1 < size && name && name[i]) { MEM8(dest + i) = (uint8_t)name[i]; i++; }
+    MEM8(dest + i) = 0;
+}
+
+static int menu_custom(uint32_t name)
+{
+    char id[16];
+    if (!name || MEM8(name) != 'u') return 0;
+    int i = 0;
+    for (; i < 15 && MEM8(name + i); i++) id[i] = (char)MEM8(name + i);
+    id[i] = 0;
+    return pc_songs_is_menu_custom(id);
+}
 
 static int trace(void)
 {
@@ -403,6 +421,26 @@ void song_store_build_playlist(void (*builder)(void), int shuffled)
 {
     uint32_t esp0 = g_esp, ret = MEM32(esp0), out = MEM32(esp0 + 4), count_at = MEM32(esp0 + 8);
     uint32_t frame = esp0 - 0x240, list = frame + 0x20, n, names[CAP + 1], take, start;
+    int battle = ret == 0x0001F48Bu || ret == 0x0001F8AEu || ret == 0x0001F8B5u;
+    if (battle && prepare_stage_info()) {
+        n = (uint32_t)pc_songs_stage_count();
+        if (n > PLAYLIST_CAP) n = PLAYLIST_CAP;
+        uint32_t i = 0, args[] = {16, ALLOC_TAG, 0};
+        for (; i < n; i++) {
+            names[i] = guest_call(sub_00029680, 0, 3, args);
+            if (!names[i]) break;
+            write_name(names[i], 16, pc_songs_stage_field((int)i, 0));
+        }
+        if (i == n) {
+            for (i = 0; i < n; i++) MEM32(out + i * 4) = names[i];
+            MEM32(out + n * 4) = 0;
+            MEM32(count_at) = n;
+            g_esp = esp0 + 12;
+            if (trace()) fprintf(stderr, "[SONGS] stage playlist: %u custom songs\n", n);
+            return;
+        }
+        while (i) guest_call(sub_00029740, 0, 1, &names[--i]);
+    }
     if (!s_active) { builder(); return; }
     MEM32(frame) = ret;
     MEM32(frame + 4) = list;
@@ -412,8 +450,14 @@ void song_store_build_playlist(void (*builder)(void), int shuffled)
     builder();
     n = MEM32(frame + 0x10);
     if (n > CAP) n = CAP;
-    for (uint32_t i = 0; i < n; i++) names[i] = MEM32(list + i * 4);
     g_esp = esp0 + 12;                       /* as the builder's own ret 8 leaves it */
+    uint32_t retained = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t name = MEM32(list + i * 4);
+        if (battle && menu_custom(name)) guest_call(sub_00029740, 0, 1, &name);
+        else names[retained++] = name;
+    }
+    n = retained;
     if (shuffled)                            /* the game's shuffle, on the host (sub_00020D70 keeps 36) */
         for (uint32_t i = n; i > 1; i--) {
             uint32_t j = (uint32_t)rand() % i, x = names[i - 1];
@@ -626,6 +670,24 @@ void song_jukebox_enable(void (*original)(void))
 extern void sub_0002A770(void);         /* the game's rand() */
 
 static uint32_t s_info_more;            /* entries INFO_FIXED.. */
+static uint32_t s_stage_info;
+
+static int prepare_stage_info(void)
+{
+    int count = pc_songs_stage_count();
+    if (!count) return 0;
+    if (s_stage_info) return 1;
+    uint32_t args[] = { (uint32_t)count * INFO_SIZE, ALLOC_TAG, 0 };
+    s_stage_info = guest_call(sub_00029680, 0, 3, args);
+    if (!s_stage_info) return 0;
+    for (int i = 0; i < count; i++) {
+        uint32_t at = s_stage_info + (uint32_t)i * INFO_SIZE;
+        static const uint32_t offsets[] = { 0, 0x10, 0x40, 0x70 };
+        for (int k = 0; k < 4; k++)
+            write_name(at + offsets[k], k ? 48 : 16, pc_songs_stage_field(i, k));
+    }
+    return 1;
+}
 
 static uint32_t info_entry(uint32_t i)
 {
@@ -672,8 +734,15 @@ void song_info_find(void)
     for (uint32_t i = 0; i < n && want; i++) {
         uint32_t e = info_entry(i), k = 0;
         if (!e) break;
-        while (MEM8(e + k) == MEM8(want + k) && MEM8(e + k) && k < 0x10) k++;
+        while (k < 0x10 && MEM8(e + k) == MEM8(want + k) && MEM8(e + k)) k++;
         if (k < 0x10 && MEM8(e + k) == MEM8(want + k)) { g_eax = e; break; }
+    }
+    if (!g_eax && want && s_stage_info && MEM8(want) == 's') {
+        for (int i = 0; i < pc_songs_stage_count(); i++) {
+            uint32_t e = s_stage_info + (uint32_t)i * INFO_SIZE, k = 0;
+            while (k < 0x10 && MEM8(e + k) == MEM8(want + k) && MEM8(e + k)) k++;
+            if (k < 0x10 && MEM8(e + k) == MEM8(want + k)) { g_eax = e; break; }
+        }
     }
     g_esp += 4;                                      /* ret */
 }
@@ -683,8 +752,22 @@ void song_info_before_random(void)
     /* The game's pick is rand() % count over its own table; with more than 36 the same pick is
      * made here (the same rand() call) and handed to it as the entry to use. 0x340540 set: the
      * function returns before it picks. */
-    uint32_t n = MEM32(INFO_COUNT);
-    if (n <= INFO_FIXED || MEM32(g_esp + 4) || MEM8(0x340540)) return;
+    uint32_t n = MEM32(INFO_COUNT), mode = MEM32(g_esp + 12);
+    if (!n || MEM32(g_esp + 4) || MEM8(0x340540)) return;
+    int battle = mode == 1 || mode == 2;
+    if (battle) {
+        uint32_t eligible[INFO_CAP], count = 0;
+        for (uint32_t i = 0; i < n && i < INFO_CAP; i++) {
+            uint32_t e = info_entry(i);
+            if (e && !menu_custom(e)) eligible[count++] = e;
+        }
+        if (count && count != n) {
+            uint32_t r = guest_call(sub_0002A770, 0, 0, NULL);
+            MEM32(g_esp + 4) = eligible[r % count];
+            return;
+        }
+    }
+    if (n <= INFO_FIXED) return;
     uint32_t r = guest_call(sub_0002A770, 0, 0, NULL);
     uint32_t e = info_entry(r % n);
     MEM32(g_esp + 4) = e ? e : INFO_BASE;

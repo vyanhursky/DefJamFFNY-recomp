@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
+#include <cstdio>
 #include <mutex>
 #include <thread>
 #if defined(_WIN32)
@@ -103,6 +104,25 @@ static std::string narrow(const wchar_t *s)
     a.resize(n - 1);
     return a;
 }
+
+static bool open_explorer_folder(const fs::path &path)
+{
+    std::error_code ec;
+    const std::wstring folder = fs::absolute(path, ec).lexically_normal().make_preferred().native();
+    if (ec || folder.empty())
+        return false;
+
+    SHELLEXECUTEINFOW request{};
+    request.cbSize = sizeof(request);
+    request.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+    request.lpVerb = L"open";
+    request.lpFile = folder.c_str();
+    request.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&request))
+        return true;
+    fprintf(stderr, "[UI] File Explorer could not open folder (Windows error %lu)\n", GetLastError());
+    return false;
+}
 #else
 static bool spawn_detached(const std::string &program, std::vector<std::string> args)
 {
@@ -192,7 +212,7 @@ bool open_path(const std::string &path, bool reveal)
     std::error_code ec;
     if (!url && !fs::exists(fs::u8path(path), ec))
     {
-        status = "Path is unavailable: " + path + ". Use Copy path in Maintenance.";
+        status = "Path is unavailable: " + path;
         return false;
     }
     bool ok = false;
@@ -203,6 +223,8 @@ bool open_path(const std::string &path, bool reveal)
         ok = (INT_PTR)ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL) >
              32;
     }
+    else if (!url && fs::is_directory(fs::u8path(path), ec))
+        ok = open_explorer_folder(fs::u8path(path));
     else
         ok = (INT_PTR)ShellExecuteW(nullptr, L"open", wide(path).c_str(), nullptr, nullptr, SW_SHOWNORMAL) >
              32;
@@ -213,8 +235,10 @@ bool open_path(const std::string &path, bool reveal)
     std::string target = reveal ? path_utf8(fs::u8path(path).parent_path()) : path;
     ok = spawn_detached("xdg-open", {"xdg-open", target});
 #endif
-    status = ok ? "Requested opening: " + path
-                : "Could not open: " + path + ". Use Copy path, or open it in Desktop Mode.";
+    status = ok ? "Requested opening: " + path : "Could not open: " + path;
+#if defined(__linux__)
+    if (!ok) status += ". Try opening it in Desktop Mode.";
+#endif
     return ok;
 }
 static fs::path setup_note()
