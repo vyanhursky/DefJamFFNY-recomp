@@ -400,12 +400,10 @@ static void face_trace(uint32_t visual,uint32_t participant) {
     }
 }
 static uint32_t construct_caf(uint32_t service,uint32_t participant,const uint8_t *row,uint32_t profile) {
-    if(participant>=4 || !MEM32(service+0x1A9C)) stop("native CAF contexts are unavailable");
     /* Original service owns four 0x1c contexts and destroys each through63770.
      * Use that same lifetime; never borrow another player's profile object. */
     uint32_t contexts=MEM32(service+0x1A9C);
-    if(MEM32(contexts-4)!=4 || (s_service && s_service!=service)) stop("native CAF context owner differs");
-    s_service=service;
+    if(!contexts || MEM32(contexts-4)!=4) stop("native CAF context owner differs");
     uint32_t context=contexts+participant*0x1c;
     if(MEM8(context)) guest_call(sub_00063770,context,0,NULL);
     /* 62960 installs the single-preview 1.5 MiB arena. Match CAFs use
@@ -483,9 +481,9 @@ void defjam_fighter_caf_participant(uint32_t service,uint32_t participant,uint32
     uint32_t outfit=confirmed_outfit(participant,selection);
     const uint8_t *row=recipe_row(selection,outfit);
     if(!row) return;
+    if(participant>=4 || (s_service && s_service!=service)) stop("CAF participant owner differs");
+    s_service=service;
     if(row[CAF_ROW_FLAGS]&CAF_FLAG_STANDALONE_APPEARANCE) {
-        if(participant>=4 || (s_service && s_service!=service)) stop("standalone appearance owner differs");
-        s_service=service;
         s_recipes[participant]=row;
         apply_final_stats(service,participant,row);
         fprintf(stderr,"[FIGHTERS] CAF behavior with standalone appearance participant=%u logical=%u core=%u\n",

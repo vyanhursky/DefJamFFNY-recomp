@@ -114,7 +114,7 @@ class RetailCatalog:
                 check(binding_window, 'outfit-parent', 'Standalone outfits require the participant binding window')
                 check(parent not in caf or (caf[parent].get('standalone_appearance')
                                              and caf.get(identifier, {}).get('standalone_appearance')),
-                      'outfit-parent', 'Separate CAF outfit records require standalone appearances')
+                      'outfit-parent', 'CAF parents use their recipe outfit adapter unless both records have standalone appearances')
         appearances = {} if appearances is None else appearances
         check(type(appearances) is dict, 'native-resource', 'Expected validated appearance resources')
         from fighter_appearance import Appearance
