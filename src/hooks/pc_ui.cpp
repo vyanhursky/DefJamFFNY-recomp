@@ -272,6 +272,7 @@ static const char *friendly(const char *section, const char *key)
         {"ui", "overlay_pad", "Open PC settings (controller shortcut)"},
         {"ui", "overlay_key", "Open PC settings (keyboard shortcut)"},
         {"debug", "record", "Record a diagnostic session"},
+        {"debug", "performance_report", "Report detail"},
         {"debug", "mark_key", "Mark key"},
         {"debug", "mark_pad", "Mark pad buttons"},
         {"debug", "record_fps", "Pictures kept a second"},
@@ -1724,23 +1725,6 @@ static void page_performance(UiMode mode)
 {
     ImGui::SeparatorText("Performance reporting");
     settings_group("debug", {"performance_report"});
-    ImGui::TextWrapped("Turn on Timings or Detailed, then restart the game. Press F9 or hold View and left-stick click "
-                       "after a slowdown to save that moment. Detailed includes the last 30 seconds of frame data.");
-    ImGui::TextWrapped("Reports contain timing, settings and hardware information. They stay on this device until "
-                       "you choose to attach a JSON file to an issue.");
-#if !defined(DEFJAM_APP)
-    if (mode == UI_OVERLAY && recorder_performance_on()) {
-        char status[160];
-        if (ImGui::Button("Save marked report")) recorder_mark("overlay");
-        ui_target("performance.mark");
-        ImGui::SameLine();
-        recorder_status(status, sizeof status);
-        ImGui::TextWrapped("%s", status);
-    }
-#else
-    (void)mode;
-#endif
-
     auto folder = pcui::fs::u8path(pcui::folder_path(pcui::Folder::Data)) / "performance-reports";
     std::error_code ec;
     ImGui::BeginDisabled(!pcui::fs::is_directory(folder, ec));
@@ -1749,6 +1733,22 @@ static void page_performance(UiMode mode)
     ui_target("performance.folder");
     ImGui::EndDisabled();
     item_tooltip("Attach marked.json for a moment you marked, stall.json for a detected stall, or latest.json for recent play.");
+#if !defined(DEFJAM_APP)
+    if (mode == UI_OVERLAY && recorder_performance_on()) {
+        char status[160];
+        ImGui::SameLine();
+        if (ImGui::Button("Save marked report")) recorder_mark("overlay");
+        ui_target("performance.mark");
+        recorder_status(status, sizeof status);
+        ImGui::TextWrapped("%s", status);
+    }
+#else
+    (void)mode;
+#endif
+
+    ImGui::TextWrapped("Restart the game after changing this setting. Press F9 or hold View and click the left stick "
+                       "after a slowdown. Detailed includes up to 30 seconds of frame data.");
+    ImGui::TextWrapped("Your reports stay on this device. Review the JSON file before attaching it to an issue.");
 }
 
 static void page_debug(UiMode mode)

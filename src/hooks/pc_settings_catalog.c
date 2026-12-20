@@ -32,7 +32,7 @@ static const char *const k_msaa[] = { "off", "2x", "4x", "8x", NULL };
 static const char *const k_ws_hud[] = { "auto", "edges", "centered", NULL };
 static const char *const k_ws_cutscenes[] = { "authored", "fill", NULL };
 static const char *const k_ws_fill[] = { "blur", "black", NULL };
-static const char *const k_performance_report[] = { "off", "timings", "detailed", NULL };
+static const char *const k_performance_report[] = { "Off", "Timings", "Detailed", NULL };
 
 static RecompSetting g_display_settings[] = {
     { "textures", "enabled", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, NULL, RECOMP_SETTING_RESTART,
