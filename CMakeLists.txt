@@ -226,7 +226,10 @@ if(DEFJAM_BUILD_GAME)
         # the crash report can name the one that faulted.
         set_target_properties(${PROJECT_NAME} PROPERTIES ENABLE_EXPORTS ON)
     endif()
-    target_compile_definitions(${PROJECT_NAME} PRIVATE DEFJAM_VERSION=\"${PROJECT_VERSION}\")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+        DEFJAM_VERSION=\"${PROJECT_VERSION}\"
+        DEFJAM_REPORT_SOURCE=\"${DEFJAM_REPORT_SOURCE}\"
+        DEFJAM_REPORT_TOOLKIT=\"${DEFJAM_REPORT_TOOLKIT}\")
     if(DEFJAM_MOD_WIDE)
         target_compile_definitions(${PROJECT_NAME} PRIVATE DEFJAM_MOD_WIDE=1)
     endif()

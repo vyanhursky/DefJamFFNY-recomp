@@ -18,6 +18,7 @@
 #include "recomp_settings.h"
 #include "input_map.h"
 #include "pc_debug.h"
+#include "pc_settings.h"
 #include "recorder.h"
 
 #if !defined(_WIN32)
@@ -30,6 +31,50 @@
 #ifndef DEFJAM_VERSION
 #define DEFJAM_VERSION "unknown"
 #endif
+#ifndef DEFJAM_REPORT_SOURCE
+#define DEFJAM_REPORT_SOURCE ""
+#endif
+#ifndef DEFJAM_REPORT_TOOLKIT
+#define DEFJAM_REPORT_TOOLKIT ""
+#endif
+
+static void performance_settings(RecorderPerformanceSettings *settings, char *compiler, size_t size)
+{
+#if defined(__clang__)
+    snprintf(compiler, size, "Clang %d.%d.%d", __clang_major__, __clang_minor__, __clang_patchlevel__);
+#elif defined(_MSC_VER)
+    snprintf(compiler, size, "MSVC %d.%02d", _MSC_VER / 100, _MSC_VER % 100);
+#elif defined(__GNUC__)
+    snprintf(compiler, size, "GCC %d.%d.%d", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
+#else
+    snprintf(compiler, size, "unknown");
+#endif
+    settings->compiler = compiler;
+    settings->source_commit = DEFJAM_REPORT_SOURCE;
+    settings->toolkit_commit = DEFJAM_REPORT_TOOLKIT;
+#if defined(_WIN32)
+    {
+        SYSTEM_INFO info;
+        GetSystemInfo(&info);
+        settings->logical_cpus = (int)info.dwNumberOfProcessors;
+    }
+#else
+    {
+        long online = sysconf(_SC_NPROCESSORS_ONLN);
+        settings->logical_cpus = online > 0 ? (int)online : 0;
+    }
+#endif
+    settings->render_scale = recomp_settings_get("display", "render_scale", 2);
+    settings->msaa = 1 << recomp_settings_get("display", "msaa", 0);
+    settings->anisotropy = 1 << recomp_settings_get("display", "anisotropy", 0);
+    settings->aspect = recomp_settings_get("display", "aspect", 2);
+    settings->filter = recomp_settings_get("display", "filter", 0);
+    settings->texture_mips = recomp_settings_get("display", "texture_mips", 0);
+    settings->vsync = recomp_settings_get("display", "vsync", 1);
+    settings->fullscreen = recomp_settings_get("display", "fullscreen", 0);
+    settings->replacements = recomp_settings_get("textures", "enabled", 0);
+    settings->cache_mb = recomp_settings_get("textures", "cache_mb", 2048);
+}
 
 extern ptrdiff_t g_xbox_mem_offset;
 #define GUEST_RAM_BYTES 0x04000000u     /* the console's 64 MB, guest addresses 0 up */
@@ -123,26 +168,19 @@ static char *settings_json(void)
     return out;
 }
 
-void pc_debug_start(const char *log_path, int force)
+void pc_debug_start(const char *log_path, int force, const char *data_root)
 {
     RecorderConfig cfg;
     char log[1024] = "", key[RECOMP_SETTING_TEXT_MAX], audio[1024] = "", build[160];
     const char *pcm = getenv("RECOMP_APU_PCM");
+    int mode = recomp_settings_get("debug", "performance_report", RECORDER_PERFORMANCE_OFF);
     int vk, record_audio;
     char *json;
 
-    if (!force && !recomp_settings_get("debug", "record", 0))
+    if (!mode && !force && !recomp_settings_get("debug", "record", 0))
         return;
-    if (log_path && *log_path)
-        snprintf(log, sizeof log, "%s", log_path);
-    else
-        stderr_file(log, sizeof log);
     recomp_settings_get_text("debug", "mark_key", key, sizeof key, "F9");
     vk = xbox_InputMap_KeyFromName(key);
-    record_audio = recomp_settings_get("debug", "record_audio", 1);
-    /* The probes are read-only (docs/09-testing-harness.md); they give bundles the fighters and the match. */
-    if (recomp_settings_get("debug", "record_game_state", 1) && !getenv("RECOMP_TEST_OBSERVATIONS"))
-        _putenv_s("RECOMP_TEST_OBSERVATIONS", "1");
 #if defined(_WIN32)
     snprintf(build, sizeof build, "%s windows-x64", DEFJAM_VERSION);
 #elif defined(__APPLE__)
@@ -150,10 +188,44 @@ void pc_debug_start(const char *log_path, int force)
 #else
     snprintf(build, sizeof build, "%s linux", DEFJAM_VERSION);
 #endif
-    json = settings_json();
-
     memset(&cfg, 0, sizeof cfg);
     cfg.enabled = 1;
+    cfg.build = build;
+    cfg.mark_vk = vk > 0 ? vk : 0x78;   /* VK_F9 */
+    cfg.mark_key_name = vk > 0 ? key : "F9";
+    if (mode) {
+        char parent[4096];
+        char compiler[64];
+        if (!data_root || !*data_root) {
+            const char *path = pc_settings_path();
+            const char *slash = strrchr(path, '/');
+#if defined(_WIN32)
+            const char *backslash = strrchr(path, '\\');
+            if (backslash && (!slash || backslash > slash)) slash = backslash;
+#endif
+            if (slash) {
+                snprintf(parent, sizeof parent, "%.*s", (int)(slash - path + 1), path);
+                data_root = parent;
+            }
+        }
+        cfg.root = data_root && *data_root ? data_root : ".";
+        cfg.performance_mode = (RecorderPerformanceMode)mode;
+        performance_settings(&cfg.performance_settings, compiler, sizeof compiler);
+        if (!recorder_init(&cfg))
+            fprintf(stderr, "[PERFORMANCE] Could not start reporting in the data folder\n");
+        return;
+    }
+
+    if (log_path && *log_path)
+        snprintf(log, sizeof log, "%s", log_path);
+    else
+        stderr_file(log, sizeof log);
+    record_audio = recomp_settings_get("debug", "record_audio", 1);
+    /* The probes are read-only (docs/09-testing-harness.md); they give bundles the fighters and the match. */
+    if (recomp_settings_get("debug", "record_game_state", 1) && !getenv("RECOMP_TEST_OBSERVATIONS"))
+        _putenv_s("RECOMP_TEST_OBSERVATIONS", "1");
+    json = settings_json();
+
     cfg.root = "logs";
     cfg.video_fps = recomp_settings_get("debug", "record_fps", 10);
     cfg.ring_seconds = recomp_settings_get("debug", "record_seconds", 30);
@@ -169,10 +241,7 @@ void pc_debug_start(const char *log_path, int force)
     cfg.log_path = log[0] ? log : NULL;
     /* A caller that already captures the audio keeps its file; the recorder reads it. */
     cfg.audio_path = pcm && *pcm ? pcm : NULL;
-    cfg.build = build;
     cfg.settings_json = json;
-    cfg.mark_vk = vk > 0 ? vk : 0x78;   /* VK_F9 */
-    cfg.mark_key_name = vk > 0 ? key : "F9";
 #if !defined(_WIN32)
     cfg.stall_probe_ms = hitch_probe_ms();
     cfg.stall_probe = guest_turn_probe;

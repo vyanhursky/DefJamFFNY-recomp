@@ -51,6 +51,66 @@ static void deliver_late(int all)
     }
 }
 
+static int wait_report(const char *name)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", recorder_session_dir(), name);
+    for (int tries = 0; tries < 100; tries++) {
+        FILE *report = fopen(path, "rb");
+        if (report) {
+            fclose(report);
+            return 1;
+        }
+        nap(50);
+    }
+    return 0;
+}
+
+static int player_report(const char *root, int detailed)
+{
+    RecorderConfig config = {0};
+    RecorderFrameIn frame = {0};
+    config.enabled = 1;
+    config.root = root;
+    config.build = "test-build";
+    config.performance_mode = detailed ? RECORDER_PERFORMANCE_DETAILED : RECORDER_PERFORMANCE_TIMINGS;
+    config.performance_settings.render_scale = 3;
+    config.performance_settings.compiler = "test compiler";
+    config.performance_settings.source_commit = "0123456789abcdef0123456789abcdef01234567";
+    config.performance_settings.toolkit_commit = "PRIVATE PATH";
+    config.settings_json = "{\"private\":\"DO NOT EXPORT settings\"}";
+    config.log_path = "DO NOT EXPORT log";
+    config.audio_path = "DO NOT EXPORT audio";
+    config.video_fps = 30;
+    config.guest_ram = 1;
+    if (!recorder_init(&config) || !recorder_performance_on()) return 2;
+    recorder_performance_display(120, 1, 1, 1920, 1080);
+    recorder_performance_adapter(4318, 999, 12345678);
+    frame.step = -1;
+    recorder_frame_begin();
+    recorder_frame_end(&frame);
+    recorder_event_text("fe", "text", "Control.GetScreenInfo(intMain/preStart.swf)");
+    if (!wait_report("startup.json")) return 3;
+    for (int i = 0; i < 20; i++) {
+        nap(3);
+        recorder_frame_begin();
+        frame.draws += 20;
+        frame.step = i / 2 + 1;
+        if (i == 10) frame.audio_dry++;
+        recorder_frame_end(&frame);
+    }
+    recorder_event_text("fe", "text", "DO NOT EXPORT private player name");
+    recorder_set_audio_path("DO NOT EXPORT late audio");
+    recorder_mark("DO NOT EXPORT private mark reason");
+    if (recorder_picture_wanted() || recorder_picture_request()) return 4;
+    if (!wait_report("marked.json")) return 5;
+    if (detailed && !wait_report("stall.json")) return 6;
+    recorder_on_crash_os("DO NOT EXPORT private crash", NULL);
+    printf("%s\n", recorder_session_dir());
+    recorder_shutdown();
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     char log[1024], pcm[1024];
@@ -60,6 +120,9 @@ int main(int argc, char **argv)
     int f, pictures = 0, crash = argc > 2 && !strcmp(argv[2], "crash");
     int late = argc > 2 && !strcmp(argv[2], "async");
     long long sample = 0;
+
+    if (argc > 2 && !strncmp(argv[2], "performance-", 12))
+        return player_report(argv[1], !strcmp(argv[2], "performance-detailed"));
 
     snprintf(log, sizeof log, "%s/fake.log", argv[1]);
     snprintf(pcm, sizeof pcm, "%s/fake.pcm", argv[1]);
@@ -194,6 +257,43 @@ def run(driver, root, *args):
     r = subprocess.run([str(driver), str(root)] + list(args), capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
     return Path(r.stdout.strip().splitlines()[-1]), r.stderr
+
+
+@pytest.mark.parametrize("mode", ["timings", "detailed"])
+def test_player_report_uses_allowlisted_fields_only(driver, tmp_path, mode):
+    session, _ = run(driver, tmp_path, f"performance-{mode}")
+    assert session == tmp_path / "performance-reports"
+    assert not (tmp_path / "sessions").exists()
+    exports = {path.name for path in session.iterdir() if path.suffix != ".tmp"}
+    assert {"startup.json", "marked.json"} <= exports <= {
+        "startup.json", "marked.json", "latest.json", "stall.json",
+    }
+    for filename in exports:
+        text = (session / filename).read_text()
+        assert "DO NOT EXPORT" not in text
+        assert "PRIVATE PATH" not in text
+        assert str(tmp_path) not in text
+        assert json.loads(text)["format"] == "defjam-performance/1"
+    startup = json.loads((session / "startup.json").read_text())
+    marked = json.loads((session / "marked.json").read_text())
+    assert startup["startup"]["press_start_request_ms"] >= startup["startup"]["first_present_ms"] >= 0
+    assert marked["mode"] == mode and marked["trigger"] == "player_mark"
+    assert marked["compiler"] == "test compiler"
+    assert marked["source_commit"] == "0123456789abcdef0123456789abcdef01234567"
+    assert not marked["toolkit_commit"]
+    assert marked["display"]["refresh_hz"] == 120
+    assert marked["hardware"]["gpu_vendor_id"] == 4318
+    assert marked["summary"]["audio_underruns"] == 1
+    assert marked["phases"]["fight"]["step_deltas"]["zero"] > 0
+    assert marked["summary"]["p99_ms"] >= marked["summary"]["p95_ms"] > 0
+    if mode == "detailed":
+        assert len(marked["frames"]) == 21
+        assert all(len(row) == len(marked["frame_columns"]) for row in marked["frames"])
+        stalled = json.loads((session / "stall.json").read_text())
+        assert stalled["trigger"] in ("no_present", "long_frame")
+        assert stalled["trigger_gap_ms"] >= 250
+    else:
+        assert "frames" not in marked
 
 
 @pytest.fixture(scope='module')

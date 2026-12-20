@@ -18,7 +18,7 @@ size_t pc_debug_settings(RecompSetting *out, size_t max);
  * the log this program opened for itself, or NULL when the caller redirected
  * stderr (the file is then looked up). Call after the settings and the
  * launcher, before the audio starts. */
-void pc_debug_start(const char *log_path, int force);
+void pc_debug_start(const char *log_path, int force, const char *data_root);
 
 #ifdef __cplusplus
 }

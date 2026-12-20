@@ -1102,7 +1102,7 @@ void sub_00079FA0(void)
 }
 void sub_001A6A80_enter(void)
 {
-    if (defjam_test_observations_enabled())
+    if (defjam_test_observations_enabled() || recorder_performance_on())
         defjam_test_result(MEM32(g_esp + 4), MEM32(g_esp + 8), MEM32(g_esp + 12));
 }
 
@@ -1689,6 +1689,10 @@ static void funccall_hook(void)
         fprintf(stderr, "[FUNCCALL] %s\n", text);
     /* The play-test recorder keeps every one, with its time (the log stops at 4000). */
     recorder_event_text("fe", "text", text);
+    if (recorder_performance_on() &&
+        (!strncmp(text, "Control.GetScreenInfo(intMain/", sizeof("Control.GetScreenInfo(intMain/") - 1) ||
+         !strncmp(text, "Game.StartMainMenu", sizeof("Game.StartMainMenu") - 1)))
+        defjam_performance_match_end();
     xbox_NoteAnchorEvent(text);
     defjam_unlock_all_on_funccall(text);   /* RECOMP_UNLOCK_ALL, src/patches/dev_unlock.c */
     defjam_fighter_menu_event(text);

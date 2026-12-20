@@ -56,6 +56,10 @@ describe the available controls; ongoing reports belong in Issues.
 
 ## What to include in a report
 
+For stutter, low FPS, freezes or audio lag, use [Performance reporting](#performance-reporting).
+Include the scene or venue, whether the issue started after an update, and the
+display refresh rate, VRR setting and active mod packs.
+
 Give the release/commit, installation route, operating system, CPU/GPU, controller,
 exact steps and relevant textual log lines. Source runs write `logs/run-*.log.err`;
 Setup's **Open logs** opens its current log. Remove personal paths. If a Windows
@@ -66,3 +70,37 @@ The [play-test recorder](playtest-recorder.md) and F9 bundle support local analy
 Raw bundles contain game pictures/audio: keep them local and share only permitted
 textual diagnostics. Do not attach game files, saves, translated code, captures,
 audio or memory dumps. See [Contributing](../CONTRIBUTING.md).
+
+## Performance reporting
+
+Open **Help → Performance reporting** in the launcher or F1 overlay. Choose
+**Timings** for a compact summary or **Detailed** for the same summary plus up
+to 30 seconds of individual frame measurements. Restart the game to begin.
+Reproduce the slowdown and press **F9** (or hold **View** and click the left
+stick by default). You can also use **Save marked report** in the overlay.
+
+Choose **Open report folder** in Help. Review the JSON file and attach it to
+the [relevant issue](https://github.com/vyanhursky/DefJamFFNY-recomp/issues).
+
+| File | When to share it |
+| --- | --- |
+| `marked.json` | You marked the moment after it happened. |
+| `stall.json` | The longest automatically captured gap in this run, from a frame of at least 250 ms or a period of at least two seconds without a present. |
+| `startup.json` | Startup was slow and reached Press Start. |
+| `latest.json` | You want the most recent window or startup did not reach Press Start. The report refreshes while the game runs. |
+
+Files stay in the data folder's `performance-reports` directory through a
+Clean Update. Each file is replaced when another report of that kind is made.
+Copy it before trying a different release or setting. Reporting starts off
+and sends no data automatically. Report files exclude paths, account names,
+raw logs, game files, saves, screenshots, audio, stacks and memory dumps.
+While reporting is enabled, the recorder uses this shareable mode. To use
+the developer media recorder, set Performance reporting to Off.
+
+Summaries show average FPS, 1% low FPS (1000 divided by the mean of the
+slowest 1% of intervals), frame-time percentiles, long-frame counts, fight
+step deltas, audio underruns and texture activity. Startup timing starts
+when the game enables reporting after the launcher. Presentation timings
+measure calls from the game and do not measure when pixels reach the screen
+or the offset between speech and video. Hardware values of zero and timing
+values of −1 indicate unavailable measurements for those fields.

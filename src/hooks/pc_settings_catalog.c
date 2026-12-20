@@ -32,6 +32,7 @@ static const char *const k_msaa[] = { "off", "2x", "4x", "8x", NULL };
 static const char *const k_ws_hud[] = { "auto", "edges", "centered", NULL };
 static const char *const k_ws_cutscenes[] = { "authored", "fill", NULL };
 static const char *const k_ws_fill[] = { "blur", "black", NULL };
+static const char *const k_performance_report[] = { "off", "timings", "detailed", NULL };
 
 static RecompSetting g_display_settings[] = {
     { "textures", "enabled", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, NULL, RECOMP_SETTING_RESTART,
@@ -104,8 +105,7 @@ static RecompSetting g_display_settings[] = {
 size_t pc_debug_settings(RecompSetting *out, size_t max)
 {
     size_t n = 0;
-    if (max < 11) return 0;
-    memset(out, 0, sizeof(*out) * 11);
+    if (max < 12) return 0;
 #define ADD(...) do { RecompSetting s_ = { __VA_ARGS__ }; out[n++] = s_; } while (0)
     ADD("debug", "record", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, "RECOMP_RECORD", RECOMP_SETTING_RESTART,
         "Keep a play-test record of every run under logs/sessions: frame times, events, the sound and the last "
@@ -134,6 +134,9 @@ size_t pc_debug_settings(RecompSetting *out, size_t max)
         "Sessions kept whole; older ones keep their bundles and events only.");
     ADD("debug", "record_guest_ram", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, NULL, RECOMP_SETTING_RESTART,
         "Crash and hang bundles also hold the game's 64 MB of memory, for offline inspection.");
+    ADD("debug", "performance_report", RECOMP_SETTING_ENUM, 0, 0, 0, k_performance_report,
+        "RECOMP_PERFORMANCE_REPORT", RECOMP_SETTING_RESTART,
+        "Timings saves a compact summary. Detailed also includes the recent frame-by-frame measurements.");
 #undef ADD
     return n;
 }

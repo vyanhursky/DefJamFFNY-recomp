@@ -83,6 +83,7 @@
 
 static LONG64 s_step;               /* fight steps since the last match start */
 static LONG s_match;                /* match ordinal in this process */
+static volatile LONG s_performance_step = -1;
 static int s_in_match, s_setup_due, s_over_reported;
 static int s_moved[SLOTS], s_holding[SLOTS];
 static float s_hold_x[SLOTS], s_hold_z[SLOTS], s_path[SLOTS];
@@ -134,6 +135,7 @@ static void end_line(void)
 /* The fight step for the recorder's frame rows; -1 outside a fight or without the probes. */
 long long defjam_test_current_step(void)
 {
+    if (recorder_performance_on()) return InterlockedCompareExchange(&s_performance_step, 0, 0);
     return defjam_test_observations_enabled() && s_in_match ? (long long)s_step : -1;
 }
 
@@ -380,6 +382,7 @@ void defjam_test_crowd_update(void)
  * so the match_start event waits for the first step after it. */
 void defjam_test_match_start(void)
 {
+    if (recorder_performance_on()) InterlockedExchange(&s_performance_step, 0);
     if (!defjam_test_observations_enabled()) return;
     InterlockedIncrement(&s_match);
     draws_report("setup");
@@ -444,6 +447,8 @@ void defjam_test_step(void)
 {
     input_latency_step();
     int slot;
+    if (recorder_performance_on() && s_performance_step >= 0)
+        InterlockedIncrement(&s_performance_step);
     if (!defjam_test_observations_enabled() || !s_in_match) return;
     s_step++;
     controller_lifecycle_step();
@@ -564,8 +569,14 @@ void defjam_test_instant_ko(int slot)
     end_line();
 }
 
+void defjam_performance_match_end(void)
+{
+    if (recorder_performance_on()) InterlockedExchange(&s_performance_step, -1);
+}
+
 void defjam_test_result(uint32_t winners, uint32_t losers, uint32_t code)
 {
+    defjam_performance_match_end();
     if (!defjam_test_observations_enabled() || !s_in_match || !budget()) return;
     begin_line("TEST-EVENT", "result");
     put(",\"code\":%u,\"decisive\":%s,\"draw\":%s,\"time_up\":%s", code & 0xFFFFu,

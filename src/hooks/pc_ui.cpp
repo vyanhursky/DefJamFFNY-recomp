@@ -1720,6 +1720,37 @@ static void page_maintenance(UiMode mode)
 #endif
 }
 
+static void page_performance(UiMode mode)
+{
+    ImGui::SeparatorText("Performance reporting");
+    settings_group("debug", {"performance_report"});
+    ImGui::TextWrapped("Turn on Timings or Detailed, then restart the game. Press F9 or hold View and left-stick click "
+                       "after a slowdown to save that moment. Detailed includes the last 30 seconds of frame data.");
+    ImGui::TextWrapped("Reports contain timing, settings and hardware information. They stay on this device until "
+                       "you choose to attach a JSON file to an issue.");
+#if !defined(DEFJAM_APP)
+    if (mode == UI_OVERLAY && recorder_performance_on()) {
+        char status[160];
+        if (ImGui::Button("Save marked report")) recorder_mark("overlay");
+        ui_target("performance.mark");
+        ImGui::SameLine();
+        recorder_status(status, sizeof status);
+        ImGui::TextWrapped("%s", status);
+    }
+#else
+    (void)mode;
+#endif
+
+    auto folder = pcui::fs::u8path(pcui::folder_path(pcui::Folder::Data)) / "performance-reports";
+    std::error_code ec;
+    ImGui::BeginDisabled(!pcui::fs::is_directory(folder, ec));
+    if (ImGui::Button("Open report folder"))
+        pcui::open_path(pcui::path_utf8(folder), false);
+    ui_target("performance.folder");
+    ImGui::EndDisabled();
+    item_tooltip("Attach marked.json for a moment you marked, stall.json for a detected stall, or latest.json for recent play.");
+}
+
 static void page_debug(UiMode mode)
 {
     ImGui::SeparatorText("Developer tools");
@@ -1741,14 +1772,16 @@ static void page_debug(UiMode mode)
 #if !defined(DEFJAM_APP)
     if (mode == UI_OVERLAY) {
         char status[1024];
-        recorder_status(status, sizeof status);
-        ImGui::SeparatorText("This run");
-        ImGui::TextWrapped("%s", status);
-        if (recorder_on()) {
-            if (ImGui::Button("Mark a bug here")) recorder_mark("overlay");
-            item_tooltip("Saves the last seconds of play, from before the overlay was opened, as a bug bundle.");
-        } else {
-            ImGui::TextDisabled("Turn recording on above and restart the game to record.");
+        if (!recorder_performance_on()) {
+            recorder_status(status, sizeof status);
+            ImGui::SeparatorText("This run");
+            ImGui::TextWrapped("%s", status);
+            if (recorder_on()) {
+                if (ImGui::Button("Mark a bug here")) recorder_mark("overlay");
+                item_tooltip("Saves the last seconds of play, from before the overlay was opened, as a bug bundle.");
+            } else {
+                ImGui::TextDisabled("Turn recording on above and restart the game to record.");
+            }
         }
 
         /* Story scenes through the game's developer module (src/hooks/dev_module.c, scene_launcher.c). */
@@ -2519,6 +2552,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
             ImGui::TextWrapped("To reopen a skipped launcher, hold Shift or both shoulder buttons at startup, or use --launcher. Steam shortcuts open the launcher unless you choose to skip it.");
             break;
         case 7:
+            page_performance(mode);
             page_maintenance(mode);
             if (ImGui::CollapsingHeader("Developer diagnostics")) page_debug(mode);
             break;
