@@ -76,8 +76,9 @@ audio or memory dumps. See [Contributing](../CONTRIBUTING.md).
 Open **Help → Performance reporting** in the launcher or F1 overlay. Choose
 **Timings** for a compact summary or **Detailed** for the same summary plus up
 to 30 seconds of individual frame measurements. Restart the game to begin.
-Reproduce the slowdown and press **F9** (or hold **View** and click the left
-stick by default). You can also use **Save marked report** in the overlay.
+After reproducing the slowdown, open **F1 → Help → Save marked report**.
+The performance report action is available from the in-game settings with a
+keyboard or controller.
 
 Choose **Open report folder** in Help. Review the JSON file and attach it to
 the [relevant issue](https://github.com/vyanhursky/DefJamFFNY-recomp/issues).
@@ -94,8 +95,8 @@ Clean Update. Each file is replaced when another report of that kind is made.
 Copy it before trying a different release or setting. Reporting starts off
 and sends no data automatically. Report files exclude paths, account names,
 raw logs, game files, saves, screenshots, audio, stacks and memory dumps.
-While reporting is enabled, the recorder uses this shareable mode. To use
-the developer media recorder, set Performance reporting to Off.
+You can also enable the developer media recorder in the same run. Its
+configured mark key and pad shortcut still save developer bug bundles.
 
 Summaries show average FPS, 1% low FPS (1000 divided by the mean of the
 slowest 1% of intervals), frame-time percentiles, long-frame counts, fight

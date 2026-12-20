@@ -58,6 +58,7 @@ typedef struct RecorderConfig {
     int stall_probe_ms;
     int (*stall_probe)(char *holder, size_t holder_size, char *all, size_t all_size);
     RecorderPerformanceMode performance_mode;
+    const char *performance_root; /* data folder for shareable reports */
     RecorderPerformanceSettings performance_settings;
 } RecorderConfig;
 
@@ -77,12 +78,15 @@ typedef struct RecorderFrameIn {
     unsigned long long tex_upload_bytes;
     uint32_t tex_cached;
     unsigned long long tex_cache_bytes, hd_cache_bytes;
+    long long performance_step; /* independent of the developer telemetry */
 } RecorderFrameIn;
 
 /* Make a session folder, start the worker. Returns 1 when recording. */
 int  recorder_init(const RecorderConfig *cfg);
 int  recorder_on(void);
 int  recorder_performance_on(void);
+void recorder_performance_mark(void);
+void recorder_performance_status(char *out, size_t size);
 /* Numeric host display and adapter information. Zero means unavailable. */
 void recorder_performance_display(unsigned hz, int fullscreen, int display_paced,
                                   int width, int height);

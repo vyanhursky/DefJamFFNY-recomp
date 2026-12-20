@@ -135,8 +135,12 @@ static void end_line(void)
 /* The fight step for the recorder's frame rows; -1 outside a fight or without the probes. */
 long long defjam_test_current_step(void)
 {
-    if (recorder_performance_on()) return InterlockedCompareExchange(&s_performance_step, 0, 0);
     return defjam_test_observations_enabled() && s_in_match ? (long long)s_step : -1;
+}
+
+long long defjam_performance_current_step(void)
+{
+    return InterlockedCompareExchange(&s_performance_step, 0, 0);
 }
 
 static uint32_t record(int slot) { return ACTORS + (uint32_t)slot * STRIDE; }

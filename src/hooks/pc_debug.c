@@ -172,15 +172,15 @@ void pc_debug_start(const char *log_path, int force, const char *data_root)
 {
     RecorderConfig cfg;
     char log[1024] = "", key[RECOMP_SETTING_TEXT_MAX], audio[1024] = "", build[160];
+    char parent[4096], compiler[64];
     const char *pcm = getenv("RECOMP_APU_PCM");
     int mode = recomp_settings_get("debug", "performance_report", RECORDER_PERFORMANCE_OFF);
+    int developer_record = force || recomp_settings_get("debug", "record", 0);
     int vk, record_audio;
     char *json;
 
-    if (!mode && !force && !recomp_settings_get("debug", "record", 0))
+    if (!mode && !developer_record)
         return;
-    recomp_settings_get_text("debug", "mark_key", key, sizeof key, "F9");
-    vk = xbox_InputMap_KeyFromName(key);
 #if defined(_WIN32)
     snprintf(build, sizeof build, "%s windows-x64", DEFJAM_VERSION);
 #elif defined(__APPLE__)
@@ -189,13 +189,9 @@ void pc_debug_start(const char *log_path, int force, const char *data_root)
     snprintf(build, sizeof build, "%s linux", DEFJAM_VERSION);
 #endif
     memset(&cfg, 0, sizeof cfg);
-    cfg.enabled = 1;
+    cfg.enabled = developer_record;
     cfg.build = build;
-    cfg.mark_vk = vk > 0 ? vk : 0x78;   /* VK_F9 */
-    cfg.mark_key_name = vk > 0 ? key : "F9";
     if (mode) {
-        char parent[4096];
-        char compiler[64];
         if (!data_root || !*data_root) {
             const char *path = pc_settings_path();
             const char *slash = strrchr(path, '/');
@@ -208,14 +204,19 @@ void pc_debug_start(const char *log_path, int force, const char *data_root)
                 data_root = parent;
             }
         }
-        cfg.root = data_root && *data_root ? data_root : ".";
+        cfg.performance_root = data_root && *data_root ? data_root : ".";
         cfg.performance_mode = (RecorderPerformanceMode)mode;
         performance_settings(&cfg.performance_settings, compiler, sizeof compiler);
-        if (!recorder_init(&cfg))
-            fprintf(stderr, "[PERFORMANCE] Could not start reporting in the data folder\n");
+    }
+    if (!developer_record) {
+        recorder_init(&cfg);
         return;
     }
 
+    recomp_settings_get_text("debug", "mark_key", key, sizeof key, "F9");
+    vk = xbox_InputMap_KeyFromName(key);
+    cfg.mark_vk = vk > 0 ? vk : 0x78;   /* VK_F9 */
+    cfg.mark_key_name = vk > 0 ? key : "F9";
     if (log_path && *log_path)
         snprintf(log, sizeof log, "%s", log_path);
     else

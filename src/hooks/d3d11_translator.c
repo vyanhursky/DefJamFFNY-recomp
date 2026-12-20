@@ -558,6 +558,7 @@ static void recorder_frame_done(double present_ms, double capture_ms)
 {
     extern int g_xa2_dropped, g_xa2_starved;
     extern long long defjam_test_current_step(void);
+    extern long long defjam_performance_current_step(void);
     PgraphD3D11Stats st;
     RecorderFrameIn in;
 
@@ -570,7 +571,8 @@ static void recorder_frame_done(double present_ms, double capture_ms)
     in.clears = st.clears;
     in.audio_dropped = g_xa2_dropped;
     in.audio_dry = g_xa2_starved;
-    in.step = defjam_test_current_step();
+    in.step = recorder_on() ? defjam_test_current_step() : -1;
+    in.performance_step = recorder_performance_on() ? defjam_performance_current_step() : -1;
     in.tex_uploads = st.textures_uploaded;
     in.tex_evictions = st.texture_evictions;
     in.tex_upload_bytes = st.texture_upload_bytes;
@@ -581,7 +583,7 @@ static void recorder_frame_done(double present_ms, double capture_ms)
         texture_pack_stats(&resident, NULL);
         in.hd_cache_bytes = resident;
     }
-    if (recorder_performance_on()) {
+    if (!recorder_on()) {
         recorder_frame_end(&in);
         return;
     }
@@ -702,12 +704,12 @@ void d3d11_translator_frame_end(void)
     dev = xbox_GetD3DDevice();
     if (dev) {
         double capture_ms = 0.0, present_at = 0.0;
-        int recording = recorder_on();
+        int recording = recorder_on() || recorder_performance_on();
         photo_capture_frame(dev);
         capture_backbuffer(dev);
         if (recording) {
             recorder_frame_begin();
-            if (!recorder_performance_on()) capture_ms = recorder_capture(dev);
+            if (recorder_on()) capture_ms = recorder_capture(dev);
             present_at = recorder_now_ms();
         }
         { extern void input_latency_present(int before); input_latency_present(1); }

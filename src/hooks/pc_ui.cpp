@@ -1737,17 +1737,17 @@ static void page_performance(UiMode mode)
     if (mode == UI_OVERLAY && recorder_performance_on()) {
         char status[160];
         ImGui::SameLine();
-        if (ImGui::Button("Save marked report")) recorder_mark("overlay");
+        if (ImGui::Button("Save marked report")) recorder_performance_mark();
         ui_target("performance.mark");
-        recorder_status(status, sizeof status);
+        recorder_performance_status(status, sizeof status);
         ImGui::TextWrapped("%s", status);
     }
 #else
     (void)mode;
 #endif
 
-    ImGui::TextWrapped("Restart the game after changing this setting. Press F9 or hold View and click the left stick "
-                       "after a slowdown. Detailed includes up to 30 seconds of frame data.");
+    ImGui::TextWrapped("Restart the game after changing this setting. After a slowdown, open Help in the in-game "
+                       "settings and choose Save marked report. Detailed includes up to 30 seconds of frame data.");
     ImGui::TextWrapped("Your reports stay on this device. Review the JSON file before attaching it to an issue.");
 }
 
@@ -1772,16 +1772,14 @@ static void page_debug(UiMode mode)
 #if !defined(DEFJAM_APP)
     if (mode == UI_OVERLAY) {
         char status[1024];
-        if (!recorder_performance_on()) {
-            recorder_status(status, sizeof status);
-            ImGui::SeparatorText("This run");
-            ImGui::TextWrapped("%s", status);
-            if (recorder_on()) {
-                if (ImGui::Button("Mark a bug here")) recorder_mark("overlay");
-                item_tooltip("Saves the last seconds of play, from before the overlay was opened, as a bug bundle.");
-            } else {
-                ImGui::TextDisabled("Turn recording on above and restart the game to record.");
-            }
+        recorder_status(status, sizeof status);
+        ImGui::SeparatorText("This run");
+        ImGui::TextWrapped("%s", status);
+        if (recorder_on()) {
+            if (ImGui::Button("Mark a bug here")) recorder_mark("overlay");
+            item_tooltip("Saves the last seconds of play, from before the overlay was opened, as a bug bundle.");
+        } else {
+            ImGui::TextDisabled("Turn recording on above and restart the game to record.");
         }
 
         /* Story scenes through the game's developer module (src/hooks/dev_module.c, scene_launcher.c). */

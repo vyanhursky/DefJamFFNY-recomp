@@ -63,7 +63,7 @@ body:
       label: Performance report
       description: >
         For stutter, low FPS, freezes or audio lag, open Help → Performance reporting,
-        select Detailed, and restart. Press F9 just after it happens. Open the report
+        select Detailed, and restart. After it happens, open the in-game Help page and choose Save marked report. Open the report
         folder and attach marked.json here, or stall.json if you could not mark it.
         Include your display refresh rate, VRR setting and active mod packs.
   - type: textarea
