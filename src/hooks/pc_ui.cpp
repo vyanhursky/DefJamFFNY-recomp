@@ -1891,17 +1891,62 @@ static std::vector<SongRow> g_song_rows[3];
 static std::map<std::string, size_t> g_blazin_index;
 static bool g_songs_scanned = false;
 static std::string g_songs_status;
+static int g_song_scan_overflow[3];
+static int g_song_enable_rejected = -1;
+
+static int song_pool_scan_limit(SongPool pool)
+{
+    return pool == SONG_BLAZIN ? SONG_BLAZIN_MAX : SONG_LIBRARY_MAX;
+}
+
+static int song_pool_capacity(SongPool pool)
+{
+    return song_library_capacity(pool, recomp_settings_get("songs", "restored", 1));
+}
+
+static const char *song_pool_name(SongPool pool)
+{
+    static const char *const names[] = {"Menu and Beatbox", "Stage music", "Blazin’ cues"};
+    return names[pool];
+}
+
+static void song_limit_warnings(std::vector<std::string> &warnings, SongPool pool, int enabled, int overflow)
+{
+    const std::string name = song_pool_name(pool);
+    int room = song_pool_capacity(pool);
+    if (enabled > room)
+        warnings.push_back(name + " has " + std::to_string(enabled) + " tracks enabled. The game can load " +
+                           std::to_string(room) + " custom tracks. Turn off some tracks in Songs.");
+    if (overflow)
+        warnings.push_back("The " + name + " library exceeds the " + std::to_string(song_pool_scan_limit(pool)) +
+                           "-file scan limit. Move extra files out of its music folders and rescan.");
+}
+
+static std::vector<std::string> songs_check_before_play()
+{
+    std::vector<std::string> warnings;
+    if (!recomp_settings_get("songs", "custom", 1)) return warnings;
+    std::string data = pcui::folder_path(pcui::Folder::Data);
+    std::vector<SongEntry> found(SONG_BLAZIN_MAX);
+    for (SongPool pool : {SONG_MENU, SONG_STAGE, SONG_BLAZIN})
+    {
+        int overflow;
+        int n = song_library_scan(data.c_str(), pool, found.data(), song_pool_scan_limit(pool), &overflow);
+        int enabled = pool == SONG_BLAZIN ? 0 : (int)std::count_if(found.begin(), found.begin() + n,
+                                                [](const SongEntry &entry) { return entry.on != 0; });
+        song_limit_warnings(warnings, pool, enabled, overflow);
+    }
+    return warnings;
+}
 
 static void songs_scan()
 {
     std::string data = pcui::folder_path(pcui::Folder::Data);
-    std::vector<SongEntry> found(SONG_LIBRARY_MAX);
+    std::vector<SongEntry> found(SONG_BLAZIN_MAX);
     g_blazin_index.clear();
     for (SongPool pool : {SONG_MENU, SONG_STAGE, SONG_BLAZIN})
     {
-        if (pool == SONG_BLAZIN)
-            found.resize(SONG_BLAZIN_MAX);
-        int n = song_library_scan(data.c_str(), pool, found.data(), (int)found.size());
+        int n = song_library_scan(data.c_str(), pool, found.data(), song_pool_scan_limit(pool), &g_song_scan_overflow[pool]);
         auto &rows = g_song_rows[pool];
         rows.clear();
         for (int i = 0; i < n; i++)
@@ -1916,6 +1961,12 @@ static void songs_scan()
         }
     }
     g_songs_scanned = true;
+}
+
+static int songs_enabled(SongPool pool)
+{
+    const auto &rows = g_song_rows[pool];
+    return (int)std::count_if(rows.begin(), rows.end(), [](const SongRow &row) { return row.entry.on != 0; });
 }
 
 static void songs_save(SongPool pool)
@@ -2190,7 +2241,7 @@ static void song_pool_table(SongPool pool)
     }
     const bool stage = pool == SONG_STAGE;
     float scale = ImGui::GetStyle().FontScaleMain;
-    int room = stage ? SONG_STAGE_ROOM : SONG_LIBRARY_ROOM;
+    int room = song_pool_capacity(pool), enabled = songs_enabled(pool);
     bool changed = false;
     ImGui::PushID((int)pool);
     if (ImGui::BeginTable("songs", stage ? 4 : 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
@@ -2210,8 +2261,14 @@ static void song_pool_table(SongPool pool)
             bool in_game = row.entry.on != 0;
             if (ImGui::Checkbox("##on", &in_game))
             {
-                row.entry.on = in_game;
-                changed = true;
+                if (in_game && enabled >= room)
+                    g_song_enable_rejected = pool;
+                else
+                {
+                    enabled += in_game ? 1 : -1;
+                    row.entry.on = in_game;
+                    changed = true;
+                }
             }
             ui_target(("songs.on." + std::string(row.entry.id)).c_str());
             used += row.entry.on;
@@ -2261,6 +2318,16 @@ static void page_songs(UiMode mode)
     ui_target("songs.rescan");
     if (mode != UI_LAUNCHER)
         ImGui::TextDisabled("Changes apply the next time the game starts.");
+
+    std::vector<std::string> warnings;
+    for (SongPool pool : {SONG_MENU, SONG_STAGE, SONG_BLAZIN})
+        song_limit_warnings(warnings, pool, pool == SONG_BLAZIN ? 0 : songs_enabled(pool), g_song_scan_overflow[pool]);
+    if (!warnings.empty())
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, pcui::gold());
+        for (const auto &warning : warnings) ImGui::TextWrapped("%s", warning.c_str());
+        ImGui::PopStyleColor();
+    }
 
     ImGui::SeparatorText("Menu and Beatbox");
     settings_group("songs", {"folders"});
@@ -2690,6 +2757,62 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
     if (mode == UI_LAUNCHER && pcui::mod_busy()) {
         result.play = false;
         ImGui::TextWrapped("%s", pcui::mod_status().c_str());
+    }
+    static SongPool rejected_pool = SONG_MENU;
+    if (g_song_enable_rejected >= 0)
+    {
+        rejected_pool = (SongPool)g_song_enable_rejected;
+        ImGui::OpenPopup("Song limit reached");
+        g_song_enable_rejected = -1;
+    }
+    if (ImGui::BeginPopupModal("Song limit reached", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
+        ImGui::TextWrapped("%s can use up to %d custom tracks. Turn one off before enabling another.",
+                           song_pool_name(rejected_pool), song_pool_capacity(rejected_pool));
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button("OK")) ImGui::CloseCurrentPopup();
+        ui_target("songs.limit.ok");
+        ImGui::EndPopup();
+    }
+    if (mode == UI_LAUNCHER)
+    {
+        static std::vector<std::string> launch_song_warnings;
+        if (result.play)
+        {
+            launch_song_warnings = songs_check_before_play();
+            if (!launch_song_warnings.empty())
+            {
+                result.play = false;
+                ImGui::OpenPopup("Song limits exceeded");
+            }
+        }
+        if (ImGui::BeginPopupModal("Song limits exceeded", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::PushTextWrapPos(std::min(ImGui::GetFontSize() * 29, width - 64 * scale));
+            for (const auto &warning : launch_song_warnings) ImGui::TextWrapped("%s", warning.c_str());
+            ImGui::TextWrapped("If you play now, the game will skip excess files.");
+            ImGui::PopTextWrapPos();
+            if (ImGui::Button("Manage Songs"))
+            {
+                g_advanced = true;
+                g_page = 3;
+                g_select_page = true;
+                g_home_return = "Songs";
+                g_songs_scanned = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ui_target("songs.limit.manage");
+            ImGui::SetItemDefaultFocus();
+            ImGui::SameLine();
+            if (ImGui::Button("Play anyway"))
+            {
+                result.play = true;
+                ImGui::CloseCurrentPopup();
+            }
+            ui_target("songs.limit.continue");
+            ImGui::EndPopup();
+        }
     }
 #if defined(DEFJAM_APP)
     // The app runs setup itself (src/app/app_setup.cpp): no wizard to find and open.

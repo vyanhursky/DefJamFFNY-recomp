@@ -14,7 +14,7 @@ extern "C" {
 #define SONG_BLAZIN_MAX   4096
 /* Beatbox's shared shop list has 128 handles, including its end marker. */
 #define SONG_BEATBOX_MAX 127
-#define SONG_LIBRARY_ROOM (SONG_BEATBOX_MAX - 33)
+#define SONG_RETAIL_ROWS 32
 #define SONG_STAGE_ROOM 256
 
 typedef enum { SONG_MENU, SONG_STAGE, SONG_BLAZIN } SongPool;
@@ -26,7 +26,9 @@ typedef struct {
     char cue[24];                   /* Stage only: r:<retail id> or c:<custom id>; empty uses default */
 } SongEntry;
 
-int song_library_scan(const char *data_root, SongPool pool, SongEntry *out, int max);
+/* Set overflow when another distinct file exists beyond max. */
+int song_library_scan(const char *data_root, SongPool pool, SongEntry *out, int max, int *overflow);
+int song_library_capacity(SongPool pool, int restored);
 int song_library_save(const char *data_root, SongPool pool, const SongEntry *entries, int n);
 void song_library_folder(const char *data_root, SongPool pool, char *out, size_t size);
 

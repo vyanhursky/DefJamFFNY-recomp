@@ -134,8 +134,9 @@ int main(int argc, char **argv)
     if (argc == 3 && !strcmp(argv[1], "--blazin")) {
         SongEntry *cues = calloc(SONG_BLAZIN_MAX, sizeof *cues);
         if (!cues) return 2;
-        int n = song_library_scan(argv[2], SONG_BLAZIN, cues, SONG_BLAZIN_MAX);
-        printf("found %d\n", n);
+        int overflow;
+        int n = song_library_scan(argv[2], SONG_BLAZIN, cues, SONG_BLAZIN_MAX, &overflow);
+        printf("found %d, overflow %d\n", n, overflow);
         if (n > 0) printf("%s\n", cues[n - 1].path);
         free(cues);
         return 0;
@@ -288,8 +289,12 @@ def test_blazin_library_scans_past_the_old_cutoff(writer, tmp_path):
     result = subprocess.run([str(writer), "--blazin", str(tmp_path)], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
     count, last = result.stdout.splitlines()
-    assert count == "found 4096"
+    assert count == "found 4096, overflow 0"
     assert Path(last).name == "cue-4095.wav"
+    (cues / "cue-4096.wav").touch()
+    result = subprocess.run([str(writer), "--blazin", str(tmp_path)], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.splitlines()[0] == "found 4096, overflow 1"
 
 
 def test_users_own_database(writer, tmp_path):

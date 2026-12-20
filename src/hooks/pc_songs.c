@@ -629,14 +629,14 @@ static void add_custom_songs(const char *data_root, const char *game_dir, SongPo
     if (room <= 0) return;
     SongEntry *found = (SongEntry *)calloc(SONG_LIBRARY_MAX, sizeof *found);
     if (!found) return;
-    int nfound = song_library_scan(data_root, pool, found, SONG_LIBRARY_MAX);
+    int nfound = song_library_scan(data_root, pool, found, SONG_LIBRARY_MAX, NULL);
     if (!nfound) {
         free(found);
         return;
     }
     int stage = pool == SONG_STAGE;
     SongEntry *cues = stage ? (SongEntry *)calloc(SONG_BLAZIN_MAX, sizeof *cues) : NULL;
-    int ncue = cues ? song_library_scan(data_root, SONG_BLAZIN, cues, SONG_BLAZIN_MAX) : 0;
+    int ncue = cues ? song_library_scan(data_root, SONG_BLAZIN, cues, SONG_BLAZIN_MAX, NULL) : 0;
     size_t retail_n = 0;
     const SongRetailCue *retail = song_retail_cues(&retail_n);
     for (int i = 0; i < nfound && admitted < room; i++) {
@@ -754,7 +754,7 @@ void pc_songs_start(const char *data_root, const char *game_dir)
         }
     }
     if (data_root && *data_root && recomp_settings_get("songs", "custom", 1)) {
-        add_custom_songs(data_root, game_dir, SONG_MENU, PC_SONGS_MAX_ROWS - 32 - g_song_count);
+        add_custom_songs(data_root, game_dir, SONG_MENU, PC_SONGS_MAX_ROWS - SONG_RETAIL_ROWS - g_song_count);
         g_stage_first = g_ncustom;
         add_custom_songs(data_root, game_dir, SONG_STAGE, SONG_STAGE_ROOM);
         g_stage_count = g_ncustom - g_stage_first;

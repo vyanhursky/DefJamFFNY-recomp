@@ -58,10 +58,28 @@ static int in_pool(const char *path, const char *root)
     return !*root && (!*path || path_char(*path) == '/');
 }
 
-static void scan_dir(const char *dir, SongEntry *out, int *n, int max, int depth,
+typedef struct {
+    SongEntry *out;
+    int n, max, overflow;
+} SongScan;
+
+static void scan_file(SongScan *scan, const char *path, int check_duplicate)
+{
+    if (!song_is_music_file(path)) return;
+    if (check_duplicate)
+        for (int i = 0; i < scan->n; i++)
+            if (!strcmp(scan->out[i].path, path)) return;
+    if (scan->n == scan->max) {
+        scan->overflow = 1;
+        return;
+    }
+    snprintf(scan->out[scan->n++].path, SONG_LIBRARY_PATH, "%s", path);
+}
+
+static void scan_dir(const char *dir, SongScan *scan, int depth,
                      const char *stage, const char *blazin)
 {
-    if (depth > 8 || *n >= max) return;
+    if (depth > 8 || scan->overflow) return;
     if (stage && (in_pool(dir, stage) || in_pool(dir, blazin))) return;
 #if defined(_WIN32)
     WCHAR pattern[SONG_LIBRARY_PATH];
@@ -76,21 +94,21 @@ static void scan_dir(const char *dir, SongEntry *out, int *n, int max, int depth
         if (!WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, sizeof name, NULL, NULL)) continue;
         if (name[0] == '.') continue;
         if ((size_t)snprintf(full, sizeof full, "%s\\%s", dir, name) >= sizeof full) continue;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) scan_dir(full, out, n, max, depth + 1, stage, blazin);
-        else if (song_is_music_file(full) && *n < max) snprintf(out[(*n)++].path, SONG_LIBRARY_PATH, "%s", full);
-    } while (*n < max && FindNextFileW(h, &fd));
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) scan_dir(full, scan, depth + 1, stage, blazin);
+        else scan_file(scan, full, stage != NULL);
+    } while (!scan->overflow && FindNextFileW(h, &fd));
     FindClose(h);
 #else
     DIR *d = opendir(dir);
     struct dirent *e;
     if (!d) return;
-    while (*n < max && (e = readdir(d)) != NULL) {
+    while (!scan->overflow && (e = readdir(d)) != NULL) {
         char full[SONG_LIBRARY_PATH];
         struct stat st;
         if (e->d_name[0] == '.') continue;
         if ((size_t)snprintf(full, sizeof full, "%s/%s", dir, e->d_name) >= sizeof full || stat(full, &st)) continue;
-        if (S_ISDIR(st.st_mode)) scan_dir(full, out, n, max, depth + 1, stage, blazin);
-        else if (song_is_music_file(full)) snprintf(out[(*n)++].path, SONG_LIBRARY_PATH, "%s", full);
+        if (S_ISDIR(st.st_mode)) scan_dir(full, scan, depth + 1, stage, blazin);
+        else scan_file(scan, full, stage != NULL);
     }
     closedir(d);
 #endif
@@ -128,32 +146,40 @@ static void library_path(const char *data_root, SongPool pool, char *out, size_t
              pool == SONG_STAGE ? "stage-library.txt" : "library.txt");
 }
 
-int song_library_scan(const char *data_root, SongPool pool, SongEntry *out, int max)
+int song_library_capacity(SongPool pool, int restored)
+{
+    switch (pool) {
+    case SONG_MENU: return SONG_BEATBOX_MAX - SONG_RETAIL_ROWS - (restored != 0);
+    case SONG_STAGE: return SONG_STAGE_ROOM;
+    case SONG_BLAZIN: return SONG_BLAZIN_MAX;
+    }
+    return 0;
+}
+
+int song_library_scan(const char *data_root, SongPool pool, SongEntry *out, int max, int *overflow)
 {
     char root[SONG_LIBRARY_PATH], folders[RECOMP_SETTING_TEXT_MAX], path[SONG_LIBRARY_PATH], line[SONG_LIBRARY_PATH + 64];
     char stage[SONG_LIBRARY_PATH], blazin[SONG_LIBRARY_PATH];
-    int n = 0;
-    if (!data_root || !*data_root) return 0;
+    SongScan scan = {out, 0, max, 0};
+    if (overflow) *overflow = 0;
+    if (!data_root || !*data_root || !out || max <= 0) return 0;
     snprintf(root, sizeof root, "%s" HOST_SEP "%s", data_root, folders_by_pool[pool]);
     snprintf(stage, sizeof stage, "%s" HOST_SEP "stage-songs", data_root);
     snprintf(blazin, sizeof blazin, "%s" HOST_SEP "blazin-loops", data_root);
-    scan_dir(root, out, &n, max, 0, NULL, NULL);
+    scan_dir(root, &scan, 0, NULL, NULL);
     folders[0] = 0;
     if (pool == SONG_MENU) recomp_settings_get_text("songs", "folders", folders, sizeof folders, "");
-    for (char *p = folders; *p;) {
+    for (char *p = folders; *p && !scan.overflow;) {
         char *semi = strchr(p, ';');
         if (semi) *semi = 0;
         while (*p == ' ') p++;
-        if (*p) scan_dir(p, out, &n, max, 0, stage, blazin);
+        if (*p) scan_dir(p, &scan, 0, stage, blazin);
         if (!semi) break;
         p = semi + 1;
     }
+    if (overflow) *overflow = scan.overflow;
+    int n = scan.n;
     qsort(out, (size_t)n, sizeof *out, entry_cmp);
-    /* The same file reached twice (a folder inside another one listed): keep one. */
-    int k = 0;
-    for (int i = 0; i < n; i++)
-        if (!k || strcmp(out[k - 1].path, out[i].path)) out[k++] = out[i];
-    n = k;
     for (int i = 0; i < n; i++) {
         song_library_id(out[i].path, pool, out[i].id, sizeof out[i].id);
         out[i].on = 1;
