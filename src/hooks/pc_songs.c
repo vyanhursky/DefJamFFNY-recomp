@@ -629,14 +629,14 @@ static void add_custom_songs(const char *data_root, const char *game_dir, SongPo
     if (room <= 0) return;
     SongEntry *found = (SongEntry *)calloc(SONG_LIBRARY_MAX, sizeof *found);
     if (!found) return;
-    int nfound = song_library_scan(data_root, pool, found, SONG_LIBRARY_MAX);
+    int nfound = song_library_scan(data_root, pool, found, SONG_LIBRARY_MAX, NULL);
     if (!nfound) {
         free(found);
         return;
     }
     int stage = pool == SONG_STAGE;
-    SongEntry *cues = stage ? (SongEntry *)calloc(SONG_LIBRARY_MAX, sizeof *cues) : NULL;
-    int ncue = cues ? song_library_scan(data_root, SONG_BLAZIN, cues, SONG_LIBRARY_MAX) : 0;
+    SongEntry *cues = stage ? (SongEntry *)calloc(SONG_BLAZIN_MAX, sizeof *cues) : NULL;
+    int ncue = cues ? song_library_scan(data_root, SONG_BLAZIN, cues, SONG_BLAZIN_MAX, NULL) : 0;
     size_t retail_n = 0;
     const SongRetailCue *retail = song_retail_cues(&retail_n);
     for (int i = 0; i < nfound && admitted < room; i++) {
@@ -716,6 +716,7 @@ void pc_songs_start(const char *data_root, const char *game_dir)
 
     g_song_count = 0;
     g_ncustom = g_stage_first = g_stage_count = 0;
+    g_rank_count = g_retail_rows = 0;
     g_served_host[0] = 0;
     if (g_xbox_game_file_redirect != songs_redirect) g_previous_redirect = g_xbox_game_file_redirect;
     song_cursor_clear();
@@ -753,7 +754,7 @@ void pc_songs_start(const char *data_root, const char *game_dir)
         }
     }
     if (data_root && *data_root && recomp_settings_get("songs", "custom", 1)) {
-        add_custom_songs(data_root, game_dir, SONG_MENU, PC_SONGS_MAX_ROWS - 32 - g_song_count);
+        add_custom_songs(data_root, game_dir, SONG_MENU, PC_SONGS_MAX_ROWS - SONG_RETAIL_ROWS - g_song_count);
         g_stage_first = g_ncustom;
         add_custom_songs(data_root, game_dir, SONG_STAGE, SONG_STAGE_ROOM);
         g_stage_count = g_ncustom - g_stage_first;
@@ -799,7 +800,9 @@ void pc_songs_start(const char *data_root, const char *game_dir)
         static const char *const fields[] = { NULL, "Title", "Artist", "Album", "Entity" };
         const char *values[PC_SONGS_MAX_ROWS * 5];
         for (int i = 0; i < g_song_count; i++) {
-            values[i * 5 + 0] = g_songs[i].title;    /* the row name the retail rows use */
+            /* User files can share title tags. Their entity IDs are stable and unique by path. */
+            values[i * 5 + 0] = pc_songs_is_menu_custom(g_songs[i].entity)
+                                ? g_songs[i].entity : g_songs[i].title;
             values[i * 5 + 1] = g_songs[i].title;
             values[i * 5 + 2] = g_songs[i].artist;
             values[i * 5 + 3] = g_songs[i].album;

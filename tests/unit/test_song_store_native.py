@@ -26,12 +26,14 @@ DRIVER = r'''
 #define HOST_SEP "/"
 #endif
 #define FIXED_CAP 36u
+#define CAP 127u
 static uint32_t memory[512];
 #define MEM32(offset) memory[(offset) / 4]
 #define MEM8(offset) ((unsigned char *)memory)[offset]
 static uint32_t s_store = 16, s_keys = 32, s_states = 48;
 static uint32_t s_fixed_keys = 64, s_fixed_states = 256;
 static char s_profile[40], s_written[16384];
+static uint32_t s_order[CAP];
 static int s_launcher_edit, fail;
 static const char *root;
 typedef struct { char entity[24]; int state; } Saved;
@@ -106,6 +108,9 @@ int main(int argc, char **argv) {
     write_state_file();
     check_state(2);
     assert(strcmp(s_written, last_written) != 0);
+    s_order[0] = 126;
+    write_state_file();
+    check_state((126 << 2) | 2);
     return 0;
 }
 '''
