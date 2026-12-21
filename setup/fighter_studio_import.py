@@ -236,7 +236,7 @@ def voice_source(folder, target, game, op, donor_row, cancel):
     # A custom voice allocates a behavior core. The native motion compiler
     # cannot clone the two special cores, even for voice-only content.
     if donor_row['native_binding']['core_id'] < 2:
-        raise VoiceNeedsFallback('custom voice needs a supported motion core')
+        raise VoiceNeedsFallback('Custom audio requires a separate copy of the original fighter\'s move data. The importer cannot safely copy this fighter\'s special behavior yet.')
     original = bounded(fighter_base.path(game, 'audio/speech2.viv'), MAX_ARCHIVE)
     check(sha(original) == fighter_base.pins()['speech_sha256'], 'Retail speech archive hash differs')
     archive = Archive(original, native_separators=True)
@@ -267,7 +267,7 @@ def voice_source(folder, target, game, op, donor_row, cancel):
         for group, ordinals in by_event.items():
             own = clips.get(group, [])
             if len(own) > len(ordinals):
-                raise VoiceNeedsFallback(f'custom voice {group} needs {len(own)} entries and the donor has {len(ordinals)}')
+                raise VoiceNeedsFallback(f'The pack has {len(own)} {group} clips but the original fighter has only {len(ordinals)} slots. Partial voice imports are disabled.')
             if own:
                 samples.update({index: own[turn % len(own)] for turn, index in enumerate(ordinals)})
         compiled[category] = (bank.first_key, samples)
@@ -298,6 +298,41 @@ def voice_source(folder, target, game, op, donor_row, cancel):
                 **{purpose: sample(purpose, data) for purpose, data in streams.items()})
 
 
+def import_details(op, donor, as_skin, images, speech, components, voice_error):
+    """Describe the proposed result. Only the enabled-set build can confirm it."""
+    base = donor.removeprefix('retail/').replace('-', ' ').title()
+    kind = f'Outfit for {base}' if as_skin else 'Separate roster entry'
+    name = ' '.join(str(op['name']).split()).replace('|', '/')
+    yield f'{name} - {kind}'
+    gameplay = op.get('gameplay', {})
+    if voice_error:
+        yield f'Voice change - All lines will use {base}. No custom clips will play. {voice_error}'
+    if 'styles' in gameplay:
+        yield f'Fighting styles - Uses {base}\'s styles. Studio style combinations cannot be imported yet.'
+    if 'blazins' in gameplay:
+        yield f'Blazin moves - Uses {base}\'s moves. Studio move selections cannot be imported yet.'
+    if as_skin and 'stats' in gameplay:
+        yield f'Stats change - Outfits share {base}\'s stats. Import as a separate fighter to keep custom stats.'
+    kept = ['model and textures']
+    inherited = []
+    (kept if images else inherited).append('portrait')
+    if speech:
+        kept.append('custom voice clips')
+    elif not voice_error:
+        inherited.append('voice')
+    if 'battle_stats' in components:
+        kept.append('stats and menu bars' if 'bars' in gameplay else 'stats (menu bars calculated)')
+    elif 'stats' not in gameplay:
+        inherited.append('stats')
+    if 'styles' not in gameplay:
+        inherited.append('fighting styles')
+    if 'blazins' not in gameplay:
+        inherited.append('Blazin moves')
+    yield 'From the mod - ' + ', '.join(kept)
+    if inherited:
+        yield f'From {base} by default - ' + ', '.join(inherited)
+
+
 def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel, standalone=False,
                   describe=None):
     source = ordinary_path(source)
@@ -322,24 +357,21 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel,
     slots = 3 - sum(r['native_binding']['core_id'] == core for r in catalog.rows.values())
     target = work / identifier
     target.mkdir()
+    voice_error = None
     try:
         speech = voice_source(source, target, game, op, row, cancel)
     except VoiceNeedsFallback as error:
+        voice_error = str(error)
         unsupported.append('entire custom voice (' + str(error) + ')')
         speech = None
     check(not as_skin or speech is None, 'Custom voice requires an independent fighter. Select independent fighter.')
     images = portrait_images(source, target)
     if describe:
-        kind = 'Retail outfit' if as_skin else 'Skin as independent fighter' if skin else 'Independent fighter'
-        describe(f"{op['name']} / {kind} / {donor}. "
-                 + (f'{slots} extra look(s) before other packs. ' if as_skin else '')
-                 + ('Custom art. ' if images else 'Donor art. ')
-                 + ('Custom voice. ' if speech else 'Donor voice. ')
-                 + ('Raw stats and bars preserved. ' if 'battle_stats' in components else 'Donor stats. ')
-                 + ('Donor replaces ' + ', '.join(unsupported) + '. ' if unsupported else ''))
+        for line in import_details(op, donor, as_skin, images, speech, components, voice_error):
+            describe(line)
     check(not as_skin or slots > 0, 'No free retail costumes. Choose independent fighter for a separate roster entry.')
     check(not unsupported or donor_fallback, 'Cannot preserve ' + ', '.join(unsupported)
-          + '. Select retail donor fallback to accept these substitutions.')
+          + '. Check compatibility and accept the changes before installing.')
     progress('Reconstructing FFNY-Studio model, texture and face deltas')
     archive = Archive(bounded(fighter_base.path(game, 'assets/v2ip.viv'), MAX_ARCHIVE))
     assets = read_appearance(source, op, entries, archive, cancel)

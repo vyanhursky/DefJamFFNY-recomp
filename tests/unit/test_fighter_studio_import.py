@@ -75,6 +75,26 @@ def test_special_core_cannot_allocate_custom_voice(tmp_path):
     from fighter_studio_import import voice_source, VoiceNeedsFallback
     op = {'template_fe_id': 58, 'gameplay': {'voice': {'mode': 'own', 'lines': {}}}}
     donor = {'native_binding': {'core_id': 1}, 'fields': {'SpeechId': {'word': 1}}}
-    with pytest.raises(VoiceNeedsFallback, match='motion core'):
+    with pytest.raises(VoiceNeedsFallback, match='Custom audio requires'):
         voice_source(tmp_path, tmp_path, tmp_path, op, donor, lambda: None)
     assert not list(tmp_path.iterdir())
+
+
+def test_preview_distinguishes_voice_loss_from_inherited_stats():
+    from fighter_studio_import import import_details
+    op = dict(name='Diddy', gameplay={'voice': {'mode': 'own'}})
+    rows = list(import_details(op, 'retail/crow', False, True, None, {}, 'Reason.'))
+    assert rows == ['Diddy - Separate roster entry',
+                    'Voice change - All lines will use Crow. No custom clips will play. Reason.',
+                    'From the mod - model and textures, portrait',
+                    'From Crow by default - stats, fighting styles, Blazin moves']
+
+
+def test_preview_lists_gameplay_losses_and_retained_voice():
+    from fighter_studio_import import import_details
+    op = dict(name='Example', gameplay=dict(styles=['B'], blazins=[1, 2, 3, 4], stats={}, bars={}))
+    rows = list(import_details(op, 'retail/crow', False, False, True, {'battle_stats': {}}, None))
+    assert rows[1].startswith('Fighting styles - ')
+    assert rows[2].startswith('Blazin moves - ')
+    assert 'custom voice clips, stats and menu bars' in rows[3]
+    assert rows[4] == 'From Crow by default - portrait'
