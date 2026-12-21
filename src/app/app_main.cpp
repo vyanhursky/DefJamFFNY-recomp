@@ -24,6 +24,7 @@
 
 #define _CRT_SECURE_NO_WARNINGS
 #include "app_setup_handoff.h"
+#include "hooks/pc_startup_trace.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -669,6 +670,7 @@ extern "C" void xbox_UsbSetPadCount(int count) { (void)count; }
 
 int main(int argc, char **argv)
 {
+    const uint64_t process_start = pc_startup_now();
     if (argc >= 5 && !strcmp(argv[1], "--setup-handoff")) {
         std::string error;
         if (!app::os::wait_setup_handoff(argv[2], argv[3], argv[4], &error)) fail(error);
@@ -721,6 +723,7 @@ int main(int argc, char **argv)
     }
 
     open_session_log();
+    pc_startup_mark_at(process_start, "app_start", DEFJAM_VERSION);
     // Known before the app places itself: the Linux AppImage records it with its home, and compares
     // it with the installed copy's.
     g_payload_version = read_payload_version(g_payload);
@@ -802,6 +805,7 @@ int main(int argc, char **argv)
     SDL_Quit();
 
     fprintf(stderr, "[APP] starting %s --no-launcher\n", in.executable.string().c_str());
+    pc_startup_mark("app_starting_game", nullptr);
 #if defined(_WIN32)
     // The game keeps its run logs in logs\ under its folder, where the old play wrapper pointed too.
     app::os::set_env("DEFJAM_LOG_DIR", (in.source / "logs").string());

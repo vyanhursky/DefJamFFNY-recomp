@@ -1,5 +1,6 @@
 """Whole-pack installs/activation fail atomically and preserve historical IDs."""
 import json
+import os
 from pathlib import Path
 import zipfile
 
@@ -211,6 +212,49 @@ def test_command_line_install_and_enable_contract(manager, tmp_path, monkeypatch
     code, events = run_cli(monkeypatch, capsys, 'fighter-digest', '--data-dir', data)
     assert code == 0 and events == [{'event': 'digest', 'schema': 'fighter-set-1', 'digest': events[0]['digest'],
                                      'packs': [{'id': 'alpha', 'version': '1.0.0', 'sha256': events[0]['packs'][0]['sha256']}]}]
+
+
+def test_command_line_accepts_aliased_data_and_download_ancestors(manager, tmp_path, monkeypatch, capsys):
+    def redirect(path, target):
+        if os.name == 'nt':
+            import _winapi
+            _winapi.CreateJunction(str(target), str(path))
+        else:
+            path.symlink_to(target, target_is_directory=True)
+
+    tmp_path = tmp_path.resolve()
+    downloads = tmp_path / 'downloads'
+    downloads.mkdir()
+    package = archive(downloads, pack(count=1))
+    alias = tmp_path / 'linked-downloads'
+    redirect(alias, downloads)
+    home = tmp_path / 'linked-home'
+    redirect(home, tmp_path)
+    data = home / 'data'
+    language = manager.mods / 'test-language'
+    language.mkdir()
+    (language / 'language.ini').write_text('[language]\nschema=1\nname=Test\nlanguage=es\n'
+                                          '[files]\nassets/misc.viv|titles.loc = titles.djd\n')
+    (language / 'titles.djd').write_bytes(b'DJDELTA1')
+    named_language = data / 'mods' / language.name
+    common = ['--data-dir', str(data), '--runtime', '1.2.0', '--game-dir', str(home / 'game'),
+              '--capability', 'fighters-v1', '--language-pack', str(named_language)]
+    code, events = run_cli(monkeypatch, capsys, 'install-local', '--archive', str(alias / package.name), *common)
+    assert code == 0, events
+    code, events = run_cli(monkeypatch, capsys, 'fighter-enable', '--id', 'alpha', *common)
+    assert code == 0, events
+    manifest = manager.root / 'fighter-manifest.ini'
+    original = manifest.read_bytes()
+    assert f'language={named_language}\n' in original.decode()
+    assert f'|{language / "titles.djd"}\n' in original.decode()
+
+    descendant = manager.mods / 'redirected-language'
+    redirect(descendant, language)
+    for rejected in (data / 'mods' / descendant.name, data / 'mods' / '..' / 'mods' / language.name):
+        code, events = run_cli(monkeypatch, capsys, 'fighter-prepare', *common[:-1], str(rejected))
+        assert code == 1 and events[-1]['event'] == 'error'
+        assert 'Refusing redirected path' in events[-1]['message']
+        assert manifest.read_bytes() == original
 
 
 def test_command_line_refuses_a_bad_zip_with_one_error_and_no_change(manager, tmp_path, monkeypatch, capsys):

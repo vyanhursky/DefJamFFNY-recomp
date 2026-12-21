@@ -57,6 +57,7 @@
 #include "hooks/test_observations.h"
 #include "input_host.h"
 #include "cheats.h"
+#include "fighter_caf.h"
 
 #define MANAGERS       0x002FB148u
 #define GAMEDATA_SLOT  0x18u
@@ -804,6 +805,7 @@ void cheats_start_game(uint32_t gd)
         if (shadow)
             MEM32(gd + 0x228u + (uint32_t)slot * 4u) = shadow;
         MEM8(gd + 0x1E8u + (uint32_t)slot) = 0;
+        defjam_fighter_caf_story_hero_swapped(gd, (uint32_t)slot);
         fprintf(stderr, "[CHEAT] Story hero: slot %d plays as fighter %d (coreID %d, %s)\n", slot, hero, e->core,
                 e->model);
     }

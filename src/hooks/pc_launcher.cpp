@@ -23,6 +23,7 @@ extern "C" {
 }
 #include "pc_input.h"
 #include "pc_settings.h"
+#include "pc_startup_trace.h"
 #include "pc_ui.h"
 #include "pc_ui_actions.h"
 #include "pc_ui_internal.h"
@@ -188,6 +189,7 @@ extern "C" int pc_launcher_run(void)
     ShowWindow(window, SW_SHOW);
     SetForegroundWindow(window);
     fprintf(stderr, "[UI] launcher shown\n");
+    pc_startup_mark("launcher_shown", nullptr);
     fflush(stderr);
 
     bool open_setup = false;
@@ -236,6 +238,7 @@ extern "C" int pc_launcher_run(void)
     DestroyWindow(window);
     UnregisterClassW(L"DefJamRecompLauncher", GetModuleHandleW(nullptr));
     fprintf(stderr, "[UI] launcher closed: %s\n", g_result ? "play" : "quit");
+    pc_startup_mark("launcher_closed", g_result ? "play" : "quit");
     fflush(stderr);
     if (open_setup)
         pcui::setup_launch();

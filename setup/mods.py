@@ -29,6 +29,7 @@ import zipfile
 # directory to sys.path. Resolve the sibling contract from this installation.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mod_catalogue as contract
+from safe_fs import ModError, linked, ordinary_path, selected_path, trusted_root
 
 CATALOGUE_URL = 'https://vyanhursky.github.io/DefJamFFNY-mods/index.json'
 KEYS = Path(__file__).resolve().parents[1] / 'config/mods/catalogue-keys.json'
@@ -62,41 +63,20 @@ def store_page(mod, preferred=None):
     return ''
 
 
-class ModError(ValueError):
-    pass
-
-
 def check(value, message):
     if not value:
         raise ModError(message)
 
 
+def startup_millis():
+    # Match the app/game clock so the helper's own timestamps can be compared directly.
+    now = time.perf_counter_ns() if os.name == 'nt' else time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+    return now // 1000000
+
+
 def sha(path):
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
-
-
-def linked(path):
-    # One metadata read per check, including junctions on Windows. Do not cache
-    # trust across calls: every admission still checks its leaf and ancestors.
-    try:
-        info = Path(path).lstat()
-    except (FileNotFoundError, NotADirectoryError, ValueError):
-        return False
-    return stat.S_ISLNK(info.st_mode) or getattr(info, 'st_reparse_tag', 0) == getattr(
-        stat, 'IO_REPARSE_TAG_MOUNT_POINT', -1)
-
-
-def ordinary_path(path):
-    """Reject redirected leaves/ancestors before research IO creates anything.
-
-    This checks the current directory structure, not concurrent hostile renames.
-    Do not resolve first: resolution would hide the redirect being checked.
-    """
-    path = Path(path).absolute()
-    check('..' not in path.parts and not any(linked(item) for item in (path, *path.parents)),
-          'Refusing redirected path: ' + str(path))
-    return path
 
 
 def read_json(path, default=None, maximum=MAX_INDEX):
@@ -533,7 +513,8 @@ def verify_index(raw, signature, keys, highest=0, digest=None, now=None, fresh=F
 
 class Manager:
     def __init__(self, data, runtime='0.0.0', capabilities=('textures-v1',), keys=None, cancel=None, prerelease=False, game=None):
-        self.data = Path(data).resolve()
+        self.data_path = Path(data).absolute()
+        self.data = trusted_root(self.data_path)
         safe_dir(self.data)
         self.root = safe_dir(self.data / 'mod-manager')
         self.mods = safe_dir(self.data / 'mods')
@@ -545,10 +526,20 @@ class Manager:
         self.keys = key_config.get('keys', [])
         self.cancel_file = Path(cancel) if cancel else None
         self.message = ''
+        self.startup_migration = {}
         self.prerelease = prerelease
-        self.game = Path(game or Path.cwd() / 'game').resolve()  # The verified dump may use the normal game junction.
+        self.game = trusted_root(game or Path.cwd() / 'game')  # The verified dump may use the normal game junction.
         self.language = None          # Language pack folder the fighter manifest is composed for.
         self.fighters_changed = False  # A command changed what the fighter manifest describes.
+
+    def input_path(self, path):
+        # The launcher and file picker can use the original spelling of the
+        # data root. Rebase only that prefix, then check its managed contents.
+        path = Path(path).absolute()
+        for root in (self.data, self.data_path):
+            if path.is_relative_to(root):
+                return ordinary_path(self.data / path.relative_to(root), root=self.data)
+        return selected_path(path)
 
     def cancelled(self):
         check(not (self.cancel_file and self.cancel_file.exists()), 'Operation cancelled; previous installation preserved')
@@ -556,7 +547,10 @@ class Manager:
     def progress(self, text, done=0, total=0):
         self.message = text
         clean = text.replace('\n', ' ').replace('\r', ' ')[:2000]
-        atomic_bytes(self.root / 'progress.ini', f'[progress]\nmessage={clean}\ndone={done}\ntotal={total}\n'.encode())
+        progress = f'[progress]\nmessage={clean}\ndone={done}\ntotal={total}\n'
+        if self.startup_migration:
+            progress += '[startup]\n' + ''.join(f'{key}={value}\n' for key, value in self.startup_migration.items())
+        atomic_bytes(self.root / 'progress.ini', progress.encode())
         print(json.dumps(dict(event='progress', message=text, done=done, total=total)), flush=True)
 
     def state(self):
@@ -791,7 +785,7 @@ class Manager:
     def install_local(self, archive):
         """Offline Fighter ZIP import uses the same verified install transaction."""
         check('fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
-        archive = ordinary_path(archive)
+        archive = self.input_path(archive)
         check(archive.is_file() and archive.stat().st_size <= MAX_ARCHIVE, 'Missing or oversized Fighter ZIP')
         with zipfile.ZipFile(archive) as bundle:
             entries = bundle.infolist()
@@ -903,7 +897,15 @@ class Manager:
         # The game already holds runtime.lock shared from here until it exits;
         # writer.lock (held by main) keeps other mod commands out meanwhile.
         with file_lock(self.root / 'runtime.lock', shared=True):
-            backup = migrate(self)
+            trace = os.environ.get('RECOMP_STARTUP_TRACE') == '1'
+            if trace:
+                self.startup_migration['migration_begin'] = startup_millis()
+            self.progress('Checking fighter-era saves')
+            try:
+                backup = migrate(self)
+            finally:
+                if trace:
+                    self.startup_migration['migration_end'] = startup_millis()
             self.progress('Preparing the enabled fighter packs')
             fighter_manifest.write(self, self.state(), language=self.language)
             self.fighters_changed = False

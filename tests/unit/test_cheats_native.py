@@ -12,6 +12,8 @@ import subprocess
 
 import pytest
 
+from test_fighter_match_teardown_native import definition
+
 ROOT = Path(__file__).resolve().parents[2]
 
 DRIVER = r'''
@@ -272,6 +274,8 @@ static void test_multiplayer_ko(void)
     assert(getf(R(2) + 0x350) == 100.0f && getf(R(3) + 0x350) == 100.0f);
 }
 
+@STORY_CAF@
+
 int main(int argc, char **argv)
 {
     RecompSetting table[8];
@@ -337,6 +341,8 @@ int main(int argc, char **argv)
         cheats_apply_settings();
         cheats_fight_step();
         printf("normal %g %g\n", getf(plain + 0x310), getf(node + 0x2E0));
+    } else if (!strcmp(argv[2], "story-caf") || !strcmp(argv[2], "story-caf-audio")) {
+        test_story_caf_swap(!strcmp(argv[2], "story-caf-audio"));
     } else if (!strcmp(argv[2], "story")) {
         CheatStory s;
         uint32_t gd = 0x80001000u, p = 0x80010000u, slot_va = p + 0x177C + 0x5950;
@@ -357,7 +363,8 @@ int main(int argc, char **argv)
         assert(cheats_in_story());
         cheats_on_funccall("Control.GetScreenInfo(battle/chsVenue.swf)");   /* the Story map */
         assert(cheats_in_story());
-        printf("inside %d cash %u devpts %u styles %d %d %d\n", cheats_story_info(&s), s.cash, s.devpts,
+        int inside = cheats_story_info(&s);
+        printf("inside %d cash %u devpts %u styles %d %d %d\n", inside, s.cash, s.devpts,
                s.style[0], s.style[1], s.style[2]);
         cheats_story_request(CHEAT_STORY_CASH, 0, 0, 0);
         cheats_game_tick();
@@ -431,6 +438,128 @@ int main()
 }
 '''
 
+STORY_CAF = r'''
+#include "hooks/guest_call.h"
+#include "patches/fighter_caf_layout.h"
+#define XBOX_PTR(va) (memory + GUEST(va))
+#define MANAGERS 0x002FB148u
+#define GAMEDATA_SLOT 0x18u
+static const uint32_t gd = 0x80001000u, manager = 0x80010000u;
+static const uint32_t participants = 0x20000u, pool = 0x800C0000u;
+static uint8_t s_story_rows[4][CAF_ROW_STRIDE];
+static uint32_t s_story_profiles[4], s_contexts[4], s_service;
+static const uint8_t *s_recipes[4];
+static unsigned profile_calls, native_starts;
+static int swap_enabled;
+static const uint32_t audio_input = 0x24000u;
+static unsigned audio_calls;
+static int defjam_fighter_runtime_active(void) { return 1; }
+static int guest_span(uint32_t va, uint32_t size) {
+    return GUEST(va) < sizeof memory && size <= sizeof memory - GUEST(va);
+}
+void sub_0001E8F0(void) { assert(!"Story uses the active career, not the Battle sign-in"); }
+void sub_0001E410_gen(void) {
+    assert(g_ecx == gd && MEM32(g_esp + 4) == 0);
+    ++profile_calls;
+    g_eax = 0x80004000u;
+    g_esp += 8;
+}
+@CAF_ADAPTER@
+
+/* The actual wrapper hands these fields to the original StartGame. Capture
+ * them at that boundary so a later change to the order cannot pass. */
+static void native_start_game(void) {
+    assert(profile_calls == 1);
+    assert(s_story_profiles[0] == (swap_enabled ? 0 : manager + 0x177c));
+    assert(s_contexts[0] == (swap_enabled ? 0 : 0x80004000u));
+    assert(s_recipes[0] == (swap_enabled ? NULL : s_story_rows[0]));
+    assert(MEM8(gd + 0x1e8) == (swap_enabled ? 0 : 1));
+    assert(MEM32(gd + 0x168) == (swap_enabled ? 56u : 51u));
+    assert(MEM32(gd + 0x188) == (swap_enabled ? 56u : 51u));
+    assert(MEM32(gd + 0x218) == 0x12345678u);
+    if (swap_enabled) {
+        assert(MEM32(gd + 0x208) == pool + 11 && MEM32(gd + 0x228) == pool + 21);
+        assert(!strcmp((const char *)XBOX_PTR(MEM32(gd + 0x208)), "V2IP_012A"));
+        assert(!strcmp((const char *)XBOX_PTR(MEM32(gd + 0x228)), "V2SD_2"));
+    } else {
+        assert(MEM32(gd + 0x208) == pool + 101 && MEM32(gd + 0x228) == pool + 111);
+    }
+    assert(MEM32(gd + 0x16c) == 15 && MEM32(gd + 0x20c) == pool + 1);
+    ++native_starts;
+}
+static recomp_func_t recomp_lookup(uint32_t va) {
+    assert(va == 0x00046E40u);
+    return native_start_game;
+}
+static int s_start_log;
+@START_GAME@
+
+static void stop(const char *reason) {
+    fprintf(stderr, "%s\n", reason);
+    exit(71);
+}
+static int defjam_fighter_motion_audio(uint32_t input) { (void)input; return 0; }
+static void defjam_fighter_voice_select(uint32_t input) { assert(input == audio_input); }
+static void defjam_fighter_voice_restore(void) {}
+void sub_0003E170_gen(void) {
+    uint32_t input = MEM32(g_esp + 4);
+    assert(MEM32(input + 0x20) == (swap_enabled ? 56u : 109u));
+    assert(MEM32(input + 0x38) == 15);
+    ++audio_calls;
+    g_esp += 4;
+}
+@AUDIO@
+
+static void test_story_caf_swap(int audio) {
+    const uint32_t game = 0x80003000u, profile = manager + 0x177c;
+    swap_enabled = recomp_settings_get("cheats", "story_hero", -1) == 1;
+    MEM32(MANAGERS + GAMEDATA_SLOT * 4) = gd;
+    MEM32(gd) = game;
+    MEM32(gd + 4) = manager;
+    MEM8(game + 0x18) = 1;
+    MEM32(participants) = 0x07000042;
+    MEM32(participants + 4) = 0x07000008;
+    MEM32(participants + 8) = MEM32(participants + 12) = UINT32_MAX;
+    MEM8(profile + 0x140) = 1;
+    MEM8(profile + 0x141) = MEM8(profile + 0x142) = 255;
+    MEM8(profile + 0x143) = 51;
+    MEM8(profile + 0x4d93) = 109;
+    unsigned char before[0x5950];
+    memcpy(before, XBOX_PTR(profile), sizeof before);
+    MEM32(gd + 0x168) = MEM32(gd + 0x188) = 51;
+    MEM32(gd + 0x16c) = MEM32(gd + 0x18c) = 15;
+    MEM8(gd + 0x1e8) = 1;
+    MEM32(gd + 0x208) = pool + 101;
+    MEM32(gd + 0x20c) = pool + 1;
+    MEM32(gd + 0x218) = 0x12345678u;
+    MEM32(gd + 0x228) = pool + 111;
+    const char names[] = "V2IP_009A\0V2IP_012A\0V2SD_2";
+    memcpy(XBOX_PTR(pool + 1), names, sizeof names);
+
+    cheats_on_funccall("Game.StartStoryMode(0,0)");
+    /* LoadNextRunModule prepares the CAF before the later StartGame call. */
+    defjam_fighter_caf_story(gd, participants);
+    assert(profile_calls == 1 && s_contexts[0] == 0x80004000u && !s_contexts[1]);
+    g_ecx = game;
+    start_game_wrapper();
+    assert(native_starts == 1 && !memcmp(before, XBOX_PTR(profile), sizeof before));
+    if (audio) {
+        uint32_t before_audio = g_esp;
+        /* Native StartGame builds audio input from the setup it just consumed. */
+        MEM32(audio_input + 0x20) = MEM32(gd + 0x168);
+        MEM32(audio_input + 0x38) = MEM32(gd + 0x16c);
+        MEM32(audio_input + 0x50) = MEM32(audio_input + 0x68) = UINT32_MAX;
+        g_esp = 0x100000;
+        MEM32(g_esp + 4) = audio_input;
+        sub_0003E170();
+        assert(audio_calls == 1 && g_esp == 0x100004);
+        assert(MEM32(audio_input + 0x20) == (swap_enabled ? 56u : 51u));
+        assert(!memcmp(before, XBOX_PTR(profile), sizeof before));
+        g_esp = before_audio;
+    }
+}
+'''
+
 
 @pytest.fixture(scope='module')
 def cheats_tool(tmp_path_factory):
@@ -464,7 +593,15 @@ def cheats_tool(tmp_path_factory):
         'typedef struct { int16_t src[INPUT_SRC_COUNT]; } InputRaw;\n'
         'int xbox_HostInputUiActive(void);\nint xbox_HostInputRawPad(int port, InputRaw *raw);\n')
     driver = folder / 'driver.c'
-    driver.write_text(DRIVER)
+    caf = (ROOT / 'src/patches/fighter_caf.c').read_text(encoding='utf-8')
+    unlock = (ROOT / 'src/patches/dev_unlock.c').read_text(encoding='utf-8')
+    manual = (ROOT / 'src/recomp_manual.c').read_text(encoding='utf-8')
+    story = STORY_CAF.replace('@CAF_ADAPTER@', '\n'.join(definition(caf, fn) for fn in
+                              ('story_fallback', 'defjam_fighter_caf_story', 'defjam_fighter_caf_story_hero_swapped')))
+    story = story.replace('@START_GAME@', definition(unlock, 'start_game_wrapper'))
+    story = story.replace('@AUDIO@', '\n'.join((definition(caf, 'word'), definition(caf, 'defjam_fighter_caf_audio'),
+                                               definition(manual, 'sub_0003E170'))))
+    driver.write_text(DRIVER.replace('@STORY_CAF@', story))
     exe = folder / ('cheats.exe' if os.name == 'nt' else 'cheats')
     includes = [folder, ROOT / 'src', ROOT / 'src/patches', ROOT / 'tools/xboxrecomp/src/settings']
     sources = [driver, ROOT / 'src/patches/cheats.c', ROOT / 'src/patches/cheats_settings.c', ROOT / 'tools/xboxrecomp/src/settings/recomp_settings.c']
@@ -486,15 +623,19 @@ FIGHTER_XML = """<fighterlist>
 """
 
 
-def run(tool, tmp_path, case, ini='', **env_values):
+def run_driver(tool, tmp_path, case, ini='', **env_values):
     path = tmp_path / 'settings.ini'
     path.write_text(ini)
     (tmp_path / 'game').mkdir(exist_ok=True)
     (tmp_path / 'game/fighter.xml').write_text(FIGHTER_XML)   # the game's own file, read from game/
     env = {k: v for k, v in os.environ.items() if not k.startswith('RECOMP_CHEAT')}
     env.update(env_values)
-    result = subprocess.run([str(tool), str(path), case], env=env, capture_output=True, text=True, timeout=10,
-                            cwd=tmp_path)
+    return subprocess.run([str(tool), str(path), case], env=env, capture_output=True, text=True, timeout=10,
+                          cwd=tmp_path)
+
+
+def run(tool, tmp_path, case, ini='', **env_values):
+    result = run_driver(tool, tmp_path, case, ini, **env_values)
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout.splitlines()
 
@@ -560,6 +701,19 @@ def test_story_one_shots_styles_and_hero(cheats_tool, tmp_path):
     assert out[8] == 'hero created 0 core 56 models 1 1 shadow 1 outfit 56 name 1'
     assert out[9] == 'left 0'
     assert out[10] == 'battle created 1 core 98'   # outside Story nothing is touched
+
+
+@pytest.mark.parametrize('hero', ['-1', '1', '5'])
+def test_story_hero_swap_hands_off_retail_setup_after_the_caf_adapter(cheats_tool, tmp_path, hero):
+    run(cheats_tool, tmp_path, 'story-caf', RECOMP_CHEAT_STORY_HERO=hero)
+
+
+def test_retail_moveset_story_caf_uses_career_voice_without_a_swap(cheats_tool, tmp_path):
+    run(cheats_tool, tmp_path, 'story-caf-audio', RECOMP_CHEAT_STORY_HERO='-1')
+
+
+def test_story_hero_swap_uses_retail_audio_after_replacing_the_caf(cheats_tool, tmp_path):
+    run(cheats_tool, tmp_path, 'story-caf-audio', RECOMP_CHEAT_STORY_HERO='1')
 
 
 @pytest.mark.parametrize('hero', ['99', '5'])
