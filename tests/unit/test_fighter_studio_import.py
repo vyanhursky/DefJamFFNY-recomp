@@ -54,3 +54,18 @@ def test_native_zip_has_one_root_and_never_overwrites(tmp_path):
     with pytest.raises(FileExistsError):
         write_zip(folder, output)
     assert output.read_bytes() == before
+
+@pytest.mark.parametrize('field,value', [
+    ('styles', ['B', 'B']), ('styles', ['unknown']), ('styles', [[]]),
+    ('blazins', [0, 1, 2, 82]), ('blazins', [0, 1, True, 3])
+])
+def test_invalid_gameplay_is_never_a_fallback(field, value):
+    with pytest.raises(ValueError, match='Invalid Studio'):
+        gameplay_components({'gameplay': {'version': 1, field: value}}, False)
+
+
+def test_expanded_taunt_bank_is_rejected_above_online_limit(tmp_path):
+    from fighter_studio_import import voice_source
+    voice = dict(mode='own', lines={'taunt': ['voice/a.sch'] * 8})
+    with pytest.raises(ValueError, match='taunt'):
+        voice_source(tmp_path, tmp_path, tmp_path, {'gameplay': {'voice': voice}}, {}, lambda: None)

@@ -1183,13 +1183,15 @@ static void page_fighters()
     static bool was_busy = false;
     static bool studio_open = false;
     static bool studio_action = false;
-    static bool donor_fallback = false;
+    static bool donor_fallback = false, standalone = false;
     static char studio_folder[4096] = "", zip_folder[4096] = "";
     {   // A file dropped on the window, or chosen with Browse, only fills in the ZIP line; Install starts it.
         std::string arrived;
         if (pcui::archive_take(arrived)) {
-            if (studio_open && arrived.size() < sizeof studio_folder)
+            if (studio_open && arrived.size() < sizeof studio_folder) {
                 memcpy(studio_folder, arrived.c_str(), arrived.size() + 1);
+                studio_action = donor_fallback = standalone = false;
+            }
             else if (!studio_open && arrived.size() < sizeof archive)
                 memcpy(archive, arrived.c_str(), arrived.size() + 1);
         }
@@ -1233,7 +1235,7 @@ static void page_fighters()
     ui_target("mods.fighters.refresh");
     if (ImGui::Button("Install FFNY-Studio fighter")) {
         studio_open = true;
-        studio_action = false;
+        studio_action = donor_fallback = standalone = false;
         ImGui::OpenPopup("Install FFNY-Studio fighter");
     }
     ui_target("mods.fighters.studio");
@@ -1242,14 +1244,24 @@ static void page_fighters()
     if (ImGui::BeginPopupModal("Install FFNY-Studio fighter", &studio_open, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextWrapped("Drop an installed Studio fighter folder here or browse for it.");
         ImGui::BeginDisabled(busy);
-        ImGui::InputText("Fighter folder", studio_folder, sizeof studio_folder);
+        if (ImGui::InputText("Fighter folder", studio_folder, sizeof studio_folder))
+            studio_action = donor_fallback = standalone = false;
         ui_target("mods.fighters.studio.source");
         if (ImGui::Button("Browse...##studio-source")) pcui::studio_folder_choose(false);
+        if (ImGui::Checkbox("Import skins as independent fighters", &standalone))
+            studio_action = donor_fallback = false;
+        if (standalone) ImGui::TextWrapped("Skins get their own roster and progress entry.");
+        ImGui::BeginDisabled(!studio_folder[0]);
+        if (ImGui::Button("Check compatibility with enabled packs")) {
+            studio_action = true;
+            pcui::mod_start_studio(studio_folder, "", false, standalone, true);
+        }
+        ImGui::EndDisabled();
         ImGui::Checkbox("Use retail donor for unsupported gameplay or voice", &donor_fallback);
         ImGui::BeginDisabled(!studio_folder[0]);
         if (ImGui::Button("Install fighter")) {
             studio_action = true;
-            pcui::mod_start_studio(studio_folder, "", donor_fallback);
+            pcui::mod_start_studio(studio_folder, "", donor_fallback, standalone, false);
         }
         ui_target("mods.fighters.studio.install");
         ImGui::EndDisabled();
@@ -1260,13 +1272,16 @@ static void page_fighters()
         ImGui::BeginDisabled(!studio_folder[0] || !zip_folder[0]);
         if (ImGui::Button("Convert to native ZIP")) {
             studio_action = true;
-            pcui::mod_start_studio(studio_folder, zip_folder, donor_fallback);
+            pcui::mod_start_studio(studio_folder, zip_folder, donor_fallback, standalone, false);
         }
         ui_target("mods.fighters.studio.convert");
         ImGui::EndDisabled();
         ImGui::EndDisabled();
-        if (studio_action)
-            ImGui::TextWrapped("%s", pcui::mod_status().c_str());
+        if (studio_action) {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 520.0f);
+            ImGui::TextUnformatted(pcui::mod_status().c_str());
+            ImGui::PopTextWrapPos();
+        }
         if (busy && ImGui::Button("Cancel")) pcui::mod_cancel();
         if (!busy && ImGui::Button("Done")) {
             studio_open = false;
