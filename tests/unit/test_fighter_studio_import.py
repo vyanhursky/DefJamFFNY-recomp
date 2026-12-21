@@ -69,3 +69,12 @@ def test_expanded_taunt_bank_is_rejected_above_online_limit(tmp_path):
     voice = dict(mode='own', lines={'taunt': ['voice/a.sch'] * 8})
     with pytest.raises(ValueError, match='taunt'):
         voice_source(tmp_path, tmp_path, tmp_path, {'gameplay': {'voice': voice}}, {}, lambda: None)
+
+
+def test_special_core_cannot_allocate_custom_voice(tmp_path):
+    from fighter_studio_import import voice_source, VoiceNeedsFallback
+    op = {'template_fe_id': 58, 'gameplay': {'voice': {'mode': 'own', 'lines': {}}}}
+    donor = {'native_binding': {'core_id': 1}, 'fields': {'SpeechId': {'word': 1}}}
+    with pytest.raises(VoiceNeedsFallback, match='motion core'):
+        voice_source(tmp_path, tmp_path, tmp_path, op, donor, lambda: None)
+    assert not list(tmp_path.iterdir())
