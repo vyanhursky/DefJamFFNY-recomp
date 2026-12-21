@@ -20,7 +20,7 @@ GROUPS = {'appearance': 'appearance', 'moveset': 'moveset', 'voice': 'voice',
 COMPATIBILITY = {'appearance': {'skeleton'}, 'moveset': {'skeleton', 'events'},
                  'voice': {'events'}, 'ai': set(), 'portrait': set(),
                  'cinematic': {'skeleton', 'events'}, 'blazin': {'skeleton', 'events'},'tag-override':set(), 'caf':set()}
-STATS = {'health', 'speed', 'toughness', 'charisma'}
+STATS = {'health', 'speed', 'toughness', 'charisma', 'upper', 'lower'}
 MAX_DEFINITIONS = 16384
 MAX_PACKS = 1024
 MAX_DEPTH = 128
@@ -86,10 +86,17 @@ def components(value):
 
 
 def validate_pack(pack, builtin=False):
-    fields(pack, {'schema', 'id', 'version', 'requires', 'resources', 'fighters', 'overrides'})
+    fields(pack, {'schema', 'id', 'version', 'requires', 'resources', 'fighters', 'overrides'}, {'hd_textures'})
     check(pack['schema'] == SCHEMA, 'schema', 'Unsupported fighter draft schema')
     owner = slug(pack['id'])
     check((owner == 'retail') == builtin, 'identity', 'The retail namespace is reserved')
+    if 'hd_textures' in pack:
+        from fighter_ui_hd import validate_sources
+        check(not builtin, 'resource-source', 'Retail resource sources are immutable')
+        try:
+            validate_sources(pack['hd_textures'])
+        except ValueError as error:
+            raise RegistryError('resource-source', str(error)) from error
     check(isinstance(pack['version'], str) and VERSION.fullmatch(pack['version']),
           'version', 'Expected a stable semantic version')
     check(isinstance(pack['requires'], dict), 'dependency', 'Expected dependency version map')

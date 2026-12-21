@@ -89,6 +89,14 @@ resource formats and references, not merely filename extensions. Package code,
 arbitrary native databases and patch tables are not accepted. The schema remains
 a development contract pending M5's creator tooling and examples.
 
+Fighter ZIPs can optionally declare `hd_textures` in `fighters.json`. Map each
+native XRTEX01 texture ID to a PNG `path` and `sha256` descriptor. The launcher
+validates and stages the PNGs with the enabled Fighter artwork, so the player
+installs and enables one ZIP. A replacement follows the native texture ID
+wherever the game draws it, including shared materials. Use IDs from the
+texture capture or verified asset inventory. Conflicting replacements for the
+same ID in enabled Fighter packs are refused.
+
 An update keeps the pack's enabled state and validates the complete proposed
 roster before replacing the installed version. **Restore previous version**
 uses the same validation. A failed operation retains the prior installation

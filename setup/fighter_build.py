@@ -194,8 +194,10 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
         report['appearance_files'] = appearance_files
     if portrait_files:
         report['portrait_files'] = portrait_files
-    from fighter_ui_hd import compile_hd
-    hd_files,hd_hashes=compile_hd({**appearances,**portraits})
+    from fighter_ui_hd import compile_hd, read_sources
+    texture_sets = (read_sources(path.parent, pack['hd_textures']) for path, pack in zip(paths, packs)
+                    if 'hd_textures' in pack)
+    hd_files,hd_hashes=compile_hd({**appearances,**portraits}, texture_sets)
     if hd_files:
         resources.update(hd_files);report['portrait_hd_files']=hd_hashes
     if resources:

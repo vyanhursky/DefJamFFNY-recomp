@@ -20,8 +20,10 @@ CHARACTER = 0x4ce5b1b2
 SELECTION_FIELD = 0xfcdba74e
 CORE_FIELD = 0x232d89a7
 STRING_FIELDS = {'DisplayName', 'Entity', 'Model', 'Shadow', 'Thumb'}
+# Semantic aliases for the audited native U/L menu members.
+POWER_FIELDS = {'upper': (0xE2824A3D, 17), 'lower': (0xCD759ABA, 16)}
 INTEGER_FIELDS = {'Charisma', 'CheckIndex', 'Cost', 'Ethnicity', 'FightingStyle',
-                  'Health', 'Order', 'Sex', 'Speed', 'Toughness', 'SpeechId', 'BodySize', 'Tier'}
+                  'Health', 'Order', 'Sex', 'Speed', 'Toughness', 'SpeechId', 'BodySize', 'Tier'} | POWER_FIELDS.keys()
 
 
 class SodError(ValueError):
@@ -174,6 +176,10 @@ class Database:
         return self.strings[index][1]
 
     def field(self, table_name, field_name):
+        if table_name == 'Character' and field_name in POWER_FIELDS:
+            member, position = POWER_FIELDS[field_name]
+            check(self.schema.get(CHARACTER ^ member) == (position, 2), 'Unsupported native power field layout')
+            return position, 2
         key = name_hash(table_name) if field_name is None else name_hash(table_name) ^ name_hash(field_name)
         check(key in self.schema, 'Unknown native schema field')
         return self.schema[key]

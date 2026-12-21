@@ -9,7 +9,7 @@ import hashlib
 import re
 
 from fighter_registry import SCHEMA, check, fingerprint, resolve, slug
-from fighter_sod import Database, CHARACTER
+from fighter_sod import Database, CHARACTER, POWER_FIELDS
 from fighter_names import encode_names
 from fighter_bindings import seed, allocate, materialize, symbol, encode_bindings
 from fighter_window import BANKS, FIRST_SELECTION, MAX_FIGHTERS, bank_key, build_window, encode_window
@@ -69,12 +69,10 @@ class RetailCatalog:
     def menu_record(self, donor, components, selection):
         # Raw member hashes/roles checked against native GetNextFighter's
         # CLOTH/FE_ID/LOCK/U/L/S/T/H/C/K formatter. No guessed schema names.
-        roles = {'U': (0xE2824A3D, 17), 'L': (0xCD759ABA, 16)}
         stats = {}
-        for role, (member, position) in roles.items():
-            check(self.db.schema.get(member ^ CHARACTER) == (position, 2), 'native-menu-schema',
-                  'Native menu power field differs from the audited layout')
-            stats[role] = self.db.word(donor['record_offset'] + position * 4)
+        for role, name in (('U', 'upper'), ('L', 'lower')):
+            original, _ = self.db.record_word(donor['record_offset'], 'Character', name)
+            stats[role] = components['stats'].get(name, original)
         stats.update({letter: components['stats'][name] for letter, name in
                       [('S', 'speed'), ('T', 'toughness'), ('H', 'health'), ('C', 'charisma')]})
         check(all(type(value) is int and 0 <= value <= 100 for value in stats.values()),
@@ -145,7 +143,7 @@ class RetailCatalog:
             unsupported = set(components) - set(RESOURCE_FIELDS) - {'moveset', 'stats', 'tier', 'caf'} - ({'ai', 'intro', 'victory', 'blazin'} if behavior else set())
             check(not unsupported, 'native-component', 'Native adapter does not yet implement these components',
                   {'fighter': identifier, 'components': sorted(unsupported)})
-            check(set(components.get('stats', {})) == set(STATS), 'native-component',
+            check(STATS.keys() <= components.get('stats', {}).keys(), 'native-component',
                   'Native preview requires all four stats, explicitly or through inheritance',
                   {'fighter': identifier})
             for group, resource in components.items():
@@ -162,6 +160,8 @@ class RetailCatalog:
             donor = self.rows[donor_key]
             native_fields = {native: components['stats'][key] for key, native in STATS.items()
                              if key in components.get('stats', {})}
+            native_fields.update({key: components['stats'][key] for key in POWER_FIELDS
+                                  if key in components['stats']})
             if 'tier' in components:
                 native_fields['Tier'] = components['tier']
             for group, names in RESOURCE_FIELDS.items():
@@ -191,8 +191,15 @@ class RetailCatalog:
                       {'fighter': identifier})
                 # Write only differences, preserving unrelated native fields.
                 row = self.rows[identifier]
-                changed = {name: value for name, value in native_fields.items()
-                           if value != row['fields'][name].get('symbol', row['fields'][name]['word'])}
+                changed = {}
+                for name, value in native_fields.items():
+                    if name in POWER_FIELDS:
+                        original_value, _ = self.db.record_word(row['record_offset'], 'Character', name)
+                    else:
+                        field = row['fields'][name]
+                        original_value = field.get('symbol', field['word'])
+                    if value != original_value:
+                        changed[name] = value
                 if changed:
                     edits.append({'template': row['record_offset'], 'fields': changed})
             else:
