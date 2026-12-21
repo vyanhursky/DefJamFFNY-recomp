@@ -7,6 +7,7 @@
 #endif
 #include "fighter_config.h"
 #include "fighter_motion.h"
+#include "fighter_voice.h"
 #include "fighter_fatal.h"
 #include "fighter_runtime.h"
 #include "hooks/guest_call.h"
@@ -15,6 +16,7 @@
 #include <math.h>
 
 #define ORIGINAL_CORES 141u
+enum { E3_HERO_CORE = 141, E3_HERO_AUDIO_TEMPLATE = 100 };
 #define MAX_CORES 16384u
 #define MAX_MOTION (64u * 1024u * 1024u)
 #define MAX_BINDINGS (56u + 296u * (MAX_CORES - ORIGINAL_CORES))
@@ -271,15 +273,22 @@ void defjam_fighter_motion_ai_verify(uint32_t config, uint32_t mask, const char 
     }
 }
 int defjam_fighter_motion_audio(uint32_t input) {
-    if (!defjam_fighter_research_active() || !s_count || MEM8(0x340540)) return 0;
+    if (!defjam_fighter_research_active() || !input || MEM8(0x340540)) return 0;
     uint32_t indices[4]; int changed = 0;
     for (uint32_t slot = 0; slot < 4; ++slot) {
         uint32_t index = MEM32(input + 0x20 + slot * 0x18);
-        indices[slot] = index;
-        if (index == UINT32_MAX || index <= ORIGINAL_CORES) continue;
-        if (index - ORIGINAL_CORES - 1 >= s_count) motion_stop("unknown audio template core");
-        indices[slot] = s_cores[index - ORIGINAL_CORES - 1].bank;
-        changed = 1;
+        uint32_t audio = index;
+        if (s_count && index != UINT32_MAX && index > ORIGINAL_CORES) {
+            if (index - ORIGINAL_CORES - 1 >= s_count) motion_stop("unknown audio template core");
+            audio = s_cores[index - ORIGINAL_CORES - 1].bank;
+        }
+        /* The E3 Hero uses the last created-fighter motion core. Native
+         * non-profile audio indexes a separate 104-row table, whose Hero
+         * template at index 100 selects the original speech bank 536. */
+        if (audio == E3_HERO_CORE && defjam_fighter_voice_matches(slot, index))
+            audio = E3_HERO_AUDIO_TEMPLATE;
+        indices[slot] = audio;
+        changed |= audio != index;
     }
     if (!changed) return 0;
     /* Audio setup precedes motion-resource registration. Its caller owns an

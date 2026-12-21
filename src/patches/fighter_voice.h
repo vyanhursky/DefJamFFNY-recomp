@@ -3,6 +3,7 @@
 #include <stdint.h>
 int defjam_fighter_voice_start(void);
 const char *defjam_fighter_voice_path(void);
+int defjam_fighter_voice_matches(uint32_t slot, uint32_t core);
 void defjam_fighter_voice_participant(uint32_t slot, uint32_t selection, uint32_t core);
 void defjam_fighter_voice_select(uint32_t input);
 void defjam_fighter_voice_restore(void);

@@ -79,6 +79,16 @@ int main(int argc,char **argv) {
  int started=defjam_fighter_voice_start();
  if (!strcmp(mode,"reject")||!strcmp(mode,"inactive")) {assert(!started);return 0;}
  assert(started&&!strcmp(defjam_fighter_voice_path(),argv[1]));
+ // A restored Hero uses his materialized participant, never another
+ // participant sharing a core or a selection number used as a template.
+ assert(!defjam_fighter_voice_matches(0,141));
+ defjam_fighter_voice_participant(1,100,141);
+ assert(defjam_fighter_voice_matches(1,141));
+ assert(!defjam_fighter_voice_matches(0,141));
+ assert(!defjam_fighter_voice_matches(1,100));
+ assert(!defjam_fighter_voice_matches(4,141));
+ defjam_fighter_voice_participant(1,0,0);
+ assert(!defjam_fighter_voice_matches(1,141));
  uint32_t alpha=!strcmp(mode,"partial")?1u:!strcmp(mode,"absent")?0u:3u;
  uint32_t beta=(!strcmp(mode,"partial")||!strcmp(mode,"absent"))?0u:3u;
  entry();assert(!defjam_fighter_voice_load(1)&&g_esp==0xB00000);

@@ -23,6 +23,9 @@ static CafBehaviorBinding s_caf_bindings[CAF_BEHAVIOR_MAX];
 static uint32_t s_caf_count;
 static int s_logical;
 static uint32_t s_identity[4], s_core[4];
+int defjam_fighter_voice_matches(uint32_t slot, uint32_t core) {
+    return slot < 4 && s_identity[slot] && core && core == s_core[slot];
+}
 void defjam_fighter_voice_participant(uint32_t slot, uint32_t selection, uint32_t core) {
     if (slot >= 4) return;
     s_identity[slot] = selection;
@@ -117,7 +120,7 @@ void defjam_fighter_voice_select(uint32_t input) {
     for (uint32_t slot = 0; slot < 4; ++slot) {
         uint32_t core = MEM32(input + 0x20 + slot * 0x18);
         uint32_t binding=caf_behavior_index(s_caf_bindings,s_caf_count,slot);
-        if (s_logical && binding == UINT32_MAX && core && core == s_core[slot] && s_identity[slot]) {
+        if (s_logical && binding == UINT32_MAX && defjam_fighter_voice_matches(slot, core)) {
             uint32_t lo = 0, hi = s_caf_count;
             while (lo < hi) {
                 uint32_t mid = lo + (hi - lo) / 2;
