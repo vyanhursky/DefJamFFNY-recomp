@@ -68,15 +68,16 @@ def test_expanded_taunt_bank_is_rejected_above_online_limit(tmp_path):
     from fighter_studio_import import voice_source
     voice = dict(mode='own', lines={'taunt': ['voice/a.sch'] * 8})
     with pytest.raises(ValueError, match='taunt'):
-        voice_source(tmp_path, tmp_path, tmp_path, {'gameplay': {'voice': voice}}, {}, lambda: None)
+        voice_source(tmp_path, tmp_path, tmp_path, {'gameplay': {'voice': voice}}, {}, lambda: None, losses=[])
 
 
-def test_special_core_cannot_allocate_custom_voice(tmp_path):
+@pytest.mark.parametrize('core', [1, 2])
+def test_special_core_cannot_allocate_custom_voice(tmp_path, core):
     from fighter_studio_import import voice_source, VoiceNeedsFallback
     op = {'template_fe_id': 58, 'gameplay': {'voice': {'mode': 'own', 'lines': {}}}}
-    donor = {'native_binding': {'core_id': 1}, 'fields': {'SpeechId': {'word': 1}}}
-    with pytest.raises(VoiceNeedsFallback, match='Custom audio requires'):
-        voice_source(tmp_path, tmp_path, tmp_path, op, donor, lambda: None)
+    donor = {'native_binding': {'core_id': core}, 'fields': {'SpeechId': {'word': 1}}}
+    with pytest.raises(VoiceNeedsFallback, match='special combat actions'):
+        voice_source(tmp_path, tmp_path, tmp_path, op, donor, lambda: None, losses=[])
     assert not list(tmp_path.iterdir())
 
 
@@ -85,7 +86,7 @@ def test_preview_distinguishes_voice_loss_from_inherited_stats():
     op = dict(name='Diddy', gameplay={'voice': {'mode': 'own'}})
     rows = list(import_details(op, 'retail/crow', False, True, None, {}, 'Reason.'))
     assert rows == ['Diddy - Separate roster entry',
-                    'Voice change - All lines will use Crow. No custom clips will play. Reason.',
+                    'Voice change - No custom clips will play. Uses the original audio settings for Crow. Reason.',
                     'From the mod - model and textures, portrait',
                     'From Crow by default - stats, fighting styles, Blazin moves']
 
@@ -98,3 +99,32 @@ def test_preview_lists_gameplay_losses_and_retained_voice():
     assert rows[2].startswith('Blazin moves - ')
     assert 'custom voice clips, stats and menu bars' in rows[3]
     assert rows[4] == 'From Crow by default - portrait'
+
+
+def test_voice_overflow_uses_pack_order_and_independent_event_slots():
+    from fighter_studio_import import map_voice_group
+    losses = []
+    assert map_voice_group('taunt', list('abcdef'), [3, 5, 7, 9], losses) == dict(zip([3, 5, 7, 9], 'abcd'))
+    assert map_voice_group('weapon', ['a'], [], losses) == {}
+    assert map_voice_group('crowd', ['b', 'c'], [1, 5, 8], losses) == {1: 'b', 5: 'c', 8: 'b'}
+    assert map_voice_group('special', [], [1], losses) == {}
+    assert losses == ['taunt clips kept 4 of 6', 'weapon clips kept 0 of 1']
+
+
+@pytest.mark.parametrize('selection', [60, 61, 62])
+def test_voice_no_verified_bank_keeps_original_settings(tmp_path, selection):
+    from fighter_studio_import import voice_source, VoiceNeedsFallback
+    op = {'template_fe_id': selection, 'gameplay': {'voice': {'mode': 'own', 'lines': {}}}}
+    row = {'native_binding': {'core_id': 68}, 'fields': {'SpeechId': {'word': 999}}}
+    with pytest.raises(VoiceNeedsFallback, match='no verified voice bank'):
+        voice_source(tmp_path, tmp_path, tmp_path, op, row, lambda: None, losses=[])
+    assert not list(tmp_path.iterdir())
+
+
+def test_partial_voice_preview_explains_loss_without_claiming_full_replacement():
+    from fighter_studio_import import import_details
+    rows = list(import_details(dict(name='Example'), 'retail/rome', False, False, True, {}, None,
+                               ['weapon clips kept 0 of 2', 'taunt clips kept 4 of 6']))
+    assert 'weapon clips kept 0 of 2' in rows[1] and 'taunt clips kept 4 of 6' in rows[1]
+    assert 'first clips in pack order' in rows[1]
+    assert 'custom voice clips' in rows[2]

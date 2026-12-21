@@ -207,7 +207,14 @@ def gameplay_components(op, skin):
     return components, unsupported
 
 
-def voice_source(folder, target, game, op, donor_row, cancel):
+def map_voice_group(group, clips, slots, losses):
+    """Keep Studio order, cycle short groups and never change retail event metadata."""
+    if len(clips) > len(slots):
+        losses.append(f'{group} clips kept {len(slots)} of {len(clips)}')
+    return {slot: clips[i % len(clips)] for i, slot in enumerate(slots)} if clips else {}
+
+
+def voice_source(folder, target, game, op, donor_row, cancel, *, losses):
     voice = op.get('gameplay', {}).get('voice', {'mode': 'template'})
     if voice == {'mode': 'template'}:
         return None
@@ -232,11 +239,12 @@ def voice_source(folder, target, game, op, donor_row, cancel):
     voice_id = {14: 506, 60: None, 61: None, 62: None}.get(
         op['template_fe_id'], donor_row['fields']['SpeechId']['word'])
     if voice_id is None:
-        raise VoiceNeedsFallback('custom voice requires a verified donor bank')
+        raise VoiceNeedsFallback('The original game has no verified voice bank for this fighter. Some lines may be silent.')
     # A custom voice allocates a behavior core. The native motion compiler
     # cannot clone the two special cores, even for voice-only content.
-    if donor_row['native_binding']['core_id'] < 2:
-        raise VoiceNeedsFallback('Custom audio requires a separate copy of the original fighter\'s move data. The importer cannot safely copy this fighter\'s special behavior yet.')
+    # Character IDs are one-based. MotionCoreTemplates rejects descriptors 0 and 1.
+    if donor_row['native_binding']['core_id'] < 3:
+        raise VoiceNeedsFallback('Custom audio needs a separate copy of the fighting style. The game ties special combat actions to the original fighter, so the copy would lose those actions.')
     original = bounded(fighter_base.path(game, 'audio/speech2.viv'), MAX_ARCHIVE)
     check(sha(original) == fighter_base.pins()['speech_sha256'], 'Retail speech archive hash differs')
     archive = Archive(original, native_separators=True)
@@ -247,9 +255,15 @@ def voice_source(folder, target, game, op, donor_row, cancel):
             raise VoiceNeedsFallback('custom voice donor is missing retail member ' + name)
         return archive.read(name)
 
-    compiled = {}
+    compiled, omitted = {}, []
     for category, events in VOICE_EVENTS.items():
         stem = f'speech/{category}/{group_dir}/{voice_id:03d}'
+        # A verified retail archive can omit a whole category. Only an absent
+        # pair is representable by fighter-voice-4. Never infer a missing half.
+        if all(archive.name_key(stem + ext) not in archive.by_name for ext in ('.hdr', '.dat')):
+            for group in events:
+                map_voice_group(group, clips.get(group, []), [], omitted)
+            continue
         header, audio = member(stem + '.hdr'), member(stem + '.dat')
         bank = VoiceBankTemplate(header, audio, sha(header), sha(audio))
         by_event = {event: [] for event in events}
@@ -265,12 +279,12 @@ def voice_source(folder, target, game, op, donor_row, cancel):
             by_event[events[event]].append(index)
         samples = {}
         for group, ordinals in by_event.items():
-            own = clips.get(group, [])
-            if len(own) > len(ordinals):
-                raise VoiceNeedsFallback(f'The pack has {len(own)} {group} clips but the original fighter has only {len(ordinals)} slots. Partial voice imports are disabled.')
-            if own:
-                samples.update({index: own[turn % len(own)] for turn, index in enumerate(ordinals)})
+            samples.update(map_voice_group(group, clips.get(group, []), ordinals, omitted))
         compiled[category] = (bank.first_key, samples)
+    if not compiled:
+        raise VoiceNeedsFallback('The original fighter has no verified speech banks.')
+    if not any(samples for _, samples in compiled.values()) and not (clips.get('intro') or clips.get('win')):
+        raise VoiceNeedsFallback('None of the supplied clips have matching slots in the original voice bank.')
     streams = {}
     for purpose, group in [('intro', 'intro'), ('extro', 'win')]:
         if clips.get(group):
@@ -291,14 +305,22 @@ def voice_source(folder, target, game, op, donor_row, cancel):
     def sample(name, data):
         return dict(descriptor(target, name + '.bin', data), format='ea-adpcm-r2')
 
-    return dict(format='fighter-voice-3',
-                banks={category: dict(template_voice=voice_id, family=family,
-                       samples={str(i): sample(f'{category}-{i}', data) for i, data in samples.items()})
-                       for category, (family, samples) in compiled.items()},
+    losses.extend(omitted)
+    banks = {category: dict(template_voice=voice_id, family=family,
+             samples={str(i): sample(f'{category}-{i}', data) for i, data in samples.items()})
+             for category, (family, samples) in compiled.items()}
+    partial = len(banks) != len(VOICE_EVENTS)
+    if partial:
+        for category in VOICE_EVENTS:
+            if category in banks:
+                banks[category]['state'] = 'present'
+            else:
+                banks[category] = {'state': 'absent'}
+    return dict(format='fighter-voice-4' if partial else 'fighter-voice-3', banks=banks,
                 **{purpose: sample(purpose, data) for purpose, data in streams.items()})
 
 
-def import_details(op, donor, as_skin, images, speech, components, voice_error):
+def import_details(op, donor, as_skin, images, speech, components, voice_error, voice_losses=()):
     """Describe the proposed result. Only the enabled-set build can confirm it."""
     base = donor.removeprefix('retail/').replace('-', ' ').title()
     kind = f'Outfit for {base}' if as_skin else 'Separate roster entry'
@@ -306,7 +328,9 @@ def import_details(op, donor, as_skin, images, speech, components, voice_error):
     yield f'{name} - {kind}'
     gameplay = op.get('gameplay', {})
     if voice_error:
-        yield f'Voice change - All lines will use {base}. No custom clips will play. {voice_error}'
+        yield f'Voice change - No custom clips will play. Uses the original audio settings for {base}. {voice_error}'
+    elif voice_losses:
+        yield 'Voice limit - ' + ', '.join(voice_losses) + '. Keeps the first clips in pack order. Other categories keep all supplied clips.'
     if 'styles' in gameplay:
         yield f'Fighting styles - Uses {base}\'s styles. Studio style combinations cannot be imported yet.'
     if 'blazins' in gameplay:
@@ -357,17 +381,18 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel,
     slots = 3 - sum(r['native_binding']['core_id'] == core for r in catalog.rows.values())
     target = work / identifier
     target.mkdir()
-    voice_error = None
+    voice_error, voice_losses = None, []
     try:
-        speech = voice_source(source, target, game, op, row, cancel)
+        speech = voice_source(source, target, game, op, row, cancel, losses=voice_losses)
     except VoiceNeedsFallback as error:
         voice_error = str(error)
         unsupported.append('entire custom voice (' + str(error) + ')')
         speech = None
+    unsupported.extend(voice_losses)
     check(not as_skin or speech is None, 'Custom voice requires an independent fighter. Select independent fighter.')
     images = portrait_images(source, target)
     if describe:
-        for line in import_details(op, donor, as_skin, images, speech, components, voice_error):
+        for line in import_details(op, donor, as_skin, images, speech, components, voice_error, voice_losses):
             describe(line)
     check(not as_skin or slots > 0, 'No free retail costumes. Choose independent fighter for a separate roster entry.')
     check(not unsupported or donor_fallback, 'Cannot preserve ' + ', '.join(unsupported)

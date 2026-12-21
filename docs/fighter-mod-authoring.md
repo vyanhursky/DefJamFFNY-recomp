@@ -53,9 +53,15 @@ an output folder and choose **Convert to native ZIP**. Each path uses the local
 retail dump to reconstruct the source deltas and runs native package validation.
 The converter reports the specific member or schema that prevented import.
 
-Raw battle stats retain their values for standalone fighters. Some source
-gameplay or voice declarations require the retail donor fallback checkbox.
-This is an explicit content choice and the import reports which parts used it.
+Raw battle stats retain their values for standalone fighters. Choose **Check
+compatibility** to see what will change before installing or exporting.
+Accept any substitutions explicitly. For each voice category, the importer
+keeps the first clips in pack order up to the original fighter's verified
+capacity. The preview reports how many clips fit in each affected category.
+A missing category has zero slots. Other categories can still use custom clips.
+If the original voice bank cannot be verified, or copying the fighter would
+lose special combat actions (such as Crow's), the original audio settings stay
+in effect. No custom voice clips are used in those cases.
 Invalid assets and failed native verification still prevent export or install.
 
 Headless equivalents are `setup/mods.py install-studio` and
