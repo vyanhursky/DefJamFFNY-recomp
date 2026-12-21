@@ -782,7 +782,7 @@ class Manager:
         self.commit(mod_id, None, None)
         self.progress('Removed managed mod; local folders were preserved')
 
-    def install_local(self, archive):
+    def install_local(self, archive, *, studio_receipt=None):
         """Offline Fighter ZIP import uses the same verified install transaction."""
         check('fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
         archive = self.input_path(archive)
@@ -817,6 +817,10 @@ class Manager:
             receipt.update(id=root, folder=root, version=receipt['fighter_version'], name=root,
                            archive_sha256=descriptor['sha256'], conflicts=[], origin='local')
             self.cancelled()
+            if studio_receipt is not None:
+                check(studio_receipt['pack'] == root and studio_receipt['manifest_sha256'] == sha(stage / 'fighters.json'),
+                      'Studio import changed before installation')
+                receipt['studio'] = studio_receipt
             self.commit(root, stage, receipt)
             self.progress('Fighter package installed. Enable the whole pack in Fighters; applies on Play.')
         finally:
@@ -829,16 +833,20 @@ class Manager:
         check('fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
         with tempfile.TemporaryDirectory(prefix='studio-', dir=self.staging) as temporary:
             work = Path(temporary)
-            summary = []
+            summary, provenance = [], {}
             try:
                 folder, warnings = stage_fighter(source, work, self.game, donor_fallback=preview or donor_fallback,
-                                                 standalone=standalone, describe=summary.append,
+                                                 standalone=standalone, describe=summary.append, provenance=provenance,
                                                  progress=self.progress, cancel=self.cancelled)
                 if preview:
                     from fighter_packages import enabled
                     state = self.state()
                     ids = sorted(set(enabled(state)) | {folder.name})
-                    build(self, state, ids=ids, replacements={folder.name: folder}, language=self.language)
+                    _, report, _, _ = build(self, state, ids=ids, replacements={folder.name: folder}, language=self.language)
+                    budget = report.get('appearance_budget')
+                    if budget:
+                        summary.append(f"Appearance set uses {budget['compiled'] / 2**20:.1f} MiB, "
+                                       f"{budget['remaining'] / 2**20:.1f} MiB remaining. ")
                     outcome = ('Can install with changes' if warnings else 'Ready to install without changes')
                     # Keep the manager projection on one INI line. The launcher wraps each row separately.
                     self.progress(' | '.join([outcome, *summary, 'Checked against enabled packs.']))
@@ -852,7 +860,7 @@ class Manager:
             archive = work / (folder.name + '.zip')
             if output is None:
                 write_zip(folder, archive)
-                self.install_local(archive)
+                self.install_local(archive, studio_receipt=provenance)
                 if note:
                     self.progress(self.message + note)
                 return

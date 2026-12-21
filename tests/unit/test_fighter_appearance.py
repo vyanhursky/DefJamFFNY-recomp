@@ -152,3 +152,22 @@ def test_conflicting_texture_shapes_fail_before_composition():
     appearance = Appearance('alpha/body', source, assets, baseline, 'SyntheticModel')
     with pytest.raises(AssetError, match='Texture shape TEST conflicts between retail and alpha/body'):
         baseline.compose({'alpha/body': appearance})
+
+
+def test_verified_catalog_cache_binds_every_input_and_pin(monkeypatch):
+    import fighter_appearance as module
+    _, _, _, files = fixture()
+    pins = {pin: hashlib.sha256(files[key]).hexdigest() for key, pin in
+            [('models', 'v2ip_sha256'), ('shared', 'blingfx_sha256'), ('entities', 'entities_sha256'),
+             ('cinematics', 'nis_sha256'), ('banks', 'v2ta_sha256')]}
+    pins['intro_extro_sha256'] = hashlib.sha256(
+        Archive(files['cinematics']).read('assets/IntroExtro.xml')).hexdigest()
+    monkeypatch.setattr(module, '_last_catalog', None)
+    first = module.verified_catalog(files, pins)
+    assert module.verified_catalog(dict(files), dict(pins)) is first
+    for key in files:
+        with pytest.raises(AssetError):
+            module.verified_catalog(dict(files, **{key: files[key] + b'!'}), pins)
+    with pytest.raises(AssetError):
+        module.verified_catalog(files, dict(pins, v2ip_sha256='0' * 64))
+    assert module.verified_catalog(files, pins) is first

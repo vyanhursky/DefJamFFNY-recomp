@@ -9,7 +9,7 @@ import fighter_base
 from fighter_archive import Archive, MAX_ARCHIVE
 from fighter_assets import unpack, MAX_ASSET
 from fighter_build import document, retail_catalog
-from fighter_appearance import Appearance, AppearanceBaseline
+from fighter_appearance import Appearance, verified_catalog
 from fighter_elf import Model, ModelError
 from fighter_registry import BATTLE_BARS as BARS, BATTLE_STATS as STATS, slug
 from fighter_xsh import Textures
@@ -114,6 +114,13 @@ def descriptor(folder, name, data):
     return {'path': name, 'sha256': sha(data)}
 
 
+def retail_assets(game, archive):
+    paths = {'shared': 'blingfx.viv', 'entities': 'entity.xml', 'cinematics': 'nis.viv', 'banks': 'v2ta.viv'}
+    originals = {key: bounded(fighter_base.path(game, 'assets/' + name), MAX_ARCHIVE) for key, name in paths.items()}
+    originals['models'] = archive.data
+    return verified_catalog(originals, fighter_base.pins())
+
+
 def normalize_model(identifier, donor, model, assets, archive, game):
     try:
         Model(assets['model'])
@@ -123,10 +130,7 @@ def normalize_model(identifier, donor, model, assets, archive, game):
             raise
     # The permissive read is only used here. Appearance rebuilds typed mesh
     # data in a verified retail model, then its output is parsed strictly.
-    paths = {'shared': 'blingfx.viv', 'entities': 'entity.xml', 'cinematics': 'nis.viv', 'banks': 'v2ta.viv'}
-    originals = {key: bounded(fighter_base.path(game, 'assets/' + name), MAX_ARCHIVE) for key, name in paths.items()}
-    originals['models'] = archive.data
-    baseline = AppearanceBaseline(originals, fighter_base.pins())
+    baseline = retail_assets(game, archive)
     manifest = dict(format='eagl-appearance-1', donor=donor)
     manifest.update({key: dict(path='appearance' + PARTS[key], sha256=sha(data)) for key, data in assets.items()})
     rebuilt = Appearance(identifier + '/body', manifest, assets, baseline, model, packed_source=True)
@@ -149,11 +153,7 @@ def portrait_images(source, target):
 
 
 def texture_mapping(identifier, textures, archive, game):
-    shared = Archive(bounded(fighter_base.path(game, 'assets/blingfx.viv'), MAX_ARCHIVE))
-    used = set(Textures(unpack(shared.read('assets/blingtex.xsh'))).name_sites)
-    for entry in archive.entries:
-        if entry.name.endswith('.xsh'):
-            used.update(Textures(unpack(archive.read(entry.name))).name_sites)
+    used = set(retail_assets(game, archive).reserved_names)
     names = sorted(Textures(textures).name_sites)
     used.update(names)
     alphabet = '0123456789abcdefghijklmnopqrstuvwxyz'
@@ -334,7 +334,7 @@ def import_details(op, donor, as_skin, images, speech, components, voice_error):
 
 
 def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel, standalone=False,
-                  describe=None):
+                  describe=None, provenance=None):
     source = ordinary_path(source)
     check(source.is_dir(), 'Choose one installed FFNY-Studio fighter folder')
     local, op, entries = read_recipe(source)
@@ -355,6 +355,13 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel,
     row = catalog.rows[donor]
     core = row['native_binding']['core_id']
     slots = 3 - sum(r['native_binding']['core_id'] == core for r in catalog.rows.values())
+    check(not as_skin or slots > 0, f'{donor} has no free retail costumes. Choose independent fighter.')
+    check(type(entries) is list and len(entries) == len(PARTS)
+          and all(type(e) is dict and type(e.get('result_size')) is int and 0 < e['result_size'] <= MAX_ASSET
+                  for e in entries), 'Invalid Studio appearance sizes')
+    if unsupported and not donor_fallback:
+        raise ValueError('Cannot preserve ' + ', '.join(unsupported)
+                         + '. Preview all substitutions before accepting donor fallback.')
     target = work / identifier
     target.mkdir()
     voice_error = None
@@ -369,7 +376,6 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel,
     if describe:
         for line in import_details(op, donor, as_skin, images, speech, components, voice_error):
             describe(line)
-    check(not as_skin or slots > 0, 'No free retail costumes. Choose independent fighter for a separate roster entry.')
     check(not unsupported or donor_fallback, 'Cannot preserve ' + ', '.join(unsupported)
           + '. Check compatibility and accept the changes before installing.')
     progress('Reconstructing FFNY-Studio model, texture and face deltas')
@@ -397,6 +403,14 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel,
     pack = dict(schema='fighter-registry-draft-1', id=identifier, version=local.get('version'),
                 requires={}, resources=resources, fighters=[row], overrides=[])
     (target / 'fighters.json').write_text(json.dumps(pack, indent=2) + '\n', encoding='utf-8')
+    if provenance is not None:
+        recipe = json.dumps([local, op, entries], sort_keys=True, separators=(',', ':')).encode()
+        provenance.update(schema=1, source='ffny-studio', pack=identifier, version=pack['version'],
+                          author=str(local.get('author', ''))[:128], recipe_sha256=sha(recipe),
+                          manifest_sha256=sha((target / 'fighters.json').read_bytes()),
+                          donor=donor, source_mode='skin' if skin else 'fighter',
+                          imported_as='outfit' if as_skin else 'fighter', substitutions=unsupported,
+                          source_bytes=sum(e['result_size'] for e in entries))
     return target, unsupported
 
 
