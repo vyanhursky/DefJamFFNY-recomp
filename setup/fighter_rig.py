@@ -30,7 +30,8 @@ class Skeleton:
                 'Unsupported model skeleton header/count')
         length = 16 + count * RECORD_BYTES
         at = model.data_range(root, length)
-        require(not any(root - 3 <= offset < root + length for offset in model.pointers),
+        first_overlap = root - 3 if model.packed_source else root
+        require(not any(first_overlap <= offset < root + length for offset in model.pointers),
                 'Skeleton scalar records cannot contain pointer relocations')
         bones = model.bone_indices()
         require(len(bones) == count, 'Skeleton count differs from exported bone indices')

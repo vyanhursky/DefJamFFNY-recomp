@@ -43,7 +43,7 @@ class RenderProgram:
 
         def scalar(at, size):
             file_at = model.data_range(at, size)
-            index = bisect_left(relocations, at - 3)
+            index = bisect_left(relocations, at - 3 if model.packed_source else at)
             require(index == len(relocations) or relocations[index] >= at + size,
                     'Render command/scalar contains a pointer relocation')
             return file_at

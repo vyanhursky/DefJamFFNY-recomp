@@ -20,7 +20,7 @@ from fighter_resource_files import appearance_source, resource_name
 from fighter_rig import Skeleton
 from fighter_skin import Skin
 from fighter_xsh import Textures
-from fighter_model_compile import compile_geometry, layout
+from fighter_model_compile import compile_geometry, layout, shape_bindings
 from fighter_face import compile_palettes
 
 MAX_APPEARANCE_BYTES = 256 * 1024**2
@@ -36,6 +36,58 @@ def normalized_import(name):
     # may differ. Shader/state expressions must otherwise match the own dump.
     return re.sub(r'SHAPENAME=[A-Za-z0-9_]{4},1;', 'SHAPENAME=XXXX,1;',
                   re.sub(r'UID=[0-9]+;', 'UID=0;', name))
+
+
+def inherited_tape(model, geometry, donor, donor_name):
+    """Recognize only the original unresolved tape references, never a new draw."""
+    if donor_name not in ('V2IP_401A', 'V2IP_403A', 'V2IP_404A', 'V2IP_407A'):
+        return set()
+    retail = Geometry(donor)
+
+    def bindings(obj, graph):
+        symbols = {s for s in obj.imports if 'SHAPENAME=tape,1;' in s}
+        sites = {at for at, ptr in obj.pointers.items() if ptr['symbol'] in symbols}
+        rows = [(i, at + 8, items) for i, (at, name, items)
+                in enumerate(shape_bindings(obj, graph)) if name == 'tape']
+        require(len(symbols) == len(rows) == 1 and rows[0][2] == list(symbols),
+                'Invalid retail tape table')
+        return symbols, sites, rows[0][:2]
+
+    symbols, sites, (index, table) = bindings(donor, retail)
+    actual, references, (slot, current) = bindings(model, geometry)
+    require(actual == symbols and slot == index and references == sites | {current},
+            'Unverified tape texture reference')
+    # Studio rebuilds start with a copy of the donor. Its original table and
+    # draw remain in the payload even when cloth replaces the active groups.
+    groups = [g for g in retail.groups if g['name'] == 'tape']
+    require(len(groups) == 1 and len(groups[0]['render_resources']) == 1,
+            'Unexpected retail tape material')
+    draw = groups[0]['render_resources'][0]
+    rm = retail.render_offsets[draw]
+    commands = RenderProgram(donor, rm).matching(15)
+    require(len(sites) == 2 and any(sites == {table, c.parameter + 4} for c in commands),
+            'Unexpected retail tape draw')
+
+    def draw_data(obj):
+        for cmd in RenderProgram(obj, rm).commands:
+            if cmd.opcode in (9, 14, 31):
+                count, = obj.data_words(cmd.parameter, 1)
+                stride = cmd.arguments[2] if cmd.opcode == 9 else 2 if cmd.opcode == 14 else 16
+                size = count * stride
+                start = obj.data_range(obj.local_pointer(cmd.parameter + 4, size), size)
+                yield memoryview(obj.data)[start:start + size]
+            elif cmd.opcode == 15:
+                yield obj.pointers[cmd.parameter + 4]['symbol']
+
+    for group in geometry.groups:
+        for i in group['render_resources']:
+            program = RenderProgram(model, geometry.render_offsets[i])
+            if any(c.parameter is not None and c.parameter + 4 in references for c in program.commands):
+                require(group == groups[0] and i == draw and geometry.render_offsets[i] == rm
+                        and geometry.meshes[i] == retail.meshes[draw]
+                        and list(draw_data(model)) == list(draw_data(donor)),
+                        'Modified retail tape draw')
+    return {'tape'}
 
 
 class Appearance:
@@ -57,21 +109,31 @@ class Appearance:
             from fighter_appearance_png import paint
             decoded['textures'],self.hd_images,png_receipt=paint(decoded['textures'],source['images'],files['images'])
         model, face = Model(decoded['model'], packed_source=packed_source), Model(decoded['face'])
-        if source['format']=='eagl-appearance-2' or painted and 'shape_names' in source:
+        studio = source['format'] == 'studio-cloth-1'
+        if studio or source['format']=='eagl-appearance-2' or painted and 'shape_names' in source:
             from fighter_texture_names import renamed
             model,decoded['textures']=renamed(model,Textures(decoded['textures']),source['shape_names'])
             decoded['model']=model.data
-        geometry, skin, skeleton = Geometry(model), Skin(model), Skeleton(model)
+        geometry = Geometry(model, inspect_unreferenced_draws=packed_source)
+        skin, skeleton = Skin(model), Skeleton(model)
         textures = Textures(decoded['textures'])
         require(set(textures.controls.values()) <= baseline.texture_controls,
                 'Appearance texture controls need a verified retail template')
-        geometry.require_textures(textures, baseline.shared_shapes)
+        original = Model(unpack(baseline.models.read(donor_model + '.o')))
+
+        def validate_textures(obj, graph):
+            allowed = baseline.shared_shapes
+            if 'tape' in graph.texture_shapes and 'tape' not in textures.name_sites:
+                allowed = allowed | inherited_tape(obj, graph, original, donor_model)
+            graph.require_textures(textures, allowed)
+
+        validate_textures(model, geometry)
         require(not set(map(normalized_import, model.imports | face.imports)) - baseline.imports,
                 'Appearance imports require an unsupported native data library')
         programs = {RenderProgram(model, model.export_offset(name)).sha256
                     for name in model.exports if name.startswith('__RM:::')}
         require(programs <= baseline.programs, 'Appearance uses an unreviewed native render program')
-        donor = Skeleton(Model(unpack(baseline.models.read(donor_model + '.o'))))
+        donor = Skeleton(original)
         require(skeleton.topology_sha256 == donor.topology_sha256 and skeleton.permutation == donor.permutation,
                 'Appearance skeleton differs from its inherited animation rig')
         donor_face = unpack(baseline.models.read(donor_model + '_F.o'))
@@ -82,8 +144,18 @@ class Appearance:
             except ModelError as error:
                 raise AssetError('Unsupported authored facial palette: ' + str(error)) from error
             decoded['face'] = compiled_face.data
-        compiled, template_name = baseline.compile_model(model, geometry, skeleton, resource_name(identifier))
-        Geometry(compiled).require_textures(textures, baseline.shared_shapes)
+        if studio or geometry.unreferenced_draws:
+            from fighter_studio_compile import compile_studio
+            template_name = donor_model + '.o'
+            compiled = compile_studio(model, geometry, Model(unpack(baseline.models.read(template_name))),
+                                      resource_name(identifier) + '_alpha')
+        else:
+            compiled, template_name = baseline.compile_model(model, geometry, skeleton, resource_name(identifier))
+        self.studio_cloth = studio or bool(geometry.unreferenced_draws)
+        if studio or geometry.unreferenced_draws:
+            require(set(map(normalized_import, compiled.imports)) <= baseline.imports,
+                    'Rebuilt Studio model requires an unverified import')
+        validate_textures(compiled, Geometry(compiled))
         decoded['model'] = compiled.data
         self.identifier, self.donor = identifier, source['donor']
         self.texture_shapes = {image['name']: image['content_sha256'] for image in textures.images}
