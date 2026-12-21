@@ -129,6 +129,8 @@ def compile_studio(source, geometry, donor, name):
                 _, slot, stride = a.arguments
                 require(count == mesh['vertex_count'], 'Studio vertex count mismatch')
                 data = source.local_pointer(b.parameter + 4, count * stride)
+                require(data - 20 == geometry.stream_offsets[index][slot],
+                        'Studio draw must reference its own exported vertex stream')
                 vb = geometry.vertex_buffer(data - 20)
                 require(vb['data'] == data and vb['stride'] == stride and vb['bytes'] >= count * stride,
                         'Studio stream does not reference its typed buffer')
@@ -199,4 +201,3 @@ def compile_studio(source, geometry, donor, name):
             and {k for _, k, _ in shape_bindings(result, rebuilt)} == set(bindings),
             'Studio geometry changed during compilation')
     return result
-

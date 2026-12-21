@@ -79,6 +79,7 @@ class Geometry:
         require(inspect_unreferenced_draws or not unused, 'Material groups omit render resources')
         self.unreferenced_draws = tuple(sorted(reverse[offset] for offset in unused))
         self.render_offsets = rms
+        self.stream_offsets = {index: tuple(at for _, at in sorted(rows)) for index, rows in streams.items()}
         self.groups = groups
 
         meshes, total_vertices, total_indices = [], 0, 0

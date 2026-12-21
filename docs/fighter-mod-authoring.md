@@ -516,3 +516,25 @@ fallback must be selected explicitly for unsupported styles, Blazin choices,
 outfit stats or an unrepresentable voice bank. The entire custom voice is lost
 when a bank needs more entries than the verified donor offers. Preview before
 accepting these changes. Malformed assets and unsupported geometry still fail.
+
+### Studio cloth geometry
+
+The Studio importer accepts a narrow retail-derived layout with one cloth
+group followed by an optional Direction helper. The inspector can read packed
+pointer sites and donor exports outside the active lists. The installer rebuilds
+only active ordered groups, using a verified donor for the root, render programs
+and state. It emits aligned relocations, separately named textures, typed vertex
+buffers, index strips and skin palettes. The resulting studio-cloth-1 appearance
+is parsed strictly and rebuilt again when composing the enabled set.
+
+Unknown render programs, unsupported donor layouts, absent texture bindings,
+incompatible skeletons and malformed streams remain errors. Ordinary appearance
+admission still requires complete group coverage. Older compilers will refuse
+studio-cloth-1. Check compatibility on the target version before distributing
+a pack.
+
+For a local regression test, point DEFJAM_TEST_STUDIO_CLOTH at an installed
+cloth fighter folder and DEFJAM_TEST_GAME at the verified game dump. Run
+python -m pytest tests/unit/test_fighter_studio_compile.py to check active
+streams, strips, palettes, texture references and rejection of a changed lookup.
+No original assets or captures belong in the repository.
