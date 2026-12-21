@@ -710,6 +710,10 @@ Run-log citations from retired status/planning prose remain protected by
 
 | D541 | 2026-12-16 | Vlad authorized merging and releasing v1.3.3 after the Windows and Steam Deck tests. | #371 retains the original Windows 14/17 and Deck 19/21 results. Windows reached 17/17 applicable checks across retries. Deck reached 20/21, with the stock replay discrepancy #98 and hands-on platform checks outstanding. The owner requested release now. |
 | D542 | 2026-12-16 | Publish v1.3.3 as stable/Latest from #371 at annotated tag `97f2ba6`, toolkit `05b7e6d`. | Source release 49987589113 passed 41/41. All nine assets matched GitHub SHA-256 digests and all three app payload inventories matched their exact source and toolkit provenance. |
+| D543 | 2026-12-21 | Let a validated Fighter Mod use standalone outfits with the CAF gameplay recipe (#382). | Native outfit selection keeps each model and portrait while the CAF participant retains explicit final stats, finishers, voice and supported cinematics. |
+| D544 | 2026-12-21 | Keep player performance reporting opt-in and local (#384). | The player can inspect the allowlisted report before sharing it. |
+| D545 | 2026-12-21 | Give player performance marks an overlay action (#384). | Player reporting and the developer recorder can run together, with F9 continuing to create developer bundles. |
+| D546 | 2026-12-21 | Record startup and frontend timing as distinct phases (#384). | The reported stalls include menus and startup before a fight. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -805,7 +809,13 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-16 16:11 — D540: #371 Mac M1 Pro `fd8d2f9` / toolkit `05b7e6d` passed 21/21 in 47 min (`regress-20261216-160337.txt`), native focused 262 pass / 7 skips and toolkit CTest 10/10. CI attempt 2 passed 39/39 and all three candidate app provenance pairs verified. Packaged fresh 241.8 s, Clean Update 105.7 s, 18 protected files identical and both boots reach Press Start. Windows, Steam Deck and owner play-test pending.
 - 2026-12-16 23:13 — D541–D542: released v1.3.3 from #371 at `97f2ba6` with toolkit `05b7e6d`. Mac 21/21 (`regress-20261216-160337.txt`), Windows 14/17 initially and 17/17 with focused retries (`regress-20261216-172311.txt`), Steam Deck 19/21 initially and 20/21 with retries (`regress-20261216-203041.txt`, #98). Source release 49987589113 41/41, nine digests and payload inventories verified.
 
+- 2026-12-21 — D543–D546: merged #382 (`2170c3d`, 39 passing CI checks) and #384 (`3a4f081`, 40 passing CI checks) into `release/v1.3.4` on shared toolkit `05b7e6d`. Combined candidate qualification is in progress.
+
 ## 7. Hand-off
+
+### v1.3.4 candidate
+
+`release/v1.3.4` integrates #382 and #384 using the v1.3.3 toolkit pin `05b7e6d`. Run the full native `scripts/regress.py` suite on Windows, macOS and Linux, exercise both features, and qualify the CI-built app with a fresh install and Clean Update from v1.3.3. See the [release notes](docs/releases/v1.3.4.md).
 
 ### v1.3.3 published
 
