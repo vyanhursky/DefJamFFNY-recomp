@@ -31,6 +31,7 @@
 #include "app_icon_rgba.h"   /* generated from branding/icon/window (cmake/app_icon.cmake) */
 #include "d3d8_vk.h"
 #include "hooks/pc_settings.h"
+#include "hooks/pc_startup_progress.h"
 #include "hooks/pc_input.h"
 #include "hooks/save_activity.h"
 #include "hooks/pc_ui.h"
@@ -100,6 +101,15 @@ static void refresh_drawable(void)
 /* For the launcher (src/hooks/pc_launcher_sdl.cpp), which has a window of its own on this thread. */
 void host_posix_call_on_main(void (*fn)(void *), void *arg) { call_on_main(fn, arg); }
 int  host_posix_have_video(void) { return s_have_video; }
+
+/* Called on the SDL thread while the fighter preparation window owns input. */
+static void (*s_startup_event)(const SDL_Event *, void *);
+static void *s_startup_event_arg;
+void host_posix_startup_events(void (*handler)(const SDL_Event *, void *), void *arg)
+{
+    s_startup_event = handler;
+    s_startup_event_arg = arg;
+}
 
 /* The primary display's size, for widescreen's "auto" (src/patches/widescreen.c). Asked on
  * the main thread, where SDL's video calls belong. 0 when there is no display. */
@@ -177,6 +187,8 @@ static void make_window_main(void *arg)
         s_window = NULL;
         return;
     }
+    if (pc_startup_progress_had_focus())
+        SDL_RaiseWindow(s_window);
     refresh_drawable();
 }
 
@@ -396,6 +408,10 @@ static void handle_event(const SDL_Event *ev)
         window_size_main(ev->user.code, (int)(intptr_t)ev->user.data1);
         return;
     }
+    if (s_startup_event) {
+        s_startup_event(ev, s_startup_event_arg);
+        return;
+    }
     /* The overlay's own key, a key being learned for a binding, and (while it is up) the
      * pointer and typing. The window's events are in points; the overlay says what it needs. */
     switch (ev->type) {
@@ -413,8 +429,11 @@ static void handle_event(const SDL_Event *ev)
         break;
     }
     switch (ev->type) {
-    case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        if (!s_window || ev->window.windowID != SDL_GetWindowID(s_window))
+            break;
+        /* Fall through for a close on the game window. */
+    case SDL_EVENT_QUIT:
         /* Closing the window ends the run; the line keeps a deliberate close
          * from reading like a crash. */
         fprintf(stderr, "[TRANS] window closed by the user; exiting (%s)\n",

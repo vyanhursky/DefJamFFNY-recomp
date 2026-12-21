@@ -70,15 +70,45 @@ def signed_profile(kind, payload):
     return xbox.resign(header + identity + payload, xbox.PORT_KEY)
 
 
+def _convert_portrait(profile, start, size):
+    """Convert an indexed PS2 snapshot to NV2A Morton order and a BGRA palette."""
+    palette = start + size * size
+    indices = profile[start:palette]
+    colors = profile[palette:palette + 1024]
+    # In a square Morton texture, x occupies the even bits and y the odd bits.
+    morton_axis = [sum((coordinate & (1 << bit)) << bit
+                       for bit in range(size.bit_length() - 1))
+                   for coordinate in range(size)]
+    for y, morton_y in enumerate(morton_axis):
+        # PS2 8-bit indices use 16x16 blocks with interleaved rows and columns.
+        row = (y & ~15) * size + ((((y & 12) >> 1) + (y & 1)) * size * 2)
+        column_swap = (((y + 2) >> 2) & 1) * 4
+        row_byte = (y >> 1) & 1
+        for x, morton_x in enumerate(morton_axis):
+            source = row + (x & ~15) * 2 + ((x + column_swap) & 7) * 4
+            source += row_byte + ((x >> 2) & 2)
+            profile[start + ((morton_y << 1) | morton_x)] = indices[source]
+
+    for index in range(256):
+        # CSM1 swaps the middle two groups of eight entries in each group of 32.
+        ps2_index = (index & ~0x18) | ((index & 0x08) << 1) | ((index & 0x10) >> 1)
+        red, green, blue, alpha = colors[ps2_index * 4:ps2_index * 4 + 4]
+        target = palette + index * 4
+        # GS treats 0x80 as full opacity. Some saves store values above it.
+        profile[target:target + 4] = bytes((blue, green, red, min(255, alpha * 2)))
+
+
 def convert_story(payload):
     # Observed retail PS2 saves have six zero bytes before the embedded arrays
     # and two after the flags/counter at 0x4D8D. Refuse nonzero spans rather
     # than treating unknown platform fields as padding. Keep that counter.
     require(len(payload) == PS2_PROFILE and payload[0x17E:0x184] == bytes(6) and
             payload[0x4D8E:0x4D90] == bytes(2), 'unsupported PS2 profile layout')
-    out = payload[:0x17E] + payload[0x184:0x4D8E] + payload[0x4D90:]
+    out = bytearray(payload[:0x17E] + payload[0x184:0x4D8E] + payload[0x4D90:])
     require(len(out) == XBOX_PROFILE, 'converted profile length mismatch')
-    return signed_profile('User', out)
+    _convert_portrait(out, 0x17E, 32)
+    _convert_portrait(out, 0x97E, 128)
+    return signed_profile('User', bytes(out))
 
 
 def convert_options(payload, native):

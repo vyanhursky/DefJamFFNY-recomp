@@ -10,6 +10,7 @@ typedef struct CafContainer {
 int defjam_fighter_caf_container(const uint8_t *data, size_t size, CafContainer *out);
 void defjam_fighter_caf_participant(uint32_t service, uint32_t participant, uint32_t selection);
 void defjam_fighter_caf_story(uint32_t service, uint32_t fighters);
+void defjam_fighter_caf_story_hero_swapped(uint32_t service, uint32_t participant);
 void defjam_fighter_caf_begin_match(void);
 uint32_t defjam_fighter_caf_selection(uint32_t participant);
 void defjam_fighter_caf_clear(void);
