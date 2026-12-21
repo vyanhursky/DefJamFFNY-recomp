@@ -57,11 +57,13 @@ class Appearance:
             from fighter_appearance_png import paint
             decoded['textures'],self.hd_images,png_receipt=paint(decoded['textures'],source['images'],files['images'])
         model, face = Model(decoded['model'], packed_source=packed_source), Model(decoded['face'])
-        if source['format']=='eagl-appearance-2' or painted and 'shape_names' in source:
+        studio = source['format'] == 'studio-cloth-1'
+        if studio or source['format']=='eagl-appearance-2' or painted and 'shape_names' in source:
             from fighter_texture_names import renamed
             model,decoded['textures']=renamed(model,Textures(decoded['textures']),source['shape_names'])
             decoded['model']=model.data
-        geometry, skin, skeleton = Geometry(model), Skin(model), Skeleton(model)
+        geometry = Geometry(model, inspect_unreferenced_draws=packed_source)
+        skin, skeleton = Skin(model), Skeleton(model)
         textures = Textures(decoded['textures'])
         require(set(textures.controls.values()) <= baseline.texture_controls,
                 'Appearance texture controls need a verified retail template')
@@ -82,7 +84,17 @@ class Appearance:
             except ModelError as error:
                 raise AssetError('Unsupported authored facial palette: ' + str(error)) from error
             decoded['face'] = compiled_face.data
-        compiled, template_name = baseline.compile_model(model, geometry, skeleton, resource_name(identifier))
+        if studio or geometry.unreferenced_draws:
+            from fighter_studio_compile import compile_studio
+            template_name = donor_model + '.o'
+            compiled = compile_studio(model, geometry, Model(unpack(baseline.models.read(template_name))),
+                                      resource_name(identifier) + '_alpha')
+        else:
+            compiled, template_name = baseline.compile_model(model, geometry, skeleton, resource_name(identifier))
+        self.studio_cloth = studio or bool(geometry.unreferenced_draws)
+        if studio or geometry.unreferenced_draws:
+            require(set(map(normalized_import, compiled.imports)) <= baseline.imports,
+                    'Rebuilt Studio model requires an unverified import')
         Geometry(compiled).require_textures(textures, baseline.shared_shapes)
         decoded['model'] = compiled.data
         self.identifier, self.donor = identifier, source['donor']

@@ -117,7 +117,7 @@ def descriptor(folder, name, data):
 def normalize_model(identifier, donor, model, assets, archive, game):
     try:
         Model(assets['model'])
-        return assets['model']
+        return assets['model'], False
     except ModelError as error:
         if 'pointer relocation' not in str(error):
             raise
@@ -132,7 +132,7 @@ def normalize_model(identifier, donor, model, assets, archive, game):
     rebuilt = Appearance(identifier + '/body', manifest, assets, baseline, model, packed_source=True)
     result = unpack(rebuilt.files[rebuilt.name + '.o'])
     Model(result)
-    return result
+    return result, rebuilt.studio_cloth
 
 
 def portrait_images(source, target):
@@ -340,10 +340,10 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel,
     archive = Archive(bounded(fighter_base.path(game, 'assets/v2ip.viv'), MAX_ARCHIVE))
     assets = read_appearance(source, op, entries, archive, cancel)
     try:
-        assets['model'] = normalize_model(identifier, donor, op['template_model'], assets, archive, game)
+        assets['model'], studio_cloth = normalize_model(identifier, donor, op['template_model'], assets, archive, game)
     except ValueError as error:
         raise ValueError(f'{op["model"]}.o: {error}') from error
-    appearance = dict(format='eagl-appearance-2', donor=donor,
+    appearance = dict(format='studio-cloth-1' if studio_cloth else 'eagl-appearance-2', donor=donor,
                       shape_names=texture_mapping(identifier, assets['textures'], archive, game))
     appearance.update({key: descriptor(target, 'appearance' + PARTS[key], value) for key, value in assets.items()})
     resources = [dict(id='body', kind='appearance', compatibility=rig, source=appearance)]
