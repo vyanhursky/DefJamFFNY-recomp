@@ -43,7 +43,7 @@ def validate(value):
     return value
 
 
-def compose(game,value,assigned):
+def compose(game,value,assigned,*,output_context=None):
     """No authored rig, pointers, envelope bytes or arbitrary curves are accepted."""
     import hashlib
     from pathlib import Path
@@ -56,12 +56,16 @@ def compose(game,value,assigned):
     from fighter_rig import Skeleton
     from fighter_cinematic_compile import rename_bank
     validate(value);pin=pins();game=Path(game);token=value['template']
-    contexts=output_contexts(game);rigs=sorted({Skeleton(Model(b)).pose_sha256 for b,_ in contexts.values()})
-    require(len(rigs)==2 and all(len(Skeleton(Model(b)).rows)==94 for b,_ in contexts.values()),'Unproved CAF rig set')
+    contexts = [output_context] if output_context else list(output_contexts(game).values())
+    skeletons = [Skeleton(Model(body)) for body, _ in contexts]
+    rigs = sorted({rig.pose_sha256 for rig in skeletons})
+    require(len(rigs) == (1 if output_context else 2) and all(len(rig.rows) == 94 for rig in skeletons),
+            'Unproved cinematic output rig set')
     donor=Skeleton(Model(unpack(Archive(original(game,'assets/v2ip.viv',pin['v2ip_sha256'])).read('V2IP_'+token[3:]+'.o'))))
-    require(all(Skeleton(Model(b)).topology_sha256==donor.topology_sha256 for b,_ in contexts.values()),
-            'Donor bone names/parents differ from CAF topology')
-    faces=[FacePalettes(Model(f),94,declared_capacities(Model(f))) for _,f in contexts.values()]
+    require(all(rig.topology_sha256 == donor.topology_sha256
+                and (not output_context or rig.permutation == donor.permutation) for rig in skeletons),
+            'Donor skeleton differs from the cinematic output rig')
+    faces=[FacePalettes(Model(f),94,declared_capacities(Model(f))) for _,f in contexts]
     hands=FacePalettes(Model(unpack(Archive(original(game,'assets/misc.viv',pin['misc_sha256'])).read('share_hp.o'))),94,(32,32))
     archive=Archive(original(game,'assets/v2ta.viv',pin['v2ta_sha256']))
     bundle=Archive(unpack(archive.read(token+'.viv')));replacements={};renames={};needs={}
@@ -93,7 +97,7 @@ def compose(game,value,assigned):
         if not (role=='face' and (value['edits'] or 'mouth' in value) or role=='hands' and 'left_hand' in value):compare_decoded(raw,rebuilt)
         replacements[entry.name]=rename_bank(rebuilt,token,assigned);renames[entry.name]=assigned+entry.name[len(token):]
     result=bundle.compose(replacements=replacements,renames=renames)
-    return result,dict(schema=FORMAT,native_name=assigned,template=token,full_graph=True,caf_profile=1,
+    return result,dict(schema=FORMAT,native_name=assigned,template=token,full_graph=True,caf_profile=2 if output_context else 1,
         rig_sha256=rigs[0],rig_sha256s=rigs,bone_count=94,face_frames=needs['face'],hand_frames=needs['hands'],
         members=len(replacements),construction_order='animation-bank-before-model',sha256=hashlib.sha256(result).hexdigest(),native_admission=False)
 

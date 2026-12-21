@@ -201,7 +201,7 @@ def load_flat(root, value, catalog, game):
 def encode_rows(entries,report):
     """Recipe rows for the container: one per fighter outfit, in selection order. Returns (count, bytes)."""
     from fighter_caf_outfits import variants
-    from fighter_caf_layout import RECIPE as R, RECIPE_STRIDE, VALUES, COLORS, TRAINING, STYLES
+    from fighter_caf_layout import RECIPE as R, RECIPE_FLAGS, RECIPE_STRIDE, VALUES, COLORS, TRAINING, STYLES
     rows=[]
     for key,item in sorted(entries.items()):
         binding=report['bindings'][key]
@@ -218,7 +218,7 @@ def encode_rows(entries,report):
             struct.pack_into('<%dI'%VALUES,row,R['values'],*r['caf_values'])
             row[R['colors']:R['colors']+COLORS]=bytes(r['caf_colors'])
             row[R['styles']:R['styles']+STYLES]=bytes(r['styles']+[255]*(STYLES-len(r['styles'])))
-            row[R['retail']]=int(bool(item.get('retail_moveset')))
+            row[R['flags']] = sum(flag for name, flag in RECIPE_FLAGS.items() if item.get(name))
             struct.pack_into('<I',row,R['voice'],item['audio_core'])
             struct.pack_into('<II',row,R['outfit'],index,aliases[index])
             rows.append(bytes(row))

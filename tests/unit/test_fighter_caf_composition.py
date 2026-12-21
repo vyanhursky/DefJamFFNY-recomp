@@ -134,7 +134,9 @@ def test_owned_components_remain_forbidden_on_the_caf_itself(tmp_path, monkeypat
     caf['requires'][resource.split('/')[0]] = '1.0.0'
     packs.append(caf)
     compiler, sod, paths, pin, _ = inputs(tmp_path, compiler, original, packs, monkeypatch)
-    with pytest.raises(ValueError, match='CAF recipes currently support retail behavior'):
+    expected = ('Standalone CAF appearances require final stats' if component == 'appearance'
+                else 'Unsupported resource in CAF fighter')
+    with pytest.raises(ValueError, match=expected):
         compile_inputs(sod, paths, packs, catalog=compiler, pin_path=pin, binding_window=True)
 
 
@@ -165,3 +167,45 @@ def test_caf_graph_contexts_use_pinned_native_templates_and_palettes(tmp_path, m
     target.write_bytes(blob + b'changed')
     with pytest.raises(AssetError, match='supported original'):
         fighter_caf.output_contexts(tmp_path)
+
+
+def test_verified_appearances_share_a_caf_recipe_and_one_roster_entry(tmp_path, monkeypatch):
+    import fighter_caf
+    from fighter_caf_layout import HEADER_BYTES, RECIPE, RECIPE_FLAGS, RECIPE_STRIDE
+
+    compiler, original, _ = catalog(menu=True)
+    _, source, assets, originals = appearance_fixture()
+    for name, filename in {'models': 'v2ip.viv', 'shared': 'blingfx.viv', 'entities': 'entity.xml',
+                           'cinematics': 'nis.viv', 'banks': 'v2ta.viv'}.items():
+        path = tmp_path / 'assets' / filename
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(originals[name])
+    for part, data in assets.items():
+        (tmp_path / source[part]['path']).write_bytes(data)
+    caf = caf_pack()
+    parent = caf['id'] + '/fighter-0'
+    for i in range(3):
+        resource = authored(caf['id'], source)['resources'][0]
+        resource['id'] = 'body-' + str(i)
+        caf['resources'].append(resource)
+        appearance = caf['id'] + '/' + resource['id']
+        if i == 0:
+            caf['fighters'][0]['components']['appearance'] = appearance
+        else:
+            caf['fighters'].append(dict(id=f'outfit-{i}', name=f'Outfit {i}', inherits=parent,
+                                        outfit_of=parent, components={'appearance': appearance}))
+    compiler, sod, paths, pin, _ = inputs(tmp_path, compiler, original, [caf], monkeypatch)
+    item = caf_item()
+    item['recipe']['final_stats'] = dict.fromkeys(fighter_caf.STAT_KEYS, 17)
+    monkeypatch.setattr(fighter_caf, 'load', lambda *_args: deepcopy(item))
+
+    _, report, resources = compile_inputs(sod, paths, [caf], catalog=compiler, pin_path=pin, binding_window=True)
+
+    models = {body['native_name'] for body in report['appearance_resources'].values()}
+    assert len(models) == 3
+    roster = report['menu_roster']
+    selection = roster[parent]['selection_key']
+    assert [roster[caf['id'] + f'/outfit-{i}']['outfit_parent'] for i in (1, 2)] == [selection] * 2
+    assert {row['core'] for row in report['caf_fighters'].values()} == {87}
+    sidecar = resources['fighter-caf.bin']
+    assert sidecar[HEADER_BYTES + RECIPE['flags']::RECIPE_STRIDE] == bytes([RECIPE_FLAGS['standalone_appearance']]) * 3

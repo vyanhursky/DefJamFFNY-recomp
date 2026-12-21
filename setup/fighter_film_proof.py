@@ -11,7 +11,7 @@ from fighter_assets import unpack
 def encode_film_proofs(archive_data,resources):
     """resources: assigned-token -> {graph, rig_sha256, bone_count, tags}."""
     archive=Archive(archive_data);records=[]
-    version=2 if any(r.get('caf_profile')==1 for r in resources.values()) else 1
+    version=2 if any(r.get('caf_profile') in (1, 2) for r in resources.values()) else 1
     for token,resource in sorted(resources.items()):
         require(re.fullmatch(r'(?:FI|FV)[0-9]{5}|B[0-9]{5}',token),'Invalid cinematic proof name')
         bundle=Archive(archive.read(token+'.viv'));hand_need=resource['hand_frames']
@@ -27,13 +27,13 @@ def encode_film_proofs(archive_data,resources):
                 len(relocations),resource['bone_count'],*hand_need,role,resource['tags'])
             data+=bytes.fromhex(resource['rig_sha256'])+hashlib.sha256(payload).digest()
             if version==2:
-                caf=resource.get('caf_profile')==1
+                profile=resource.get('caf_profile', 0)
                 rigs=resource.get('rig_sha256s',[resource['rig_sha256']])
                 face=resource.get('face_frames',[0,0])
-                require(len(rigs)==(2 if caf else 1) and rigs==sorted(set(rigs))
-                        and rigs[0]==resource['rig_sha256'] and (not caf or resource['bone_count']==94),
+                require(profile in (0, 1, 2) and len(rigs)==(2 if profile==1 else 1) and rigs==sorted(set(rigs))
+                        and rigs[0]==resource['rig_sha256'] and (not profile or resource['bone_count']==94),
                         'CAF film needs its two verified rig contexts')
-                data+=struct.pack('<4I',int(caf),*face,len(rigs))+(bytes.fromhex(rigs[1]) if caf else bytes(32))
+                data+=struct.pack('<4I',profile,*face,len(rigs))+(bytes.fromhex(rigs[1]) if profile==1 else bytes(32))
             data+=b''.join(struct.pack('<2I',*row) for row in relocations)
             records.append((entry.name,data))
     require(0<len(records)<=8192,'Cinematic proof population exceeds budget')
