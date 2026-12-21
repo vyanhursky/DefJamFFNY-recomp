@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.3.4 candidate: draft [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 on toolkit `05b7e6d`. The PR records candidate qualification and retains the original results alongside focused retries. D543–D546.
+- v1.3.4 candidate: draft [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 and fixes the Windows startup movie stalls. Toolkit `e9ae7ec`. The PR retains the original qualification alongside the fix validation. D543–D547.
 
 - v1.3.3: ✅ published stable/Latest at 2026-12-17T06:13:29Z, tag at `97f2ba6`, toolkit `05b7e6d`. All 14 milestone feature PRs landed via #371. Mac 21/21. Windows 14/17 initially and 17/17 across retries. Steam Deck 19/21 initially and 20/21 across retries, with stock replay #98 still open. Fresh install and Clean Update passed on all three platforms. Source release 49987589113 41/41. Nine verified app assets. D541–D542.
 
@@ -716,6 +716,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D544 | 2026-12-21 | Keep player performance reporting opt-in and local (#384). | The player can inspect the allowlisted report before sharing it. |
 | D545 | 2026-12-21 | Give player performance marks an overlay action (#384). | Player reporting and the developer recorder can run together, with F9 continuing to create developer bundles. |
 | D546 | 2026-12-21 | Record startup and frontend timing as distinct phases (#384). | The reported stalls include menus and startup before a fight. |
+| D547 | 2026-12-21 | Use an exclusive Windows SRW lock for NV2A interrupt state in toolkit `e9ae7ec`. | Both v1.3.3 and the packaged 1.3.4 candidate reproduced multi-second stalls. The guest movie clock and reads stopped together, and the kernel timer thread was sampled contending for the NV2A interrupt lock. The new primitive lets waiters park so a preempted owner can run. Keep the interrupt workload and guest clock, and requalify Windows because the same lock serializes interrupts during menus, gameplay and replays. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -812,12 +813,13 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-16 23:13 — D541–D542: released v1.3.3 from #371 at `97f2ba6` with toolkit `05b7e6d`. Mac 21/21 (`regress-20261216-160337.txt`), Windows 14/17 initially and 17/17 with focused retries (`regress-20261216-172311.txt`), Steam Deck 19/21 initially and 20/21 with retries (`regress-20261216-203041.txt`, #98). Source release 49987589113 41/41, nine digests and payload inventories verified.
 
 - 2026-12-21 — D543–D546: merged #382 (`2170c3d`, 39 passing CI checks) and #384 (`3a4f081`, 40 passing CI checks) into `release/v1.3.4` on shared toolkit `05b7e6d`. Combined candidate qualification is in progress.
+- 2026-12-21 — D547: executable-verified Windows controls failed normal startup on both the packaged candidate (`run-20261221-135213.log.err`) and v1.3.3 runtime (`run-20261221-135444.log.err`). The blocking-lock probe passed the normal startup golden in 111 s with 84 one-second intro intervals and no full interval without a new frame (`regress-20261221-140621.txt`). The Windows concurrent interrupt fixture passed. Final-candidate regression and installer qualification follow on toolkit `e9ae7ec`.
 
 ## 7. Hand-off
 
 ### v1.3.4 candidate
 
-`release/v1.3.4` integrates #382 and #384 using the v1.3.3 toolkit pin `05b7e6d`. The [candidate PR](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) carries the tested source, Windows results and reproduction details for the remaining native macOS and Linux checks. Run the full native `scripts/regress.py` suite and exercise both features on each platform. See the [release notes](docs/releases/v1.3.4.md).
+`release/v1.3.4` integrates #382, #384 and the Windows startup fix on toolkit `e9ae7ec`. The [candidate PR](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) carries the tested source and Windows results. Run the full native `scripts/regress.py` suite with all movies enabled for `m3` and exercise both features on each platform. See the [release notes](docs/releases/v1.3.4.md).
 
 ### v1.3.3 published
 
