@@ -516,3 +516,17 @@ fallback must be selected explicitly for unsupported styles, Blazin choices,
 outfit stats or an unrepresentable voice bank. The entire custom voice is lost
 when a bank needs more entries than the verified donor offers. Preview before
 accepting these changes. Malformed assets and unsupported geometry still fail.
+
+### Import receipts and budgets
+
+The local manager keeps Studio attribution, version, recipe and native manifest
+digests, source and destination modes, donor, declared triplet size and fallback
+choices in the installed receipt. The recipe digest covers normalized local
+metadata, operation and entries. The manifest binds converted resources by hash.
+Attribution is supplied by the source folder and is not authenticated.
+Exporting a ZIP does not install a local receipt.
+
+The preview reports combined compiled appearance bytes and remaining space.
+The 256 MiB ceiling still applies. Each helper process reuses at most one
+verified retail appearance catalog and compares the actual asset bytes and
+pins on every lookup. Existing final package checks still run.
