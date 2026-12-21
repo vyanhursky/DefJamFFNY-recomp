@@ -285,7 +285,7 @@ def voice_source(folder, target, game, op, donor_row, cancel):
         streams[purpose] = raw
 
     def sample(name, data):
-        return dict(descriptor(target, name + '.asf', data), format='ea-adpcm-r2')
+        return dict(descriptor(target, name + '.bin', data), format='ea-adpcm-r2')
 
     return dict(format='fighter-voice-3',
                 banks={category: dict(template_voice=voice_id, family=family,
