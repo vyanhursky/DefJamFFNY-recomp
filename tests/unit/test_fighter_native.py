@@ -76,24 +76,6 @@ def test_large_logical_roster_keeps_native_database_bounded_and_confirmation_gat
     assert source.compile([pack(count=300)], logical_menu=True) == (compiled, report)
 
 
-def test_explicit_power_stats_reach_menu_and_native_record():
-    source, original, _ = catalog(menu=True)
-    addition = pack()
-    addition['fighters'][0]['components']['stats'].update(upper=50, lower=30)
-    compiled, report = source.compile([addition], binding_window=True)
-    key = 'alpha/fighter-0'
-    assert report['menu_roster'][key]['stats'] == dict(U=50, L=30, S=25, T=25, H=65, C=25)
-    assert report['menu_roster'][key]['styles'] == [0, 3, 4]
-    db = Database(compiled)
-    row = report['bindings'][key]
-    assert row['core_id'] == 101
-    assert db.record_word(row['record_offset'], 'Character', 'upper') == (50, 2)
-    assert db.record_word(row['record_offset'], 'Character', 'lower') == (30, 2)
-    for retail in source.rows.values():
-        offset = retail['record_offset']
-        assert compiled[offset:offset + 104] == original[offset:offset + 104]
-
-
 def test_two_packs_multiple_fighters_full_pipeline_and_determinism():
     source, data, layout = catalog()
     a, b = pack(count=2), pack('beta', 'retail/test-beta')

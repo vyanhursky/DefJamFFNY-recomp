@@ -864,45 +864,8 @@ int defjam_fighter_native_record(uint32_t database, uint32_t output, uint32_t st
     return 1;
 }
 
-static void apply_e3_hero_stats(uint32_t service, uint32_t participant, const FighterWindowRow *row) {
-    enum { E3_HERO_CORE = 141, ATTRIBUTE_COUNT = 6 };
-    if (row->core_id != E3_HERO_CORE) return;
-
-    /* Created-player motion cores normally take base attributes from WPAR.
-     * A standalone Hero has a validated Character record instead of a profile.
-     * Use the same menu-to-battle conversion as the standalone CAF adapter. */
-    static const uint8_t source_word[ATTRIBUTE_COUNT] = {17, 16, 22, 25, 12, 2};
-    uint32_t stats[ATTRIBUTE_COUNT];
-    lock_names();
-    const FighterDatabaseKey *key = &s_validated_database.key;
-    int valid = key->owner && database_request_current(key, s_database_generation);
-    if (valid) {
-        uint32_t record = key->base + row->record_offset;
-        for (unsigned i = 0; i < ATTRIBUTE_COUNT; ++i) {
-            stats[i] = MEM32(record + source_word[i] * 4u);
-            valid &= stats[i] <= 100;
-        }
-    }
-    unlock_names();
-    if (!valid) {
-        fprintf(stderr, "[FIGHTERS] Hero battle attributes unavailable for participant %u; using native defaults\n",
-                participant);
-        return;
-    }
-
-    uint32_t target = service + 0x2b0 + participant * 0x1c;
-    for (unsigned i = 0; i < ATTRIBUTE_COUNT - 1; ++i)
-        MEM32(target + i * 4u) = (stats[i] + 2u) / 5u;
-    MEM32(target + 0x14) = 0;
-    MEM32(target + 0x18) = (stats[5] + 2u) / 5u;
-    /* Native setup only copies the participant's stat block when enabled. */
-    MEM8(service + 0x2ac + participant) = 1;
-    fprintf(stderr, "[FIGHTERS] Hero battle attributes participant=%u U/L/S/T/H/C=%u/%u/%u/%u/%u/%u\n",
-            participant, MEM32(target), MEM32(target + 4), MEM32(target + 8),
-            MEM32(target + 12), MEM32(target + 16), MEM32(target + 24));
-}
-
 void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
+    for (unsigned slot = 0; slot < 4; ++slot) defjam_fighter_voice_participant(slot, 0, 0);
     defjam_fighter_caf_begin_match();
     defjam_fighter_caf_story(self,fighters);
     if (!s_window.bytes) return;
@@ -917,7 +880,12 @@ void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
             fighter_stop("Native match setup did not materialize the immutable fighter core.");
         fprintf(stderr, "[FIGHTERS] materialized participant=%u stable=%08X logical=%u core=%u immutable=1\n",
                 i, stable, row.selection_key, row.core_id);
-        apply_e3_hero_stats(self, i, &row);
+        if (row.raw_battle_stats) {
+            for (uint32_t stat = 0; stat < 7; ++stat)
+                MEM32(self + 0x2b0 + i * 0x1c + stat * 4) = row.raw_battle_stats >> (stat * 4) & 15u;
+            MEM8(self + 0x2ac + i) = 1;
+        }
+        defjam_fighter_voice_participant(i, row.selection_key, row.core_id);
         defjam_fighter_caf_participant(self,i,row.selection_key);
     }
 }
@@ -1313,14 +1281,6 @@ void defjam_fighter_menu_event(const char *text) {
         s_window.frozen = 1;
         fprintf(stderr, "[FIGHTERS] participant window frozen for active match\n");
     }
-}
-
-int defjam_fighter_custom_match_core(uint32_t participant, uint32_t core) {
-    FighterWindowRow row;
-    return s_window.frozen && participant < FIGHTER_WINDOW_BANKS
-        && s_window.selected[participant]
-        && fighter_window_at(&s_window, s_window.selected[participant] - 1, &row)
-        && row.core_id == core;
 }
 
 uint32_t defjam_fighter_result_identity(uint32_t index, uint32_t native) {

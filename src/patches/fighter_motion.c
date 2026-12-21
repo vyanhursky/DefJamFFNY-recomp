@@ -7,6 +7,7 @@
 #endif
 #include "fighter_config.h"
 #include "fighter_motion.h"
+#include "fighter_voice.h"
 #include "fighter_fatal.h"
 #include "fighter_runtime.h"
 #include "hooks/guest_call.h"
@@ -284,7 +285,7 @@ int defjam_fighter_motion_audio(uint32_t input) {
         /* The E3 Hero uses the last created-fighter motion core. Native
          * non-profile audio indexes a separate 104-row table, whose Hero
          * template at index 100 selects the original speech bank 536. */
-        if (audio == E3_HERO_CORE && defjam_fighter_custom_match_core(slot, index))
+        if (audio == E3_HERO_CORE && defjam_fighter_voice_matches(slot, index))
             audio = E3_HERO_AUDIO_TEMPLATE;
         indices[slot] = audio;
         changed |= audio != index;

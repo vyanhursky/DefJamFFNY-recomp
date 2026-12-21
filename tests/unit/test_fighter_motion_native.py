@@ -35,7 +35,7 @@ static int hero_bound;
 #define OUTPUT 0x10000u
 #define CONTEXT 0x14000u
 int defjam_fighter_research_active(void) { return enabled; }
-int defjam_fighter_custom_match_core(uint32_t participant, uint32_t core) {
+int defjam_fighter_voice_matches(uint32_t participant, uint32_t core) {
     return hero_bound && participant == 0 && core == 141;
 }
 static void entry(void) {

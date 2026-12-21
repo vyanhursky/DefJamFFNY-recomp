@@ -37,9 +37,6 @@ static void put(uint8_t *p,uint32_t n) { for(unsigned j=0;j<4;++j) p[j]=(uint8_t
 static void stop(const char *message) { fprintf(stderr,"CAF stopped: %s\n",message);exit(1); }
 @CAF_SELECTION@
 int defjam_fighter_research_active(void) { return 1; }
-int defjam_fighter_custom_match_core(uint32_t participant, uint32_t core) {
-    (void)participant; (void)core; return 0;
-}
 void sub_001A3AD0(void) { abort(); }
 void sub_001A3630(void) { abort(); }
 void sub_001C60D0(void) { abort(); }

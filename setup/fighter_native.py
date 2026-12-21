@@ -8,8 +8,8 @@ from copy import deepcopy
 import hashlib
 import re
 
-from fighter_registry import SCHEMA, check, fingerprint, resolve, slug
-from fighter_sod import Database, CHARACTER, POWER_FIELDS
+from fighter_registry import SCHEMA, check, fingerprint, resolve, slug, INLINE, BATTLE_BARS
+from fighter_sod import Database, CHARACTER
 from fighter_names import encode_names
 from fighter_bindings import seed, allocate, materialize, symbol, encode_bindings
 from fighter_window import BANKS, FIRST_SELECTION, MAX_FIGHTERS, bank_key, build_window, encode_window
@@ -69,12 +69,16 @@ class RetailCatalog:
     def menu_record(self, donor, components, selection):
         # Raw member hashes/roles checked against native GetNextFighter's
         # CLOTH/FE_ID/LOCK/U/L/S/T/H/C/K formatter. No guessed schema names.
+        roles = {'U': (0xE2824A3D, 17), 'L': (0xCD759ABA, 16)}
         stats = {}
-        for role, name in (('U', 'upper'), ('L', 'lower')):
-            original, _ = self.db.record_word(donor['record_offset'], 'Character', name)
-            stats[role] = components['stats'].get(name, original)
+        for role, (member, position) in roles.items():
+            check(self.db.schema.get(member ^ CHARACTER) == (position, 2), 'native-menu-schema',
+                  'Native menu power field differs from the audited layout')
+            stats[role] = self.db.word(donor['record_offset'] + position * 4)
         stats.update({letter: components['stats'][name] for letter, name in
                       [('S', 'speed'), ('T', 'toughness'), ('H', 'health'), ('C', 'charisma')]})
+        if 'battle_stats' in components:
+            stats = dict(zip('ULSTHC', (components['battle_stats']['bars'][key] for key in BATTLE_BARS)))
         check(all(type(value) is int and 0 <= value <= 100 for value in stats.values()),
               'native-menu-stats', 'Native menu attributes exceed the supported range')
         check(self.db.schema.get(0xD841C77B ^ CHARACTER) == (18, 6), 'native-menu-schema',
@@ -140,14 +144,14 @@ class RetailCatalog:
         additions, edits, donor_keys, localization, portrait_donors, menu_roster = [], [], {}, {}, {}, {}
         for identifier, fighter in snapshot['fighters'].items():
             components = fighter['components']
-            unsupported = set(components) - set(RESOURCE_FIELDS) - {'moveset', 'stats', 'tier', 'caf'} - ({'ai', 'intro', 'victory', 'blazin'} if behavior else set())
+            unsupported = set(components) - set(RESOURCE_FIELDS) - ({'moveset', 'caf'} | INLINE) - ({'ai', 'intro', 'victory', 'blazin'} if behavior else set())
             check(not unsupported, 'native-component', 'Native adapter does not yet implement these components',
                   {'fighter': identifier, 'components': sorted(unsupported)})
-            check(STATS.keys() <= components.get('stats', {}).keys(), 'native-component',
+            check(set(components.get('stats', {})) == set(STATS), 'native-component',
                   'Native preview requires all four stats, explicitly or through inheritance',
                   {'fighter': identifier})
             for group, resource in components.items():
-                if group not in ('stats', 'tier', 'caf'):
+                if group not in INLINE | {'caf'}:
                     check(resource in self.bindings or group == 'appearance' and resource in appearances
                           or group == 'portrait' and resource in portraits
                           or behavior is not None and resource in behavior.sources,
@@ -160,8 +164,6 @@ class RetailCatalog:
             donor = self.rows[donor_key]
             native_fields = {native: components['stats'][key] for key, native in STATS.items()
                              if key in components.get('stats', {})}
-            native_fields.update({key: components['stats'][key] for key in POWER_FIELDS
-                                  if key in components['stats']})
             if 'tier' in components:
                 native_fields['Tier'] = components['tier']
             for group, names in RESOURCE_FIELDS.items():
@@ -191,15 +193,8 @@ class RetailCatalog:
                       {'fighter': identifier})
                 # Write only differences, preserving unrelated native fields.
                 row = self.rows[identifier]
-                changed = {}
-                for name, value in native_fields.items():
-                    if name in POWER_FIELDS:
-                        original_value, _ = self.db.record_word(row['record_offset'], 'Character', name)
-                    else:
-                        field = row['fields'][name]
-                        original_value = field.get('symbol', field['word'])
-                    if value != original_value:
-                        changed[name] = value
+                changed = {name: value for name, value in native_fields.items()
+                           if value != row['fields'][name].get('symbol', row['fields'][name]['word'])}
                 if changed:
                     edits.append({'template': row['record_offset'], 'fields': changed})
             else:
@@ -212,6 +207,8 @@ class RetailCatalog:
                 # This cache requires a future merged localization registration.
                 native_fields['DisplayName'] = native_name
                 localization[native_name] = fighter['name']
+                if 'battle_stats' in components:
+                    check(binding_window, 'battle-stats', 'Raw battle stats require the participant window')
                 additions.append({'key': identifier, 'native_name': native_name,
                                   'template': donor['record_offset'], 'fields': native_fields})
                 if logical_menu or binding_window:
@@ -258,19 +255,20 @@ class RetailCatalog:
                  else behavior.character_cores[addition['key']] if behavior
                  else self.rows[donor_keys[addition['key']]]['native_binding']['core_id']
                  for addition in additions}
-        caf_keys = set(caf)
+        # Original cores include both CAF recipes and selection-bound voices.
+        inherited_keys = {key for key, core in cores.items() if core <= 141} if behavior else set(caf)
         if binding_window:
             selections.update({bank_key(index): FIRST_SELECTION + index for index in range(BANKS)})
             cores.update({bank_key(index): cores[additions[0]['key']] for index in range(BANKS)})
-            if additions[0]['key'] in caf:
-                caf_keys.update(bank_key(index) for index in range(BANKS))
+            if additions[0]['key'] in inherited_keys:
+                inherited_keys.update(bank_key(index) for index in range(BANKS))
         output, native = self.db.extend_character_records(native_additions, edits,
             selection_keys={addition['key']: selections[addition['key']] for addition in native_additions},
             deferred_keys={addition['key'] for addition in additions} if binding_window else None,
             character_cores={addition['key']: cores[addition['key']] for addition in native_additions
                              if cores[addition['key']] >= 142} if behavior else None,
             caf_cores={addition['key']: cores[addition['key']] for addition in native_additions
-                       if addition['key'] in caf_keys})
+                       if addition['key'] in inherited_keys})
         bindings = {key: dict(row['native_binding'], record_offset=row['record_offset'], native_name=row['name'])
                     for key, row in self.rows.items()}
         for key, binding in native['bindings'].items():
@@ -318,10 +316,14 @@ class RetailCatalog:
         if binding_window:
             report.update(binding_mode='participant-window', native_character_count=len(self.rows) + BANKS,
                           menu_roster=menu_roster, window=build_window(output, native, additions, ledger))
+            by_selection = {value['selection']: key for key, value in ledger['fighters'].items()}
             for row in report['window']['fighters']:
-                entry=next((k for k,v in ledger['fighters'].items() if v['selection']==row['selection_key']),None)
-                parent=snapshot['fighters'].get(entry,{}).get('outfit_of')
+                fighter = snapshot['fighters'][by_selection[row['selection_key']]]
+                parent = fighter.get('outfit_of')
                 if parent:row['reserved']=(self.rows[parent]['native_binding']['selection_key'] if parent in self.rows else ledger['fighters'][parent]['selection'])+1
+                stats = fighter['components'].get('battle_stats')
+                if stats is not None:
+                    row['battle_stats'] = stats['values']
             report['window_sha256'] = hashlib.sha256(encode_window(report['window'])).hexdigest()
             report['blockers'].extend(['window-lifetime-acceptance', 'window-save-extension'])
         if any(len(label.encode('utf-8')) > 19 for label in localization.values()):
