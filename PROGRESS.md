@@ -8,6 +8,8 @@
 
 ## 0. Status at a glance
 
+- v1.3.4 candidate: draft [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 on toolkit `05b7e6d`. The PR records candidate qualification and retains the original results alongside focused retries. D543–D546.
+
 - v1.3.3: ✅ published stable/Latest at 2026-12-17T06:13:29Z, tag at `97f2ba6`, toolkit `05b7e6d`. All 14 milestone feature PRs landed via #371. Mac 21/21. Windows 14/17 initially and 17/17 across retries. Steam Deck 19/21 initially and 20/21 across retries, with stock replay #98 still open. Fresh install and Clean Update passed on all three platforms. Source release 49987589113 41/41. Nine verified app assets. D541–D542.
 
 - v1.3.3 beta.1: published prerelease at `7e5d82e` through #352. It combines #348, #350 and #351 on toolkit `c42f50d`. D522 records the Windows beta gate and the approval required for stable qualification.
@@ -815,7 +817,7 @@ Upstream PR submissions still need the owner's separate approval.
 
 ### v1.3.4 candidate
 
-`release/v1.3.4` integrates #382 and #384 using the v1.3.3 toolkit pin `05b7e6d`. Run the full native `scripts/regress.py` suite on Windows, macOS and Linux, exercise both features, and qualify the CI-built app with a fresh install and Clean Update from v1.3.3. See the [release notes](docs/releases/v1.3.4.md).
+`release/v1.3.4` integrates #382 and #384 using the v1.3.3 toolkit pin `05b7e6d`. The [candidate PR](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) carries the tested source, Windows results and reproduction details for the remaining native macOS and Linux checks. Run the full native `scripts/regress.py` suite and exercise both features on each platform. See the [release notes](docs/releases/v1.3.4.md).
 
 ### v1.3.3 published
 
