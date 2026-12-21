@@ -15,6 +15,21 @@
 extern "C" {
 #endif
 
+typedef enum RecorderPerformanceMode {
+    RECORDER_PERFORMANCE_OFF,
+    RECORDER_PERFORMANCE_TIMINGS,
+    RECORDER_PERFORMANCE_DETAILED,
+} RecorderPerformanceMode;
+
+typedef struct RecorderPerformanceSettings {
+    int render_scale, msaa, anisotropy, filter, aspect, texture_mips;
+    int vsync, fullscreen, replacements, cache_mb;
+    int logical_cpus;
+    const char *compiler;
+    const char *source_commit;
+    const char *toolkit_commit;
+} RecorderPerformanceSettings;
+
 typedef struct RecorderConfig {
     int enabled;
     const char *root;           /* sessions are made under <root>/sessions ("logs") */
@@ -42,6 +57,9 @@ typedef struct RecorderConfig {
      * the first goes into the frame's hitch event, all of them into stalls.jsonl. */
     int stall_probe_ms;
     int (*stall_probe)(char *holder, size_t holder_size, char *all, size_t all_size);
+    RecorderPerformanceMode performance_mode;
+    const char *performance_root; /* data folder for shareable reports */
+    RecorderPerformanceSettings performance_settings;
 } RecorderConfig;
 
 /* What the caller measured for one frame. Counters are the runtime's own and
@@ -60,11 +78,19 @@ typedef struct RecorderFrameIn {
     unsigned long long tex_upload_bytes;
     uint32_t tex_cached;
     unsigned long long tex_cache_bytes, hd_cache_bytes;
+    long long performance_step; /* independent of the developer telemetry */
 } RecorderFrameIn;
 
 /* Make a session folder, start the worker. Returns 1 when recording. */
 int  recorder_init(const RecorderConfig *cfg);
 int  recorder_on(void);
+int  recorder_performance_on(void);
+void recorder_performance_mark(void);
+void recorder_performance_status(char *out, size_t size);
+/* Numeric host display and adapter information. Zero means unavailable. */
+void recorder_performance_display(unsigned hz, int fullscreen, int display_paced,
+                                  int width, int height);
+void recorder_performance_adapter(unsigned vendor_id, unsigned device_id, uint64_t vram_bytes);
 const char *recorder_session_dir(void);
 /* The mixed-audio file being written, once it is known (pc_debug.c points
  * RECOMP_APU_PCM into the session after the folder exists). */

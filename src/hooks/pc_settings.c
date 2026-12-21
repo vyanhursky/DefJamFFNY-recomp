@@ -508,9 +508,9 @@ int pc_settings_init(uint64_t process_start)
      * and before the audio starts, whose capture it points into the session. */
 #if defined(_WIN32)
     pc_debug_start(g_log_name[0] ? g_log_name : NULL,
-                   GetCommandLineA() && strstr(GetCommandLineA(), "--record") != NULL);
+                   GetCommandLineA() && strstr(GetCommandLineA(), "--record") != NULL, have_root ? root : NULL);
 #else
-    pc_debug_start(g_log_name[0] ? g_log_name : NULL, has_arg("--record"));
+    pc_debug_start(g_log_name[0] ? g_log_name : NULL, has_arg("--record"), have_root ? root : NULL);
 #endif
     /* [language] pack: rebuild the pack's files from the dump if needed and serve them in place of
      * the originals. After the launcher, which chooses it, and before the XBE is loaded. */

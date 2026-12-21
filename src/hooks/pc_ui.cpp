@@ -272,6 +272,7 @@ static const char *friendly(const char *section, const char *key)
         {"ui", "overlay_pad", "Open PC settings (controller shortcut)"},
         {"ui", "overlay_key", "Open PC settings (keyboard shortcut)"},
         {"debug", "record", "Record a diagnostic session"},
+        {"debug", "performance_report", "Report detail"},
         {"debug", "mark_key", "Mark key"},
         {"debug", "mark_pad", "Mark pad buttons"},
         {"debug", "record_fps", "Pictures kept a second"},
@@ -1720,6 +1721,36 @@ static void page_maintenance(UiMode mode)
 #endif
 }
 
+static void page_performance(UiMode mode)
+{
+    ImGui::SeparatorText("Performance reporting");
+    settings_group("debug", {"performance_report"});
+    auto folder = pcui::fs::u8path(pcui::folder_path(pcui::Folder::Data)) / "performance-reports";
+    std::error_code ec;
+    ImGui::BeginDisabled(!pcui::fs::is_directory(folder, ec));
+    if (ImGui::Button("Open report folder"))
+        pcui::open_path(pcui::path_utf8(folder), false);
+    ui_target("performance.folder");
+    ImGui::EndDisabled();
+    item_tooltip("Attach marked.json for a moment you marked, stall.json for a detected stall, or latest.json for recent play.");
+#if !defined(DEFJAM_APP)
+    if (mode == UI_OVERLAY && recorder_performance_on()) {
+        char status[160];
+        ImGui::SameLine();
+        if (ImGui::Button("Save marked report")) recorder_performance_mark();
+        ui_target("performance.mark");
+        recorder_performance_status(status, sizeof status);
+        ImGui::TextWrapped("%s", status);
+    }
+#else
+    (void)mode;
+#endif
+
+    ImGui::TextWrapped("Restart the game after changing this setting. After a slowdown, open Help in the in-game "
+                       "settings and choose Save marked report. Detailed includes up to 30 seconds of frame data.");
+    ImGui::TextWrapped("Your reports stay on this device. Review the JSON file before attaching it to an issue.");
+}
+
 static void page_debug(UiMode mode)
 {
     ImGui::SeparatorText("Developer tools");
@@ -2519,6 +2550,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
             ImGui::TextWrapped("To reopen a skipped launcher, hold Shift or both shoulder buttons at startup, or use --launcher. Steam shortcuts open the launcher unless you choose to skip it.");
             break;
         case 7:
+            page_performance(mode);
             page_maintenance(mode);
             if (ImGui::CollapsingHeader("Developer diagnostics")) page_debug(mode);
             break;
