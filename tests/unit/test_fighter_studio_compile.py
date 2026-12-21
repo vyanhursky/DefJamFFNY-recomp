@@ -67,3 +67,33 @@ def test_local_cloth_rebuild_preserves_every_active_stream_and_palette():
     invalid = Model(bytes(changed), packed_source=True)
     with pytest.raises(ModelError, match='material lookup'):
         compile_studio(invalid, Geometry(invalid, inspect_unreferenced_draws=True), donor, 'TEST_alpha')
+
+
+@pytest.mark.skipif(not os.getenv('DEFJAM_TEST_GAME'), reason='optional verified retail donor')
+def test_inherited_tape_is_bound_to_the_retail_material():
+    from fighter_appearance import inherited_tape, AssetError
+    archive = Archive((Path(os.environ['DEFJAM_TEST_GAME']) / 'assets/v2ip.viv').read_bytes())
+    donor = Model(unpack(archive.read('V2IP_401A.o')))
+    model = Model(donor.data)
+    graph = Geometry(model)
+    assert inherited_tape(model, graph, donor, 'V2IP_401A') == {'tape'}
+    assert not inherited_tape(model, graph, donor, 'V2IP_009A')
+    with pytest.raises(AssetError, match='tape'):
+        inherited_tape(model, graph, Model(unpack(archive.read('V2IP_403A.o'))), 'V2IP_403A')
+    site = next(k for k, v in model.pointers.items() if 'SHAPENAME=tape,' in v['symbol'])
+    model.pointers[site + 1] = model.pointers[site]
+    with pytest.raises(AssetError, match='tape'):
+        inherited_tape(model, graph, donor, 'V2IP_401A')
+    del model.pointers[site + 1]
+    group = next(g for g in graph.groups if g['name'] == 'tape')
+    draw, = group['render_resources']
+    stream = RenderProgram(model, graph.render_offsets[draw]).matching(9)[0]
+    offset = model.data_range(model.local_pointer(stream.parameter + 4, 1), 1)
+    changed = bytearray(model.data)
+    changed[offset] ^= 1
+    altered = Model(bytes(changed))
+    with pytest.raises(AssetError, match='Modified retail tape draw'):
+        inherited_tape(altered, Geometry(altered), donor, 'V2IP_401A')
+    group['name'] = 'face'
+    with pytest.raises(AssetError, match='tape'):
+        inherited_tape(model, graph, donor, 'V2IP_401A')
