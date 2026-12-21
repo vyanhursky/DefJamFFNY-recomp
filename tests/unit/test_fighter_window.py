@@ -50,6 +50,21 @@ def test_removing_last_pack_returns_retail_database_without_forgetting_identity(
     assert restored == installed
 
 
+def test_raw_stats_use_version_four_and_keep_the_menu_on_its_own_scale():
+    source, _, _ = catalog(menu=True)
+    document = pack(count=2)
+    raw = dict(upper=8, lower=7, speed=9, toughness=15, health=9, grapple=0, charisma=10)
+    bars = dict(upper=40, lower=35, speed=45, toughness=50, health=45, charisma=50)
+    document['fighters'][0]['components']['battle_stats'] = dict(values=raw, bars=bars)
+    _, report = source.compile([document], binding_window=True)
+    binary = encode_window(report['window'])
+    assert binary[:4] == b'FWR4'
+    assert len(binary) == 120 + 2 * 28
+    assert struct.unpack_from('<I', binary, 144)[0] == 0x0A09F978
+    assert struct.unpack_from('<I', binary, 172)[0] == 0
+    assert report['menu_roster']['alpha/fighter-0']['stats']['T'] == 50
+
+
 @pytest.mark.parametrize('identifier', ['alpha', 'single-starter', 'zeta'])
 def test_window_selection_domains_do_not_depend_on_pack_name_order(identifier):
     source, _, _ = catalog(menu=True)
