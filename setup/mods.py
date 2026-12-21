@@ -823,14 +823,30 @@ class Manager:
             if stage.exists():
                 shutil.rmtree(stage)
 
-    def import_studio(self, source, output=None, *, donor_fallback=False):
+    def import_studio(self, source, output=None, *, donor_fallback=False, standalone=False, preview=False):
         from fighter_packages import build
         from fighter_studio_import import stage_fighter, write_zip
         check('fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
         with tempfile.TemporaryDirectory(prefix='studio-', dir=self.staging) as temporary:
             work = Path(temporary)
-            folder, warnings = stage_fighter(source, work, self.game, donor_fallback=donor_fallback,
-                                             progress=self.progress, cancel=self.cancelled)
+            summary = []
+            try:
+                folder, warnings = stage_fighter(source, work, self.game, donor_fallback=preview or donor_fallback,
+                                                 standalone=standalone, describe=summary.append,
+                                                 progress=self.progress, cancel=self.cancelled)
+                if preview:
+                    from fighter_packages import enabled
+                    state = self.state()
+                    ids = sorted(set(enabled(state)) | {folder.name})
+                    build(self, state, ids=ids, replacements={folder.name: folder}, language=self.language)
+                    self.progress('Compatible with enabled packs. ' + ''.join(summary)
+                                  + ('Requires donor fallback.' if warnings else 'No substitutions required.'))
+                    return
+            except ValueError as error:
+                if not preview:
+                    raise
+                hint = ' Try independent fighter.' if 'three outfits' in str(error) else ''
+                raise ModError(''.join(summary) + 'Blocked. ' + str(error) + hint) from error
             note = ' Retail donor fallback: ' + ', '.join(warnings) + '.' if warnings else ''
             archive = work / (folder.name + '.zip')
             if output is None:
@@ -963,7 +979,7 @@ class Manager:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('status', 'refresh', 'check-updates', 'install', 'remove', 'rollback', 'recover', 'install-local', 'install-studio', 'convert-studio', 'fighter-enable', 'fighter-disable', 'fighter-prepare', 'fighter-digest'))
+    parser.add_argument('command', choices=('status', 'refresh', 'check-updates', 'install', 'remove', 'rollback', 'recover', 'install-local', 'install-studio', 'convert-studio', 'preview-studio', 'fighter-enable', 'fighter-disable', 'fighter-prepare', 'fighter-digest'))
     parser.add_argument('--data-dir', type=Path, required=True)
     parser.add_argument('--runtime', default='0.0.0')
     parser.add_argument('--capability', action='append', default=['textures-v1'])
@@ -973,6 +989,7 @@ def main():
     parser.add_argument('--cancel-file')
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--game-dir', type=Path)
+    parser.add_argument('--studio-standalone', action='store_true')
     parser.add_argument('--studio-folder', type=Path)
     parser.add_argument('--zip-output-folder', type=Path)
     parser.add_argument('--studio-donor-fallback', action='store_true')
@@ -1016,12 +1033,13 @@ def main():
                 elif args.command == 'install-local':
                     check(args.archive is not None, 'Choose a Fighter ZIP file')
                     manager.install_local(args.archive)
-                elif args.command in ('install-studio', 'convert-studio'):
+                elif args.command in ('install-studio', 'convert-studio', 'preview-studio'):
                     check(args.studio_folder is not None, 'Choose a FFNY-Studio fighter folder')
                     exporting = args.command == 'convert-studio'
                     check(not exporting or args.zip_output_folder is not None, 'Choose a ZIP output folder')
                     manager.import_studio(args.studio_folder, args.zip_output_folder if exporting else None,
-                                          donor_fallback=args.studio_donor_fallback)
+                                          donor_fallback=args.studio_donor_fallback,
+                                          standalone=args.studio_standalone, preview=args.command == 'preview-studio')
                 elif args.command in ('fighter-enable', 'fighter-disable'):
                     manager.activate_fighter(args.id, args.command == 'fighter-enable')
                 elif args.command == 'fighter-prepare':

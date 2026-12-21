@@ -500,3 +500,19 @@ role and **Import PNG**. Save the project, export with a runtime advertising the
 capability, install the ZIP and use Play. Existing projects without explicit Team
 roles preserve their current artwork. Transparent margins remain meaningful;
 prepare a tightly framed PNG when the card should fill its native rectangle.
+
+### Previewing Studio imports
+
+Use **Check compatibility with enabled packs** to compile a candidate with the
+current selection. This writes disposable staging files and validated caches
+without installing or enabling the pack. Recheck after changing the selection.
+Installation and ZIP export still validate the individual package. Enabling it
+checks all selected packs again.
+
+An outfit shares its parent's combat and voice and counts toward three looks
+including stock costumes. **Import skins as independent fighters** gives each
+its own roster and progress entry and retains supported battle stats. Donor
+fallback must be selected explicitly for unsupported styles, Blazin choices,
+outfit stats or an unrepresentable voice bank. The entire custom voice is lost
+when a bank needs more entries than the verified donor offers. Preview before
+accepting these changes. Malformed assets and unsupported geometry still fail.

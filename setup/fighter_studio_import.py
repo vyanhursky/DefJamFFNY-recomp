@@ -84,6 +84,8 @@ def read_recipe(folder):
     check(op.get('op') == 'new-fighter' and type(op.get('name')) is str and type(op.get('template_fe_id')) is int
           and all(type(op.get(key)) is str and re.fullmatch('V2IP_[A-Z0-9]{4}', op[key])
                   for key in ('model', 'template_model')), 'Invalid FFNY-Studio fighter operation')
+    check(not op.keys() - {'op', 'name', 'template_model', 'model', 'template_fe_id', 'fe_id', 'gameplay'},
+          'Unknown Studio operation fields. Update the importer before converting this pack.')
     return local, op, install.get('entries')
 
 
@@ -190,6 +192,15 @@ def gameplay_components(op, skin):
             components['battle_stats'] = dict(values=values, bars=bars)
     else:
         check(bars is None, 'FFNY-Studio bars require a battle stat block')
+    if 'styles' in gameplay:
+        styles = gameplay['styles']
+        check(type(styles) is list and 1 <= len(styles) <= 3
+              and all(type(x) is str and x in ('B', 'K', 'S', 'W', 'M') for x in styles)
+              and len(set(styles)) == len(styles), 'Invalid Studio style combination')
+    if 'blazins' in gameplay:
+        ids = gameplay['blazins']
+        check(type(ids) is list and len(ids) == 4 and all(type(x) is int and 0 <= x <= 81 for x in ids),
+              'Invalid Studio Blazin choices')
     for key, label in [('styles', 'style combination'), ('blazins', 'retail Blazin choices')]:
         if key in gameplay:
             unsupported.append(label)
@@ -207,7 +218,7 @@ def voice_source(folder, target, game, op, donor_row, cancel):
     check(lines.keys() <= groups, 'Unknown FFNY-Studio voice event group')
     clips = {}
     for group, paths in lines.items():
-        limit = 1 if group in ('intro', 'win', 'blazin') else 8
+        limit = 1 if group in ('intro', 'win', 'blazin') else 7 if group == 'taunt' else 8
         check(type(paths) is list and len(paths) <= limit, f'Invalid FFNY-Studio voice group {group}')
         clips[group] = []
         for name in paths:
@@ -283,7 +294,8 @@ def voice_source(folder, target, game, op, donor_row, cancel):
                 **{purpose: sample(purpose, data) for purpose, data in streams.items()})
 
 
-def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel):
+def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel, standalone=False,
+                  describe=None):
     source = ordinary_path(source)
     check(source.is_dir(), 'Choose one installed FFNY-Studio fighter folder')
     local, op, entries = read_recipe(source)
@@ -291,6 +303,8 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel)
     skin = local.get('fighter_mode') == 'skin'
     check(local.get('fighter_mode', 'fighter') in ('fighter', 'skin'), 'Unknown FFNY-Studio fighter mode')
     check(not skin or local.get('skin_of') == op['template_fe_id'], 'Outfit target differs from its retail template')
+    as_skin = skin and not standalone
+    components, unsupported = gameplay_components(op, as_skin)
     progress('Reading the verified retail fighter template')
     catalog = retail_catalog(fighter_base.path(game, 'assets/djv2.sod'))
     donor = next((key for key, row in catalog.rows.items()
@@ -299,6 +313,29 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel)
     check(donor is not None, 'FFNY-Studio template FE ID and model do not match the verified retail roster')
     rig = next(row['compatibility'] for row in catalog.baseline()['resources']
                if 'retail/' + row['id'] == donor + '-appearance')
+    row = catalog.rows[donor]
+    core = row['native_binding']['core_id']
+    slots = 3 - sum(r['native_binding']['core_id'] == core for r in catalog.rows.values())
+    target = work / identifier
+    target.mkdir()
+    try:
+        speech = voice_source(source, target, game, op, row, cancel)
+    except VoiceNeedsFallback as error:
+        unsupported.append('entire custom voice (' + str(error) + ')')
+        speech = None
+    check(not as_skin or speech is None, 'Custom voice requires an independent fighter. Select independent fighter.')
+    images = portrait_images(source, target)
+    if describe:
+        kind = 'Retail outfit' if as_skin else 'Skin as independent fighter' if skin else 'Independent fighter'
+        describe(f"{op['name']} / {kind} / {donor}. "
+                 + (f'{slots} extra look(s) before other packs. ' if as_skin else '')
+                 + ('Custom art. ' if images else 'Donor art. ')
+                 + ('Custom voice. ' if speech else 'Donor voice. ')
+                 + ('Raw stats and bars preserved. ' if 'battle_stats' in components else 'Donor stats. ')
+                 + ('Donor replaces ' + ', '.join(unsupported) + '. ' if unsupported else ''))
+    check(not as_skin or slots > 0, 'No free retail costumes. Choose independent fighter for a separate roster entry.')
+    check(not unsupported or donor_fallback, 'Cannot preserve ' + ', '.join(unsupported)
+          + '. Select retail donor fallback to accept these substitutions.')
     progress('Reconstructing FFNY-Studio model, texture and face deltas')
     archive = Archive(bounded(fighter_base.path(game, 'assets/v2ip.viv'), MAX_ARCHIVE))
     assets = read_appearance(source, op, entries, archive, cancel)
@@ -306,31 +343,20 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel)
         assets['model'] = normalize_model(identifier, donor, op['template_model'], assets, archive, game)
     except ValueError as error:
         raise ValueError(f'{op["model"]}.o: {error}') from error
-    target = work / identifier
-    target.mkdir()
     appearance = dict(format='eagl-appearance-2', donor=donor,
                       shape_names=texture_mapping(identifier, assets['textures'], archive, game))
     appearance.update({key: descriptor(target, 'appearance' + PARTS[key], value) for key, value in assets.items()})
     resources = [dict(id='body', kind='appearance', compatibility=rig, source=appearance)]
-    components, unsupported = gameplay_components(op, skin)
     components['appearance'] = identifier + '/body'
-    images = portrait_images(source, target)
     if images:
         resources.append(dict(id='art', kind='portrait', compatibility={},
                               source=dict(format='eagl-portrait-png-1', donor=donor, hd_scale=1, images=images)))
         components['portrait'] = identifier + '/art'
-    try:
-        speech = voice_source(source, target, game, op, catalog.rows[donor], cancel)
-    except VoiceNeedsFallback as error:
-        unsupported.append(str(error))
-        speech = None
     if speech is not None:
         resources.append(dict(id='speech', kind='voice', compatibility={'events': rig['skeleton']}, source=speech))
         components['voice'] = identifier + '/speech'
-    check(not unsupported or donor_fallback, 'Cannot preserve ' + ', '.join(unsupported)
-          + '. Select retail donor fallback to convert with the donor’s values for these features.')
     row = dict(id='fighter', name=op['name'], inherits=donor, components=components)
-    if skin:
+    if as_skin:
         row['outfit_of'] = donor
     pack = dict(schema='fighter-registry-draft-1', id=identifier, version=local.get('version'),
                 requires={}, resources=resources, fighters=[row], overrides=[])
