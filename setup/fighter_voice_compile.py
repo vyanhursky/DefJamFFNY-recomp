@@ -123,7 +123,7 @@ class VoiceCompiler:
                         'bindings': bindings, 'runtime_ready': False}
 
 
-def encode_voice_bindings(data, report, cores):
+def encode_voice_bindings(data, report, cores, *, logical=False):
     """Legacy owned cores plus FVA3 logical CAF bindings and category masks."""
     from fighter_behavior_identity import valid, CAF_BIT, population
     require(type(report) is dict and report.get('schema') in ('fighter-voice-archive-1', 'fighter-voice-archive-2')
@@ -171,4 +171,7 @@ def encode_voice_bindings(data, report, cores):
                 'Shared voice ID has conflicting category presence masks')
         masks[native_id] = mask
         rows.append(struct.pack('<3I', core, native_id, mask) if version2 or version3 else struct.pack('<2I', core, native_id))
+    if logical:
+        require(version3, 'Selection binding needs logical keys')
+        return b'FVA4' + struct.pack('<3I', 4, len(rows), len(data)) + bytes.fromhex(report['sha256']) + b''.join(rows)
     return (b'FVA3' if version3 else b'FVA2' if version2 else b'FVA1') + struct.pack('<3I', 3 if version3 else 2 if version2 else 1, len(rows), len(data)) + bytes.fromhex(report['sha256']) + b''.join(rows)

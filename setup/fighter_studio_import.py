@@ -240,11 +240,6 @@ def voice_source(folder, target, game, op, donor_row, cancel, *, losses):
         op['template_fe_id'], donor_row['fields']['SpeechId']['word'])
     if voice_id is None:
         raise VoiceNeedsFallback('The original game has no verified voice bank for this fighter. Some lines may be silent.')
-    # A custom voice allocates a behavior core. The native motion compiler
-    # cannot clone the two special cores, even for voice-only content.
-    # Character IDs are one-based. MotionCoreTemplates rejects descriptors 0 and 1.
-    if donor_row['native_binding']['core_id'] < 3:
-        raise VoiceNeedsFallback('Custom audio needs a separate copy of the fighting style. The game ties special combat actions to the original fighter, so the copy would lose those actions.')
     original = bounded(fighter_base.path(game, 'audio/speech2.viv'), MAX_ARCHIVE)
     check(sha(original) == fighter_base.pins()['speech_sha256'], 'Retail speech archive hash differs')
     archive = Archive(original, native_separators=True)
