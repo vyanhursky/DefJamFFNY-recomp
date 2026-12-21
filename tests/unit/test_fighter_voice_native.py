@@ -84,6 +84,10 @@ int main(int argc,char **argv) {
  entry();assert(!defjam_fighter_voice_load(1)&&g_esp==0xB00000);
  for(uint32_t slot=0;slot<4;slot++) {
   MEM32(0x2020+slot*0x18)=(uint32_t[]){257,258,3,260}[slot];
+  if (!strcmp(mode,"logical")) {
+   MEM32(0x2020+slot*0x18)=1;
+   defjam_fighter_voice_participant(slot,(uint32_t[]){100,101,0,102}[slot],1);
+  }
   MEM32(0x3403A4+slot*0x64)=5;
   MEM32(0x3403B4+slot*0x64)=slot==2?22:5;
  }
@@ -116,6 +120,20 @@ int main(int argc,char **argv) {
  MEM32(0x340408)=UINT32_MAX;MEM32(0x34047C)=UINT32_MAX;MEM8(0x340481)=42;
  previous[0]=0;entry();assert(defjam_fighter_voice_load(0));
  assert(calls==10+3*(alpha+beta)&&MEM8(0x34041D)==0&&MEM8(0x340481)==42);
+ if (!strcmp(mode,"logical")) {
+  // New match with the same cores but different roster entries.
+  for (unsigned i=0;i<4;++i) defjam_fighter_voice_participant(i,0,0);
+  defjam_fighter_voice_participant(2,102,1);
+  MEM32(0x34047C)=28;
+  defjam_fighter_voice_select(0x2000);
+  defjam_fighter_voice_restore();
+  assert(MEM32(0x34047C)==602);
+  defjam_fighter_voice_participant(2,0,0);
+  MEM32(0x34047C)=28;
+  defjam_fighter_voice_select(0x2000);
+  defjam_fighter_voice_restore();
+  assert(MEM32(0x34047C)==28);
+ }
  // Native early-out retains the current selection; a new retail setup clears it.
  MEM8(0x340540)=1;defjam_fighter_voice_select(0);MEM8(0x340540)=0;
  for(uint32_t slot=0;slot<4;slot++) MEM32(0x2020+slot*0x18)=3;
@@ -215,4 +233,17 @@ def test_fva2_rejects_unknown_masks_and_conflicting_shared_voice_declarations(to
     struct.pack_into('<I', data, offset, value)
     bindings.write_bytes(data)
     result = subprocess.run([tool, path, bindings, digest, 'reject'], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_selection_bound_voices_with_shared_retail_core(tool, tmp_path):
+    from fighter_behavior_identity import caf_key
+    _, compiler = source()
+    data, report = compiler.compose({'alpha/voice': voice(1), 'beta/voice': voice(2)})
+    path, table = tmp_path / 'speech.viv', tmp_path / 'voices.bin'
+    path.write_bytes(data)
+    table.write_bytes(encode_voice_bindings(data, report, {
+        caf_key(100): 'alpha/voice', caf_key(101): 'alpha/voice', caf_key(102): 'beta/voice'
+    }, logical=True))
+    result = subprocess.run([tool, path, table, report['sha256'], 'logical'], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr

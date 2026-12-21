@@ -59,9 +59,12 @@ Accept any substitutions explicitly. For each voice category, the importer
 keeps the first clips in pack order up to the original fighter's verified
 capacity. The preview reports how many clips fit in each affected category.
 A missing category has zero slots. Other categories can still use custom clips.
-If the original voice bank cannot be verified, or copying the fighter would
-lose special combat actions (such as Crow's), the original audio settings stay
-in effect. No custom voice clips are used in those cases.
+When the original voice bank cannot be verified, the fighter keeps the
+original audio settings. For a Studio fighter with a verified custom voice
+and inherited gameplay, the launcher binds audio to the roster entry and
+keeps the original combat ID. This allows a custom fighter and its original
+fighter to share moves while using separate voices. The FVA4 voice table
+requires a matching runtime. Rebuild the fighter cache with the updated launcher.
 Invalid assets and failed native verification still prevent export or install.
 
 Headless equivalents are `setup/mods.py install-studio` and

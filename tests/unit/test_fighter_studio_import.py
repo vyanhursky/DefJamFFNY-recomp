@@ -71,14 +71,14 @@ def test_expanded_taunt_bank_is_rejected_above_online_limit(tmp_path):
         voice_source(tmp_path, tmp_path, tmp_path, {'gameplay': {'voice': voice}}, {}, lambda: None, losses=[])
 
 
-@pytest.mark.parametrize('core', [1, 2])
-def test_special_core_cannot_allocate_custom_voice(tmp_path, core):
-    from fighter_studio_import import voice_source, VoiceNeedsFallback
+def test_special_core_uses_the_same_verified_audio_checks(tmp_path, monkeypatch):
+    import fighter_studio_import as studio
     op = {'template_fe_id': 58, 'gameplay': {'voice': {'mode': 'own', 'lines': {}}}}
-    donor = {'native_binding': {'core_id': core}, 'fields': {'SpeechId': {'word': 1}}}
-    with pytest.raises(VoiceNeedsFallback, match='special combat actions'):
-        voice_source(tmp_path, tmp_path, tmp_path, op, donor, lambda: None, losses=[])
-    assert not list(tmp_path.iterdir())
+    donor = {'native_binding': {'core_id': 1}, 'fields': {'SpeechId': {'word': 28}}}
+    monkeypatch.setattr(studio.fighter_base, 'path', lambda *args: tmp_path / 'speech2.viv')
+    monkeypatch.setattr(studio, 'bounded', lambda *args: b'invalid')
+    with pytest.raises(ValueError, match='Retail speech archive hash differs'):
+        studio.voice_source(tmp_path, tmp_path, tmp_path, op, donor, lambda: None, losses=[])
 
 
 def test_preview_distinguishes_voice_loss_from_inherited_stats():
