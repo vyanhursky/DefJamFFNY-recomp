@@ -6,10 +6,13 @@ FWR1/2/3 contain offsets into the separately hash-verified generated SODB, not
 guest pointers, instructions, or author-selected native IDs.
 FWR2 uses the last row word for retail selection+1; zero remains independent.
 FWR3 also permits a same-pack independent logical parent, checked before use.
+FWR4 adds one packed raw combat stat word per logical fighter. Bank rows stay
+unchanged. A zero word retains the existing retail or CAF stat path.
 """
 import struct
 
 from fighter_keys import BANK_FIRST
+from fighter_registry import BATTLE_STATS
 
 from fighter_bindings import MAX_RANK, native_rows
 from fighter_sod import Database, name_hash
@@ -17,7 +20,7 @@ from fighter_sod import Database, name_hash
 BANKS = 4
 FIRST_SELECTION = BANK_FIRST  # the four native bank rows (fighter_keys)
 MAX_FIGHTERS = 16380
-MAX_FILE = 24 + BANKS * 24 + MAX_FIGHTERS * 24
+MAX_FILE = 24 + BANKS * 24 + MAX_FIGHTERS * 28
 
 
 def bank_key(index):
@@ -56,6 +59,8 @@ def encode_window(window):
     if any(type(row['reserved']) is not int or not (0<=row['reserved']<=99 or 101<=row['reserved']<=0x7fffffff) for row in fighters):
         raise ValueError('Invalid retail outfit canonical selection')
     version=3 if any(row['reserved']>99 for row in fighters) else 2 if any(row['reserved'] for row in fighters) else 1
+    if any('battle_stats' in row for row in fighters):
+        version = 4
     by_selection={row['selection_key']:row for row in fighters}
     children={}
     for row in fighters:
@@ -66,7 +71,7 @@ def encode_window(window):
             children[row['reserved']]=children.get(row['reserved'],0)+1
             if children[row['reserved']]>2:
                 raise ValueError('Standalone fighters support at most three outfits')
-    output = bytearray((b'FWR3' if version==3 else b'FWR2' if version==2 else b'FWR1') + struct.pack('<5I', version, len(fighters), BANKS, window['table'], window['sod_size']))
+    output = bytearray(f'FWR{version}'.encode('ascii') + struct.pack('<5I', version, len(fighters), BANKS, window['table'], window['sod_size']))
     for rows, fields in ((banks, ('native_handle', 'private_handle', 'symbol_hash', 'selection_key', 'record_offset', 'core_id')),
                          (fighters, ('stable_handle', 'selection_key', 'symbol_hash', 'record_offset', 'core_id', 'reserved'))):
         for row in rows:
@@ -74,4 +79,8 @@ def encode_window(window):
             if any(type(value) is not int or not 0 <= value <= 0xffffffff for value in values):
                 raise ValueError('Invalid fighter window word')
             output += struct.pack('<6I', *values)
+            if version == 4 and rows is fighters:
+                stats = row.get('battle_stats')
+                packed = sum(stats[key] << (4 * i) for i, key in enumerate(BATTLE_STATS)) if stats else 0
+                output += struct.pack('<I', packed)
     return bytes(output)

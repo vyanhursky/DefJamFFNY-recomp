@@ -21,6 +21,9 @@ COMPATIBILITY = {'appearance': {'skeleton'}, 'moveset': {'skeleton', 'events'},
                  'voice': {'events'}, 'ai': set(), 'portrait': set(),
                  'cinematic': {'skeleton', 'events'}, 'blazin': {'skeleton', 'events'},'tag-override':set(), 'caf':set()}
 STATS = {'health', 'speed', 'toughness', 'charisma'}
+BATTLE_STATS = ('upper', 'lower', 'speed', 'toughness', 'health', 'grapple', 'charisma')
+BATTLE_BARS = tuple(key for key in BATTLE_STATS if key != 'grapple')
+INLINE = {'stats', 'tier', 'battle_stats'}
 MAX_DEFINITIONS = 16384
 MAX_PACKS = 1024
 MAX_DEPTH = 128
@@ -70,7 +73,7 @@ def fingerprint(value):
 
 
 def components(value):
-    check(isinstance(value, dict) and value.keys() <= GROUPS.keys() | {'stats', 'tier'},
+    check(isinstance(value, dict) and value.keys() <= GROUPS.keys() | INLINE,
           'component', 'Unknown fighter component')
     for group, content in value.items():
         if group == 'stats':
@@ -78,6 +81,14 @@ def components(value):
                   'stats', 'Unknown or empty stats group')
             check(all(type(v) is int and 0 <= v <= 100 for v in content.values()),
                   'stats', 'Stats must be integers from 0 to 100')
+        elif group == 'battle_stats':
+            fields(content, {'values', 'bars'})
+            fields(content['values'], set(BATTLE_STATS))
+            fields(content['bars'], set(BATTLE_BARS))
+            check(all(type(n) is int and (0 if k == 'grapple' else 1) <= n <= 15
+                      for k, n in content['values'].items()), 'battle-stats', 'Invalid raw battle stat')
+            check(all(type(n) is int and 0 <= n <= 50 for n in content['bars'].values()),
+                  'battle-stats', 'Invalid battle stat menu bar')
         elif group == 'tier':
             check(type(content) is int and content in (1, 2, 4, 8),
                   'tier', 'Tier must be one native roster category: 1, 2, 4 or 8')
@@ -229,7 +240,7 @@ def resolve(baseline, packs):
             else:
                 values[group] = deepcopy(value)
         for group, value in source['components'].items():
-            if group not in ('stats', 'tier'):
+            if group not in INLINE:
                 reference(source['owner'], value)
         ancestry.remove(identifier)
         resolved[identifier] = {'name': source['name'], 'components': values}
@@ -248,7 +259,7 @@ def resolve(baseline, packs):
             reference(owner, target)
             check(target in resolved, 'missing-fighter', f'Unknown override target {target}')
             for group, value in override['components'].items():
-                if group not in ('stats', 'tier'):
+                if group not in INLINE:
                     reference(owner, value)
                 claims.setdefault((target, group), []).append((owner, value, set(override['supersedes'])))
     conflicts, winners = [], {}
@@ -276,9 +287,12 @@ def resolve(baseline, packs):
             check({k:v for k,v in value['components'].items() if k not in ('appearance','portrait')} ==
                   {k:v for k,v in baseline_components.items() if k not in ('appearance','portrait')},
                   'outfit-combat','Retail outfits must share their parent combat, stats and voice')
+        if 'battle_stats' in value['components']:
+            check(not identifier.startswith('retail/') and 'caf' not in value['components'],
+                  'battle-stats', 'Raw battle stats require an ordinary custom fighter')
         refs = {}
         for group, resource_key in value['components'].items():
-            if group in ('stats', 'tier'):
+            if group in INLINE:
                 continue
             check(resource_key in resources, 'missing-resource', f'{identifier} references missing {resource_key}')
             resource = resources[resource_key]
@@ -331,7 +345,7 @@ def suggest_compatibility(baseline, packs, identifier, choices):
               'Choice must name a provider listed in the conflict', {'providers': row['providers']})
         value = deepcopy(candidates[selected])
         providers = set(row['providers']) | {row['fighter'].split('/')[0]}
-        if row['component'] not in ('stats', 'tier'):
+        if row['component'] not in INLINE:
             providers.add(value.split('/')[0])
         for provider in sorted(providers - {'retail'}):
             patch['requires'][provider] = documents[provider]['version']

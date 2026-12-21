@@ -39,7 +39,7 @@ def normalized_import(name):
 
 
 class Appearance:
-    def __init__(self, identifier, source, files, baseline, donor_model, budget=MAX_APPEARANCE_BYTES):
+    def __init__(self, identifier, source, files, baseline, donor_model, budget=MAX_APPEARANCE_BYTES, *, packed_source=False):
         key(identifier); appearance_source(source)
         painted=source['format']=='eagl-appearance-png-1'
         require(set(files) == {'model', 'textures', 'face'}|({'images'} if painted else set()), 'Appearance needs all three data resources')
@@ -56,7 +56,7 @@ class Appearance:
         if painted:
             from fighter_appearance_png import paint
             decoded['textures'],self.hd_images,png_receipt=paint(decoded['textures'],source['images'],files['images'])
-        model, face = Model(decoded['model']), Model(decoded['face'])
+        model, face = Model(decoded['model'], packed_source=packed_source), Model(decoded['face'])
         if source['format']=='eagl-appearance-2' or painted and 'shape_names' in source:
             from fighter_texture_names import renamed
             model,decoded['textures']=renamed(model,Textures(decoded['textures']),source['shape_names'])

@@ -44,6 +44,33 @@ feature can ship.
 
 ## Package shape and identity
 
+### Import an installed FFNY-Studio fighter
+
+In **Mods > Fighters**, open **Install FFNY-Studio fighter** and drop the
+fighter's folder or browse for it. Choose **Install fighter** to use the
+ordinary managed install, then enable the pack as usual. To keep a ZIP, select
+an output folder and choose **Convert to native ZIP**. Each path uses the local
+retail dump to reconstruct the source deltas and runs native package validation.
+The converter reports the specific member or schema that prevented import.
+
+Raw battle stats retain their values for standalone fighters. Some source
+gameplay or voice declarations require the retail donor fallback checkbox.
+This is an explicit content choice and the import reports which parts used it.
+Invalid assets and failed native verification still prevent export or install.
+
+Headless equivalents are `setup/mods.py install-studio` and
+`setup/mods.py convert-studio` with `--studio-folder`, `--data-dir`,
+`--game-dir` and `--capability fighters-v1`. Conversion additionally accepts
+`--zip-output-folder`. Use `--studio-donor-fallback` to make the same fallback
+choice as in the launcher.
+
+Ordinary custom fighters may declare a `battle_stats` inline component.
+Its `values` map contains `upper`, `lower`, `speed`, `toughness`, `health`,
+`grapple` and `charisma` on the raw match scale of 1–15, with zero allowed for
+Grapple. Its `bars` map contains the other six values on the 0–50 menu scale.
+The compiler binds the combat values to the participant and verifies them
+separately from the displayed bars.
+
 The development helper (after Beta 1) reuses a locally verified composition when the enabled pack
 bytes, original game inputs, compiler policy, language and identity ledger are
 unchanged. This includes the composed menu artwork. The first preparation after
