@@ -847,14 +847,15 @@ class Manager:
                     if budget:
                         summary.append(f"Appearance set uses {budget['compiled'] / 2**20:.1f} MiB, "
                                        f"{budget['remaining'] / 2**20:.1f} MiB remaining. ")
-                    self.progress('Compatible with enabled packs. ' + ''.join(summary)
-                                  + ('Requires donor fallback.' if warnings else 'No substitutions required.'))
+                    outcome = ('Can install with changes' if warnings else 'Ready to install without changes')
+                    # Keep the manager projection on one INI line. The launcher wraps each row separately.
+                    self.progress(' | '.join([outcome, *summary, 'Checked against enabled packs.']))
                     return
             except ValueError as error:
                 if not preview:
                     raise
                 hint = ' Try independent fighter.' if 'three outfits' in str(error) else ''
-                raise ModError(''.join(summary) + 'Blocked. ' + str(error) + hint) from error
+                raise ModError('Cannot install | ' + str(error) + hint) from error
             note = ' Retail donor fallback: ' + ', '.join(warnings) + '.' if warnings else ''
             archive = work / (folder.name + '.zip')
             if output is None:
