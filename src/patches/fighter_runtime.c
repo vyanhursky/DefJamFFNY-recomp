@@ -950,40 +950,66 @@ static FighterWindowRow s_combat[4];
 
 void defjam_fighter_combat_start(void) {
     for (unsigned slot = 0; slot < 4; ++slot) {
-        const FighterWindowRow *row = &s_combat[slot];
+        FighterWindowRow *row = &s_combat[slot];
         if (!row->blazins) continue;
         uint32_t index = MEM32(0x3B90B8u + 4 * slot);
-        if (index != row->core_id - 1 && (!row->archetype || index != row->archetype - 1))
-            fighter_stop("Combat motion donor differs from the selected fighter.");
+        if (index != row->core_id - 1 && (!row->archetype || index != row->archetype - 1)) {
+            fprintf(stderr, "[FIGHTERS] combat slot=%u donor mismatch. Keeping native motion and moves.\n", slot);
+            row->blazins = 0;
+            continue;
+        }
         if (row->archetype) MEM32(0x3B90B8u + 4 * slot) = row->archetype - 1;
     }
 }
 
 /* 1A8180 reads the profile matrix for CAF motions, and the actor for retail
  * motions. Borrow only the live matrix during registration, never a save. */
-void defjam_fighter_combat_moves(uint32_t saved[4][4], int restore) {
+void defjam_fighter_combat_moves(FighterCombatMoves *moves, int restore) {
     static const unsigned key[4] = {1, 3, 0, 2};
-    if (!(s_combat[0].blazins | s_combat[1].blazins | s_combat[2].blazins | s_combat[3].blazins)) return;
-    unsigned seen = 0;
-    for (unsigned i = 0; i < 4; ++i) {
-        uint32_t actor = 0x3B92E0u + i * 0x12E8u;
-        uint32_t slot = MEM32(actor + 0x28);
-        if (slot >= 4 || !s_combat[slot].blazins) continue;
-        if (seen & (1u << slot)) fighter_stop("Duplicate live combat participant.");
-        seen |= 1u << slot;
+    if (!restore && !(s_combat[0].blazins | s_combat[1].blazins | s_combat[2].blazins | s_combat[3].blazins)) return;
+    if (!restore) {
+        unsigned seen = 0;
+        for (unsigned i = 0; i < 4; ++i) {
+            uint32_t actor = 0x3B92E0u + i * 0x12E8u;
+            uint32_t slot = MEM32(actor + 0x28);
+            if (slot >= 4 || !s_combat[slot].blazins) continue;
+            if (seen & (1u << slot)) {
+                moves->actors[slot] = 0;
+                fprintf(stderr, "[FIGHTERS] duplicate combat slot=%u. Keeping native moves.\n", slot);
+                continue;
+            }
+            seen |= 1u << slot;
+            const FighterWindowRow *row = &s_combat[slot];
+            uint32_t core = row->archetype ? row->archetype : row->core_id;
+            if (MEM32(actor + 0x2C) != core - 1) {
+                fprintf(stderr, "[FIGHTERS] combat slot=%u actor mismatch. Keeping native moves.\n", slot);
+                continue;
+            }
+            moves->actors[slot] = actor;
+        }
+    }
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        uint32_t actor = moves->actors[slot];
+        uint32_t matrix = 0x3B9288u + 16 * slot;
+        if (restore && (moves->borrowed_slots & (1u << slot))) {
+            for (unsigned j = 0; j < 4; ++j)
+                MEM32(matrix + 4 * j) = moves->saved_matrix[slot][j];
+        }
         const FighterWindowRow *row = &s_combat[slot];
+        if (!actor || !row->blazins) continue;
         uint32_t core = row->archetype ? row->archetype : row->core_id;
-        if (MEM32(actor + 0x2C) != core - 1) fighter_stop("Unexpected combat actor identity.");
+        if (restore && (MEM32(actor + 0x28) != slot || MEM32(actor + 0x2C) != core - 1)) continue;
+        if (!restore && row->archetype) moves->borrowed_slots |= 1u << slot;
         for (unsigned j = 0; j < 4; ++j) {
             uint32_t move = ((row->blazins >> (8 * key[j])) & 255u) - 1;
-            uint32_t matrix = 0x3B9288u + 16 * slot + 4 * j;
             uint32_t address = actor + 0xBB8 + 4 * j;
             if (restore) {
-                if (row->archetype) MEM32(matrix) = saved[slot][j];
-                if (MEM32(address) != move) fighter_stop("Blazin registration differs from fighter choices.");
+                if (MEM32(address) != move)
+                    fprintf(stderr, "[FIGHTERS] combat slot=%u move=%u registered %u instead of %u.\n",
+                            slot, j, MEM32(address), move);
             } else if (row->archetype) {
-                saved[slot][j] = MEM32(matrix);
-                MEM32(matrix) = move;
+                moves->saved_matrix[slot][j] = MEM32(matrix + 4 * j);
+                MEM32(matrix + 4 * j) = move;
             } else MEM32(address) = move;
         }
         if (restore) fprintf(stderr, "[FIGHTERS] combat slot=%u logical=%u donor=%u motion=%u styles=%d,%d,%d Blazins=%u,%u,%u,%u\n",

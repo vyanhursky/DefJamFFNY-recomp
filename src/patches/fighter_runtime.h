@@ -23,6 +23,13 @@ typedef struct FighterStoryEntry {
 unsigned defjam_fighter_story_roster(uint32_t database, FighterStoryEntry *out, unsigned capacity);
 void defjam_fighter_story_select(unsigned slot);
 void defjam_fighter_match_setup(uint32_t self, uint32_t fighters);
+typedef struct FighterCombatMoves {
+    uint32_t actors[4];
+    uint32_t saved_matrix[4][4];
+    unsigned borrowed_slots;
+} FighterCombatMoves;
+void defjam_fighter_combat_start(void);
+void defjam_fighter_combat_moves(FighterCombatMoves *moves, int restore);
 int defjam_fighter_runtime_active(void);
 void defjam_fighter_match_finished(void);
 void defjam_fighter_match_unloaded(void);
