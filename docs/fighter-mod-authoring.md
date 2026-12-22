@@ -53,8 +53,24 @@ an output folder and choose **Convert to native ZIP**. Each path uses the local
 retail dump to reconstruct the source deltas and runs native package validation.
 The converter reports the specific member or schema that prevented import.
 
-Raw battle stats retain their values for standalone fighters. Choose **Check
-compatibility** to see what will change before installing or exporting.
+Standalone fighters keep battle stats, CAF combinations and all four retail
+Blazin choices. Reimport an older conversion to recover discarded choices.
+Native authors can set the same optional fighter component in fighters.json.
+
+```json
+"combat": {"styles": ["K", "B", "W"], "blazins": [17, 9, 11, 5]}
+```
+
+Use one to three distinct styles. The first is primary. B is Street Fighting,
+K Kickboxing, S Submissions, W Wrestling and M Martial Arts. Omit styles to
+use the inherited retail moveset. Supply exactly four retail move IDs (0–81,
+duplicates allowed) in Studio input order or omit blazins to keep donor moves.
+Supply at least one field. The participant window (FWR5) requires an updated
+runtime. The independent fighter keeps its voice and presentation donor.
+CAF recipe fighters and authored motion, AI, cinematic or Blazin resources
+use their own behavior adapters and cannot also use this component.
+
+Choose **Check compatibility** to see what will change before installing or exporting.
 Accept any substitutions explicitly. For each voice category, the importer
 keeps the first clips in pack order up to the original fighter's verified
 capacity. The preview reports how many clips fit in each affected category.
@@ -535,9 +551,8 @@ checks all selected packs again.
 An outfit shares its parent's combat and voice and counts toward three looks
 including stock costumes. **Import skins as independent fighters** gives each
 its own roster and progress entry and retains supported battle stats. Donor
-fallback must be selected explicitly for unsupported styles, Blazin choices,
-outfit stats or an unrepresentable voice bank. The entire custom voice is lost
-when a bank needs more entries than the verified donor offers. Preview before
+fallback must be selected explicitly when outfits would lose gameplay
+or when the original voice bank cannot represent all the supplied clips. Preview before
 accepting these changes. Malformed assets and unsupported geometry still fail.
 
 ### Studio cloth geometry

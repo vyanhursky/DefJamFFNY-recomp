@@ -245,10 +245,10 @@ class BehaviorPlan:
             require(donor_key in catalog.rows, 'Unknown moveset donor')
             donor = catalog.rows[donor_key]['native_binding']['core_id'] - 1
             self.donors[fighter] = donor_key
-            # An outfit inherits its parent even when another pack activates
-            # the behavior compiler. Cloning its cinematic loses retail speech tags.
+            # Both cosmetic outfits and participant combat choices retain
+            # the retail donor. Cloning its cinematic loses speech tags.
             parent = snapshot['fighters'][fighter].get('outfit_of')
-            if (parent in catalog.rows and not authored and not any(
+            if ((parent in catalog.rows or 'combat' in components) and not authored and not any(
                     components.get(k) in typed for k in ('voice', 'ai', 'intro', 'victory', 'blazin'))):
                 self.character_cores[fighter] = donor + 1
                 continue

@@ -38,7 +38,7 @@ def test_raw_toughness_and_menu_display_are_separate():
     components(mapped)
     assert mapped['battle_stats']['values']['toughness'] == 15
     assert mapped['battle_stats']['bars'] == dict(upper=40, lower=35, speed=45, toughness=50, health=45, charisma=50)
-    assert fallback == ['retail Blazin choices']
+    assert not fallback and mapped['combat']['blazins'] == [39, 4, 39, 39]
     assert gameplay_components(op, True) == ({}, ['outfit battle stats', 'retail Blazin choices'])
 
 
@@ -91,7 +91,7 @@ def test_preview_distinguishes_voice_loss_from_inherited_stats():
                     'From Crow by default - stats, fighting styles, Blazin moves']
 
 
-def test_preview_lists_gameplay_losses_and_retained_voice():
+def test_preview_lists_combat_choices_and_retained_voice():
     from fighter_studio_import import import_details
     op = dict(name='Example', gameplay=dict(styles=['B'], blazins=[1, 2, 3, 4], stats={}, bars={}))
     rows = list(import_details(op, 'retail/crow', False, False, True, {'battle_stats': {}}, None))

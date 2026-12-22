@@ -428,9 +428,13 @@ void sub_001B2C60(void) {
 }
 extern void sub_001A8180_gen(void);
 extern void defjam_fighter_caf_finishers(void);
+extern void defjam_fighter_combat_moves(uint32_t saved[4][4], int restore);
 void sub_001A8180(void) {
+    uint32_t saved[4][4] = {{0}};
     defjam_fighter_caf_finishers();
+    defjam_fighter_combat_moves(saved, 0);
     if (!defjam_fighter_motion_blazin_mask()) sub_001A8180_gen();
+    defjam_fighter_combat_moves(saved, 1);
 }
 
 /* Preserve native normalization math while avoiding its fixed model-ID table
@@ -953,7 +957,8 @@ void sub_00267B3D(void)
     POP32(g_esp, ebp);                               /* leave */
     g_esp += 4;                                      /* ret */
 }
-void sub_001A4D90_enter(void) { photo_mode_clear(); defjam_test_match_start(); defjam_crowd_match_start(); cheats_match_start(); song_cursor_match_start(); pc_speech_subs_clear_match(); }
+extern void defjam_fighter_combat_start(void);
+void sub_001A4D90_enter(void) { defjam_fighter_combat_start(); photo_mode_clear(); defjam_test_match_start(); defjam_crowd_match_start(); cheats_match_start(); song_cursor_match_start(); pc_speech_subs_clear_match(); }
 /* sub_0001D2C0 is the engine's internal sound/speech channel halt/reset function.
  * When called with argument 0 (channel 0), active speech audio is halted, so we
  * reset the active voice subtitle state to match. */
