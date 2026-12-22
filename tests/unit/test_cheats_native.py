@@ -141,6 +141,13 @@ static void test_battle_cpu_p1(void)
 
 enum { BATTLE_DATA = 0x20000, CAREERS = 0x40000, MENU_ARGS = 0x3000, MENU_ARG = 0x3100 };
 static int attribute_reads;
+static int thumb_calls;
+
+void sub_0004C060(void)
+{
+    thumb_calls++;
+    g_esp += 12;
+}
 
 void sub_000557C0(void)
 {
@@ -211,7 +218,16 @@ static void test_battle_cpu_profile(void)
     uint32_t context;
     assert(battle_cpu_model_context(BATTLE_DATA, 1, &context) && context == 0x3401C);
 
+    strcpy((char *)XBOX_PTR(MENU_ARG), "1");
+    g_esp = 0x1000;
+    MEM32(g_esp + 4) = MENU_ARGS;
+    battle_cpu_result_thumb();
+    assert(thumb_calls == 0 && g_eax == 0 && g_esp == 0x100C);
+
     MEM8(p2) = 1;
+    g_esp = 0x1000;
+    battle_cpu_result_thumb();
+    assert(thumb_calls == 1 && g_esp == 0x100C);
     assert(!battle_cpu_bind_profiles(BATTLE_DATA, &bindings));
     MEM8(p2) = 255;
     MEM8(p2 + 1) = 55;

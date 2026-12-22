@@ -2029,6 +2029,7 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
     if (xbox_va == 0x00055A20u) return team_select_wrap;
     if (xbox_va == 0x000557C0u) return battle_cpu_controller_return;
     if (xbox_va == 0x0004A3D0u) return battle_cpu_created_attributes;
+    if (xbox_va == 0x0004C060u) return battle_cpu_result_thumb;
     if (xbox_va == 0x00046E40u) {   /* Game.StartGame, src/patches/dev_unlock.c */
         extern recomp_func_t defjam_start_game_hook(void);
         recomp_func_t w = defjam_start_game_hook();

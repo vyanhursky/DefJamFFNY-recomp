@@ -21,6 +21,7 @@ void battle_cpu_tick(void);
 void battle_cpu_controller_return(void);
 void battle_cpu_created_attributes(void);
 void battle_cpu_team_selection(uint32_t arguments);
+void battle_cpu_result_thumb(void);
 int battle_cpu_match_profile(uint32_t gd, unsigned slot);
 int battle_cpu_model_context(uint32_t gd, unsigned slot, uint32_t *context);
 

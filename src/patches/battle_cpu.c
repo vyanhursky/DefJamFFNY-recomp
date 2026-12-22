@@ -20,9 +20,11 @@
 #define PARTICIPANT_SIZE  5u
 #define PROFILE_KEY       2u
 #define CPU_CONTROLLER    0xFFu
+#define RESULT_THUMBS     0xC1Cu
 
 extern void sub_000557C0(void);
 extern void sub_0004A3D0(void);
+extern void sub_0004C060(void);
 
 static volatile LONG s_lock;
 static BattleCpuProfiles s_profiles = { {{0}}, {-1, -1, -1, -1} };
@@ -220,6 +222,24 @@ int battle_cpu_match_profile(uint32_t gd, unsigned slot)
     int profile = s_selected[slot];
     return MEM8(fighter) == CPU_CONTROLLER && MEM8(fighter + 1) == CHEAT_CREATED_HERO &&
            profile_has_caf(gd, profile) ? profile : -1;
+}
+
+void battle_cpu_result_thumb(void)
+{
+    if (cheats_in_battle()) {
+        uint32_t args = MEM32(g_esp + 4);
+        unsigned slot = (unsigned)atoi((const char *)XBOX_PTR(MEM32(args)));
+        uint32_t gd = MEM32(GAMEDATA);
+        /* The results movie requests a thumbnail for ID 99. The native
+         * thumbnail manager only allocates views for signed-in players. */
+        if (gd && battle_cpu_match_profile(gd, slot) >= 0 &&
+            !MEM32(g_ecx + RESULT_THUMBS + slot * 4)) {
+            g_eax = 0;
+            g_esp += 12; /* Native thiscall ret 8. */
+            return;
+        }
+    }
+    sub_0004C060();
 }
 
 int battle_cpu_model_context(uint32_t gd, unsigned slot, uint32_t *context)
