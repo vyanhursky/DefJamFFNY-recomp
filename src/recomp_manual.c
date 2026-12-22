@@ -973,8 +973,23 @@ void sub_0001D2C0_enter(void)
  * stack argument. */
 void ws_apt_load_begin(uint32_t name);
 void ws_apt_load_done(uint32_t apt);
-void sub_001810B0_enter(void) { ws_apt_load_begin(MEM32(g_esp + 8)); }
-void sub_00056F50_enter(void) { ws_apt_load_done(MEM32(g_esp + 8)); }
+void defjam_fighter_random_art_archive(uint32_t archive, uint32_t name);
+void sub_001810B0_enter(void)
+{
+    uint32_t name = MEM32(g_esp + 8);
+    ws_apt_load_begin(name);
+    defjam_fighter_random_art_archive(MEM32(g_esp + 4), name);
+}
+void defjam_fighter_random_menu(uint32_t apt, uint32_t constants, uint32_t record);
+void sub_00056F50_enter(void)
+{
+    uint32_t apt = MEM32(g_esp + 8);
+    ws_apt_load_done(apt);
+    /* This call site supplies the raw archive's APT, constants and live
+     * loader record. The unrelated copy/assignment call does not. */
+    if (MEM32(g_esp) == 0x0018201Au)
+        defjam_fighter_random_menu(apt, MEM32(g_esp + 16), MEM32(g_esp + 20));
+}
 /* DynamicLoader's ELF parser: the input descriptor's +0x10 is the raw header,
  * still before section fixup, relocation and vertex-buffer upload. */
 void sub_00109F80_enter(void) {
@@ -1746,9 +1761,14 @@ extern void sub_00068BA0(void);
 /* FuncCall's native bridge copies the dispatcher's borrowed result through its
  * own allocator. Keep that original allocation/ownership path intact. */
 extern void sub_000457D0_gen(void);
+int defjam_fighter_random_ui_command(uint32_t command);
 void sub_000457D0(void)
 {
-    if (!defjam_fighter_ui_command(MEM32(g_esp + 4))) { sub_000457D0_gen(); return; }
+    uint32_t command = MEM32(g_esp + 4);
+    if (!defjam_fighter_random_ui_command(command) && !defjam_fighter_ui_command(command)) {
+        sub_000457D0_gen();
+        return;
+    }
     g_eax = 0; /* The original bridge normalizes NULL to its own empty string. */
     g_esp += 4; /* Original cdecl ret; caller owns the argument. */
 }
