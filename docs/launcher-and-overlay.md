@@ -120,6 +120,14 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by
   The scripted tutorial, story scenes and challenge text still use the original cast. If a fighter
   pack is missing, its assignments use the original opponents until the pack is enabled again.
   Profile backups and imports carry the seed with the profile folder.
+- Under **Battle CPU**, **CPU controls Player 1 in Battle** gives the CPU control of your fighter after
+  the match begins. Start a Battle against CPU opponents to watch them fight each other. Player 1 can
+  still pause and navigate menus.
+  Change the checkbox in the overlay to hand control back during the match.
+- To set up **Created CPU opponents**, open the overlay on the Battle ID screen and pick a saved created
+  fighter for P2, P3, or P4 under **Cheats → Battle CPU**. On the next screen, highlight
+  the created-fighter tile for that CPU slot and confirm it. Your own created fighter is available as
+  usual when you sign in with its Battle ID.
 - **Play Story fights as** swaps your created fighter for another fighter, with their look and moves, in
   Story fights only. Cutscenes, the crib and the shops still show your own fighter, and nothing is saved.
 - **Story profile** one-shots, in the overlay while you play Story: **Max cash** ($999,999), **Max

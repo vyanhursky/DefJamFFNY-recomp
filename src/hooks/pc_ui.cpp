@@ -70,6 +70,7 @@ extern "C" {
 #include "patches/photo_mode.h"
 #endif
 #include "patches/cheats.h"
+#include "patches/battle_cpu.h"
 #include "input_host.h"
 #include "input_map.h"
 }
@@ -300,6 +301,7 @@ static const char *friendly(const char *section, const char *key)
         {"cheats", "no_regen", "No health regeneration"},
         {"cheats", "fighter_size", "Fighter size"},
         {"cheats", "instant_ko", "Instant KO shortcut"},
+        {"cheats", "battle_cpu_p1", "CPU controls Player 1 in Battle"},
         {"cheats", "story_hero", "Play Story fights as"},
         {"cheats", "story_randomizer", "Story Randomizer (Experimental)"},
         {"cheats", "story_randomizer_all", "Randomize Everything"},
@@ -2559,8 +2561,56 @@ static void page_songs(UiMode mode)
     page_beatbox();
 }
 
+#if !defined(DEFJAM_APP)
+static void battle_cpu_profile_picker(const BattleCpuProfiles &profiles)
+{
+    if (std::none_of(std::begin(profiles.names), std::end(profiles.names),
+                     [](const auto &name) { return name[0] != 0; })) {
+        ImGui::TextDisabled("No saved created fighters available.");
+        return;
+    }
+    for (unsigned slot = 1; slot < BATTLE_FIGHTERS; ++slot) {
+        int selected = profiles.choice[slot];
+        char label[32];
+        snprintf(label, sizeof label, "Player %u CPU fighter", slot + 1);
+        if (ImGui::BeginCombo(label, selected < 0 ? "Regular roster" : profiles.names[selected])) {
+            if (ImGui::Selectable("Regular roster", selected < 0))
+                battle_cpu_choose_profile(slot, -1);
+            for (int profile = 0; profile < BATTLE_PROFILES; ++profile) {
+                if (!profiles.names[profile][0])
+                    continue;
+                ImGui::PushID(profile);
+                if (ImGui::Selectable(profiles.names[profile], selected == profile))
+                    battle_cpu_choose_profile(slot, profile);
+                ui_target(("battle.cpu." + std::to_string(slot) + ".profile." + std::to_string(profile)).c_str());
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        ui_target(("battle.cpu." + std::to_string(slot)).c_str());
+    }
+}
+#endif
+
 static void page_cheats(UiMode mode)
 {
+    ImGui::SeparatorText("Battle CPU");
+    settings_group("cheats", {"battle_cpu_p1"});
+    ImGui::TextUnformatted("Created CPU opponents");
+    bool can_assign = false;
+#if !defined(DEFJAM_APP)
+    BattleCpuProfiles profiles;
+    can_assign = mode != UI_LAUNCHER && battle_cpu_profiles(&profiles);
+#endif
+    ImGui::TextWrapped(can_assign
+        ? "Assign a saved fighter to P2-P4, then select that slot's created-fighter tile on the character-select screen."
+        : "On the Battle ID screen, open Cheats in the overlay to assign a saved fighter to P2-P4. "
+          "Then select that slot's created-fighter tile on the character-select screen.");
+#if !defined(DEFJAM_APP)
+    if (can_assign)
+        battle_cpu_profile_picker(profiles);
+#endif
+
     ImGui::SeparatorText("Fights");
     settings_group("cheats", {"infinite_health", "max_blazin", "no_regen", "fighter_size", "instant_ko"});
     ImGui::TextWrapped("Fight cheats apply as you change them. Instant KO wins can advance Story progress. "
