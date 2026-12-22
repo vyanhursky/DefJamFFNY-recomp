@@ -8,7 +8,7 @@ import zipfile
 import fighter_base
 from fighter_archive import Archive, MAX_ARCHIVE
 from fighter_assets import unpack, MAX_ASSET
-from fighter_build import document, retail_catalog, retail_blazins
+from fighter_build import document, retail_catalog
 from fighter_appearance import Appearance, AppearanceBaseline
 from fighter_elf import Model, ModelError
 from fighter_registry import BATTLE_BARS as BARS, BATTLE_STATS as STATS, slug
@@ -387,9 +387,11 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel,
     # Studio can emit the retail defaults. Keep the source recipe intact
     # and report only real substitutions in the compatibility preview.
     preview_op = op
-    if as_skin and 'blazins' in op.get('gameplay', {}) and op['gameplay']['blazins'] == retail_blazins(game).get(core):
-        unsupported.remove('retail Blazin choices')
-        preview_op = dict(op, gameplay={k: v for k, v in op['gameplay'].items() if k != 'blazins'})
+    if as_skin and 'blazins' in op.get('gameplay', {}):
+        from fighter_build import retail_blazins
+        if op['gameplay']['blazins'] == retail_blazins(game).get(core):
+            unsupported.remove('retail Blazin choices')
+            preview_op = dict(op, gameplay={k: v for k, v in op['gameplay'].items() if k != 'blazins'})
     slots = 3 - sum(r['native_binding']['core_id'] == core for r in catalog.rows.values())
     target = work / identifier
     target.mkdir()
