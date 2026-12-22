@@ -41,7 +41,7 @@ def test_compiled_caf_row_has_only_selection_training_appearance_and_style():
     assert count==1 and len(raw)==RECIPE_STRIDE
     assert struct.unpack_from('<2I5II',raw,R['selection'])==(100,101,0,1,2,3,4,2)
     assert raw[R['styles']:R['styles']+3]==bytes([1,4,255])
-    assert raw[R['retail']:R['retail']+3]==bytes(3)
+    assert raw[R['flags']:R['flags']+3]==bytes(3)
     assert struct.unpack_from('<I',raw,R['voice'])==(5,)
     # A fighter with no outfit collection still gets its one default outfit, shown under its own selection.
     assert struct.unpack_from('<II',raw,R['outfit'])==(0,100)

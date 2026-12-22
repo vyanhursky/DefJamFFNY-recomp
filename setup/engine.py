@@ -1100,6 +1100,10 @@ class Engine:
                                  f'-DCMAKE_PREFIX_PATH={prefix}', f'-DVulkan_LIBRARY={prefix}/lib/libMoltenVK.dylib',
                                  f'-DVulkan_INCLUDE_DIR={prefix}/include', '-DCMAKE_FIND_USE_CMAKE_SYSTEM_PATH=OFF',
                                  '-DCMAKE_OSX_ARCHITECTURES=arm64']
+                overrides.extend([
+                    f'-DDEFJAM_REPORT_SOURCE={self.manifest["source_commit"]}',
+                    f'-DDEFJAM_REPORT_TOOLKIT={self.manifest["toolkit_commit"]}',
+                ])
                 self.timed('Configure', lambda: self.run(self.in_container(
                     ['cmake', '--preset', PRESET, '-DDEFJAM_BUILD_GAME=ON', *overrides], self.source), cwd=self.source))
                 self.timed('Compile and link', lambda: self.run(self.in_container(

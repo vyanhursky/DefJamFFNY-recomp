@@ -13,7 +13,7 @@ cmake_minimum_required(VERSION 3.20)
 # Nothing from the game disc is in this tree. Put your own dump in ./game
 # (a junction/symlink is fine) and run scripts/verify-dump.py first.
 # =====================================================================
-project(defjam_recomp VERSION 1.3.3 LANGUAGES C CXX)
+project(defjam_recomp VERSION 1.3.4 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -227,6 +227,11 @@ if(DEFJAM_BUILD_GAME)
         set_target_properties(${PROJECT_NAME} PROPERTIES ENABLE_EXPORTS ON)
     endif()
     target_compile_definitions(${PROJECT_NAME} PRIVATE DEFJAM_VERSION=\"${PROJECT_VERSION}\")
+    # Report provenance belongs to the sampler. Avoid changing every lifted
+    # file's compile command when only the source revision changes.
+    set_property(SOURCE src/hooks/pc_debug.c APPEND PROPERTY COMPILE_DEFINITIONS
+        DEFJAM_REPORT_SOURCE=\"${DEFJAM_REPORT_SOURCE}\"
+        DEFJAM_REPORT_TOOLKIT=\"${DEFJAM_REPORT_TOOLKIT}\")
     if(DEFJAM_MOD_WIDE)
         target_compile_definitions(${PROJECT_NAME} PRIVATE DEFJAM_MOD_WIDE=1)
     endif()

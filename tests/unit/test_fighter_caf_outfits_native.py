@@ -62,7 +62,7 @@ int main(int argc,char **argv) {
    const uint8_t *row=s_rows+(size_t)i*CAF_ROW_STRIDE;
    printf("row %u %u %u %u %u %u %u %u %u %u %u %u %u\n",word(row+CAF_ROW_SELECTION),word(row+CAF_ROW_CORE),word(row+CAF_ROW_OUTFIT),
     word(row+CAF_ROW_ALIAS),word(row+CAF_ROW_VOICE),word(row+CAF_ROW_STYLE_COUNT),word(row+CAF_ROW_TRAINING_AT(0)),word(row+CAF_ROW_TRAINING_AT(4)),
-    word(row+CAF_ROW_VALUE_AT(5)),word(row+CAF_ROW_VALUE_AT(12)),row[CAF_ROW_STYLE_AT(0)],row[CAF_ROW_STYLE_AT(2)],row[CAF_ROW_RETAIL]);
+    word(row+CAF_ROW_VALUE_AT(5)),word(row+CAF_ROW_VALUE_AT(12)),row[CAF_ROW_STYLE_AT(0)],row[CAF_ROW_STYLE_AT(2)],row[CAF_ROW_FLAGS]);
   }
   for(uint32_t i=0;i<ec;++i) {
    const uint8_t *row=s_extras+(size_t)i*CAF_EXTRA_STRIDE;
@@ -145,9 +145,9 @@ def test_pair_readers_and_independent_participant_lifetime(native,tmp_path,damag
 def test_native_retail_moveset_rows_require_explicit_mode_and_original_core(native,tmp_path,damage):
     item,report=fixture();item.update(core=5,retail_moveset='retail/blaze')
     raw,_,_=container(item,report)
-    if damage=='missing-mode':raw[row_at(1)+layout.RECIPE['retail']]=0
+    if damage=='missing-mode':raw[row_at(1)+layout.RECIPE['flags']]=0
     if damage=='wrong-core':struct.pack_into('<I',raw,row_at(0)+layout.RECIPE['core'],87)
-    if damage=='reserved':raw[row_at(1)+layout.RECIPE['retail']+1]=1
+    if damage=='reserved':raw[row_at(1)+layout.RECIPE['flags']+1]=1
     result=run(native,tmp_path,raw,'bad-recipe' if damage else 'good')
     assert result.returncode==0,result.stdout+result.stderr
 

@@ -35,6 +35,7 @@
 #include "hooks/pc_input.h"
 #include "hooks/save_activity.h"
 #include "hooks/pc_ui.h"
+#include "hooks/recorder.h"
 
 static SDL_Window *s_window;
 static int         s_have_video;
@@ -96,6 +97,7 @@ static void refresh_drawable(void)
         fflush(stderr);
     }
     s_refresh_hz = hz;
+    recorder_performance_display(hz, s_fullscreen, -1, w, h);
 }
 
 /* For the launcher (src/hooks/pc_launcher_sdl.cpp), which has a window of its own on this thread. */

@@ -47,6 +47,10 @@
 #include "recorder.h"
 #include "d3d8_readback.h"
 #include "save_activity.h"
+#if defined(_WIN32)
+#include <d3d11.h>
+#include <dxgi.h>
+#endif
 
 /* The title sets a 640x480 mode. Matching it keeps the translator's screen
  * space and ours the same, so a vertex the title placed at 320,240 lands in
@@ -554,6 +558,7 @@ static void recorder_frame_done(double present_ms, double capture_ms)
 {
     extern int g_xa2_dropped, g_xa2_starved;
     extern long long defjam_test_current_step(void);
+    extern long long defjam_performance_current_step(void);
     PgraphD3D11Stats st;
     RecorderFrameIn in;
 
@@ -566,7 +571,8 @@ static void recorder_frame_done(double present_ms, double capture_ms)
     in.clears = st.clears;
     in.audio_dropped = g_xa2_dropped;
     in.audio_dry = g_xa2_starved;
-    in.step = defjam_test_current_step();
+    in.step = recorder_on() ? defjam_test_current_step() : -1;
+    in.performance_step = recorder_performance_on() ? defjam_performance_current_step() : -1;
     in.tex_uploads = st.textures_uploaded;
     in.tex_evictions = st.texture_evictions;
     in.tex_upload_bytes = st.texture_upload_bytes;
@@ -577,7 +583,11 @@ static void recorder_frame_done(double present_ms, double capture_ms)
         texture_pack_stats(&resident, NULL);
         in.hd_cache_bytes = resident;
     }
-    if (recorder_on()) {
+    if (!recorder_on()) {
+        recorder_frame_end(&in);
+        return;
+    }
+    {
         extern int defjam_fighter_cinematic_sample(char *,size_t);
         char pose[2048];int sample=defjam_fighter_cinematic_sample(pose,sizeof pose);
         if (sample==1) recorder_event("cinematic_pose",pose);
@@ -592,6 +602,22 @@ static void recorder_frame_done(double present_ms, double capture_ms)
 }
 
 #if defined(_WIN32)
+static void performance_adapter(void)
+{
+    extern ID3D11Device *d3d8_GetD3D11Device(void);
+    ID3D11Device *device = d3d8_GetD3D11Device();
+    IDXGIDevice *dxgi = NULL;
+    IDXGIAdapter *adapter = NULL;
+    DXGI_ADAPTER_DESC desc;
+    if (!device || FAILED(device->lpVtbl->QueryInterface(device, &IID_IDXGIDevice, (void **)&dxgi))) return;
+    if (SUCCEEDED(dxgi->lpVtbl->GetAdapter(dxgi, &adapter))) {
+        if (SUCCEEDED(adapter->lpVtbl->GetDesc(adapter, &desc)))
+            recorder_performance_adapter(desc.VendorId, desc.DeviceId, (uint64_t)desc.DedicatedVideoMemory);
+        adapter->lpVtbl->Release(adapter);
+    }
+    dxgi->lpVtbl->Release(dxgi);
+}
+
 /* Windows only: the refresh rate is read through Win32, and the presenter that
  * paces frames (d3d8_present.c) is the Direct3D 11 one. */
 
@@ -636,6 +662,11 @@ static void log_display_pacing(void)
     hz = window_refresh_hz();
     interval = d3d8_present_sync_interval();
     paced = d3d8_present_display_paced();
+    if (recorder_performance_on()) {
+        RECT bounds = { 0 };
+        if (s_window) GetClientRect(s_window, &bounds);
+        recorder_performance_display(hz, s_fullscreen, paced, bounds.right, bounds.bottom);
+    }
     if (hz == last_hz && interval == last_interval && s_fullscreen == last_fullscreen && paced == last_paced)
         return;
     last_hz = hz;
@@ -673,12 +704,12 @@ void d3d11_translator_frame_end(void)
     dev = xbox_GetD3DDevice();
     if (dev) {
         double capture_ms = 0.0, present_at = 0.0;
-        int recording = recorder_on();
+        int recording = recorder_on() || recorder_performance_on();
         photo_capture_frame(dev);
         capture_backbuffer(dev);
         if (recording) {
             recorder_frame_begin();
-            capture_ms = recorder_capture(dev);
+            if (recorder_on()) capture_ms = recorder_capture(dev);
             present_at = recorder_now_ms();
         }
         { extern void input_latency_present(int before); input_latency_present(1); }
@@ -688,6 +719,9 @@ void d3d11_translator_frame_end(void)
         if (!first_present && SUCCEEDED(presented)) {
             first_present = 1;
             pc_startup_mark("first_game_present", NULL);
+#if defined(_WIN32)
+            if (recorder_performance_on()) performance_adapter();
+#endif
         }
         if (recording)
             recorder_frame_done(recorder_now_ms() - present_at, capture_ms);

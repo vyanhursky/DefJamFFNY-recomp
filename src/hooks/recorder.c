@@ -76,7 +76,13 @@ static long long file_size(const char *p)
     return _stat64(p, &st) == 0 ? (long long)st.st_size : -1;
 }
 static DWORD WINAPI worker_entry(LPVOID arg);
-static void start_worker(void) { CreateThread(NULL, 0, worker_entry, NULL, 0, NULL); }
+static int start_worker(void)
+{
+    HANDLE worker = CreateThread(NULL, 0, worker_entry, NULL, 0, NULL);
+    if (!worker) return 0;
+    CloseHandle(worker);
+    return 1;
+}
 static DWORD WINAPI prober_entry(LPVOID arg);
 static void start_prober(void) { CreateThread(NULL, 0, prober_entry, NULL, 0, NULL); }
 static long long private_bytes(void)
@@ -141,10 +147,12 @@ static long long file_size(const char *p)
     return stat(p, &st) == 0 ? (long long)st.st_size : -1;
 }
 static void *worker_entry(void *arg);
-static void start_worker(void)
+static int start_worker(void)
 {
     pthread_t t;
-    if (pthread_create(&t, NULL, worker_entry, NULL) == 0) pthread_detach(t);
+    if (pthread_create(&t, NULL, worker_entry, NULL) != 0) return 0;
+    pthread_detach(t);
+    return 1;
 }
 static void *prober_entry(void *arg);
 static void start_prober(void)
@@ -189,10 +197,26 @@ typedef struct FrameRec {
     double t, interval, present, work, capture;
     uint32_t draws, vertices, clears;
     int dropped, dry;           /* this frame's increments */
-    long long step, log_bytes, pcm_bytes;
+    long long step, performance_step, log_bytes, pcm_bytes;
     uint32_t tex_uploads, tex_evictions, tex_cached;   /* this frame's uploads and evictions; entries held */
     double tex_upload_kb, tex_cache_mb, hd_cache_mb;
+    int phase;
 } FrameRec;
+
+enum { PERF_STARTUP, PERF_FRONTEND, PERF_CUTSCENE, PERF_FIGHT, PERF_PHASE_COUNT };
+enum { PERF_SECONDS = 30, PERF_HZ_LIMIT = 250 };
+
+typedef struct PerformanceState {
+    char compiler[64], source_commit[41], toolkit_commit[41];
+    unsigned display_hz, vendor_id, device_id;
+    int fullscreen, display_paced, width, height;
+    uint64_t vram_bytes;
+    time_t started;
+    double first_present_ms, ready_ms, last_present, worst_gap_ms, reported_gap_ms, retry_mark_at;
+    int phase, marked, startup_saved, write_failed, no_present_reported;
+    int mark_attempts, mark_write_failed;
+    unsigned written;
+} PerformanceState;
 
 typedef struct PicMeta { unsigned long long frame; double t; } PicMeta;
 
@@ -201,6 +225,11 @@ typedef struct PicMeta { unsigned long long frame; double t; } PicMeta;
 #define PATH_LEN 700
 
 static RecorderConfig g_cfg;
+static PerformanceState g_performance;
+/* These two buffers belong to the report worker. The renderer only touches g_hist. */
+static FrameRec *g_perf_rows;
+static double *g_perf_ordered;
+static char g_perf_dir[PATH_LEN];
 static char g_root[PATH_LEN], g_session[PATH_LEN], g_log_path[PATH_LEN], g_audio_path[PATH_LEN];
 static char g_build[256];
 static char *g_settings_json;
@@ -357,7 +386,7 @@ void recorder_event(const char *kind, const char *fields)
     char line[4096];
     double t;
     int locked;
-    if (!g_on || !kind) return;
+    if (!recorder_on() || !kind) return;
     t = now_ms();
     snprintf(line, sizeof line, "{\"t_ms\":%.1f,\"frame\":%llu,\"kind\":\"%s\"%s%s}",
              rel_ms(t), g_frame, kind, fields && *fields ? "," : "", fields && *fields ? fields : "");
@@ -375,7 +404,16 @@ void recorder_event(const char *kind, const char *fields)
 void recorder_event_text(const char *kind, const char *key, const char *text)
 {
     char esc[2048], fields[2200];
-    if (!g_on) return;
+    if (!g_on || !kind) return;
+    if (g_cfg.performance_mode) {
+        if (!strcmp(kind, "fe") && text && !strcmp(text, "Control.GetScreenInfo(intMain/preStart.swf)")) {
+            mtx_lock(&g_lock);
+            if (g_performance.ready_ms < 0.0) g_performance.ready_ms = rel_ms(now_ms());
+            g_performance.phase = PERF_FRONTEND;
+            mtx_unlock(&g_lock);
+        }
+    }
+    if (!recorder_on()) return;
     json_escape(esc, sizeof esc, text);
     snprintf(fields, sizeof fields, "\"%s\":\"%s\"", key ? key : "text", esc);
     recorder_event(kind, fields);
@@ -386,7 +424,7 @@ void recorder_event_text(const char *kind, const char *key, const char *text)
 int recorder_picture_wanted(void)
 {
     int mask = 0;
-    if (!g_on || g_frozen) return 0;
+    if (!recorder_on() || g_frozen) return 0;
     if (g_cfg.video_fps > 0 && now_ms() >= g_next_pic) mask |= 1;
     if (g_still_wanted) mask |= 2;
     g_pic_mask = mask;
@@ -630,12 +668,20 @@ void recorder_frame_end(const RecorderFrameIn *in)
     r.dropped = counter_delta(in->audio_dropped, &g_last_dropped);
     r.dry = counter_delta(in->audio_dry, &g_last_dry);
     r.step = in->step;
+    r.performance_step = in->performance_step;
     r.log_bytes = in->log_bytes;
     r.pcm_bytes = g_audio_path[0] ? file_size(g_audio_path) : -1;
     g_total_dropped += r.dropped;
     g_total_dry += r.dry;
 
     mtx_lock(&g_lock);
+    if (g_cfg.performance_mode) {
+        r.phase = g_view_mode == 1 ? PERF_CUTSCENE : r.performance_step > 0 ? PERF_FIGHT : g_performance.phase;
+        if (g_frame == 0) g_performance.first_present_ms = r.t;
+        if (r.interval > g_performance.worst_gap_ms) g_performance.worst_gap_ms = r.interval;
+        g_performance.last_present = t;
+        g_performance.no_present_reported = 0;
+    }
     if (g_hist) {
         g_hist[g_hist_n % g_hist_cap] = r;
         g_hist_n++;
@@ -646,6 +692,12 @@ void recorder_frame_end(const RecorderFrameIn *in)
                 r.dropped, r.dry, r.step, r.log_bytes, r.pcm_bytes,
                 r.tex_uploads, r.tex_upload_kb, r.tex_evictions, r.tex_cached, r.tex_cache_mb, r.hd_cache_mb);
     mtx_unlock(&g_lock);
+
+    if (!recorder_on()) {
+        g_last_end = t;
+        g_frame++;
+        return;
+    }
 
     if (r.interval > 0.0) {
         /* A frame is a hitch when it is long in itself and long against the recent
@@ -770,6 +822,233 @@ static size_t history_window(double from, FrameRec *out, size_t max)
         if (r->t >= from) out[n++] = *r;
     }
     return n;
+}
+
+/* Fixed schema. In particular, never serialize the developer recorder's settings
+ * JSON, event strings, paths, log offsets or attachments. */
+static void performance_summary(FILE *out, const FrameRec *rows, size_t count, int phase)
+{
+    unsigned over_33 = 0, over_50 = 0, over_100 = 0, over_1000 = 0;
+    unsigned zero_steps = 0, one_step = 0, multiple_steps = 0;
+    long long dry = 0, dropped = 0, prev_step = -1;
+    unsigned long long uploads = 0, evictions = 0;
+    double max_hd = 0.0;
+    double sum = 0.0, tail = 0.0, max_present = 0.0, max_work = 0.0;
+    size_t i, used = 0, tail_count;
+    for (i = 0; i < count; i++) {
+        const FrameRec *r = &rows[i];
+        if (phase >= 0 && r->phase != phase) {
+            prev_step = -1;
+            continue;
+        }
+        if (r->performance_step >= 0 && prev_step >= 0 && r->performance_step >= prev_step) {
+            long long delta = r->performance_step - prev_step;
+            zero_steps += delta == 0;
+            one_step += delta == 1;
+            multiple_steps += delta > 1;
+        }
+        prev_step = r->performance_step;
+        if (r->interval <= 0.0) continue;
+        g_perf_ordered[used++] = r->interval;
+        sum += r->interval;
+        if (r->present > max_present) max_present = r->present;
+        if (r->work > max_work) max_work = r->work;
+        dry += r->dry;
+        dropped += r->dropped;
+        uploads += r->tex_uploads;
+        evictions += r->tex_evictions;
+        if (r->hd_cache_mb > max_hd) max_hd = r->hd_cache_mb;
+        over_33 += r->interval >= 33.333;
+        over_50 += r->interval >= 50.0;
+        over_100 += r->interval >= 100.0;
+        over_1000 += r->interval >= 1000.0;
+    }
+    if (!used) {
+        fputs("null", out);
+        return;
+    }
+    qsort(g_perf_ordered, used, sizeof(*g_perf_ordered), cmp_double);
+    tail_count = (used + 99) / 100;
+    for (i = used - tail_count; i < used; i++) tail += g_perf_ordered[i];
+    fprintf(out, "{\"frames\":%zu,\"seconds\":%.3f,\"fps\":%.2f,\"fps_1pct_low\":%.2f,"
+                 "\"p50_ms\":%.3f,\"p95_ms\":%.3f,\"p99_ms\":%.3f,\"max_ms\":%.3f,"
+                 "\"max_present_call_ms\":%.3f,\"max_pre_present_work_ms\":%.3f,"
+                 "\"frames_ge_33ms\":%u,\"frames_ge_50ms\":%u,\"frames_ge_100ms\":%u,\"frames_ge_1000ms\":%u,"
+                 "\"audio_underruns\":%lld,\"audio_dropped\":%lld,"
+                 "\"texture_uploads\":%llu,\"texture_evictions\":%llu,\"peak_hd_cache_mib\":%.2f,"
+                 "\"step_deltas\":{\"zero\":%u,\"one\":%u,\"multiple\":%u}}",
+            used, sum / 1000.0, 1000.0 * (double)used / sum, 1000.0 * (double)tail_count / tail,
+            g_perf_ordered[(used * 50 + 99) / 100 - 1], g_perf_ordered[(used * 95 + 99) / 100 - 1],
+            g_perf_ordered[(used * 99 + 99) / 100 - 1], g_perf_ordered[used - 1],
+            max_present, max_work, over_33, over_50, over_100, over_1000,
+            dry, dropped, uploads, evictions, max_hd, zero_steps, one_step, multiple_steps);
+}
+
+static void performance_identity(FILE *out, const char *key, const char *value)
+{
+    char escaped[512];
+    json_escape(escaped, sizeof escaped, value);
+    fprintf(out, "\"%s\":\"%s\",", key, escaped);
+}
+
+static int performance_replace(const char *temporary, const char *destination)
+{
+#if defined(_WIN32)
+    wchar_t from[PATH_LEN], to[PATH_LEN];
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, temporary, -1, from, PATH_LEN) ||
+        !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, destination, -1, to, PATH_LEN))
+        return 0;
+    return MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+    return rename(temporary, destination) == 0;
+#endif
+}
+
+static FILE *performance_open(const char *path)
+{
+#if defined(_WIN32)
+    wchar_t wide[PATH_LEN];
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, wide, PATH_LEN))
+        return NULL;
+    return _wfopen(wide, L"wb");
+#else
+    return fopen(path, "wb");
+#endif
+}
+
+static int performance_write(const char *file, const char *trigger, size_t n,
+                             const PerformanceState *perf, double gap_ms, double captured_ms)
+{
+    static const char *const phases[] = { "startup", "front_end", "cutscene", "fight" };
+    const RecorderPerformanceSettings *s = &g_cfg.performance_settings;
+    char destination[PATH_LEN], temporary[PATH_LEN], temp_name[64];
+    FILE *out;
+    size_t i;
+    int ok;
+    snprintf(temp_name, sizeof temp_name, ".%s-%d.tmp", file, process_id());
+    if (!path_join(destination, sizeof destination, g_perf_dir, file) ||
+        !path_join(temporary, sizeof temporary, g_perf_dir, temp_name))
+        return 0;
+    out = performance_open(temporary);
+    if (!out) return 0;
+    fputs("{\n\"format\":\"defjam-performance/1\",\n", out);
+    performance_identity(out, "build", g_build);
+    performance_identity(out, "compiler", perf->compiler);
+    performance_identity(out, "source_commit", perf->source_commit);
+    performance_identity(out, "toolkit_commit", perf->toolkit_commit);
+    fprintf(out, "\n\"mode\":\"%s\",\"trigger\":\"%s\",\"developer_capture\":%s,\"started_unix\":%lld,"
+                 "\"capture_elapsed_ms\":%.3f,\"frame_window_seconds\":%d,\"trigger_gap_ms\":%.3f,\n",
+            g_cfg.performance_mode == RECORDER_PERFORMANCE_DETAILED ? "detailed" : "timings",
+            trigger, g_cfg.enabled ? "true" : "false", (long long)perf->started, captured_ms, PERF_SECONDS, gap_ms);
+    fprintf(out, "\"startup\":{\"first_present_ms\":%.3f,\"press_start_request_ms\":%.3f},\n",
+            perf->first_present_ms, perf->ready_ms);
+    fprintf(out, "\"hardware\":{\"logical_cpus\":%d,\"gpu_vendor_id\":%u,\"gpu_device_id\":%u,\"gpu_vram_bytes\":%llu},\n",
+            s->logical_cpus, perf->vendor_id, perf->device_id, (unsigned long long)perf->vram_bytes);
+    fprintf(out, "\"display\":{\"refresh_hz\":%u,\"width\":%d,\"height\":%d,\"fullscreen\":%d,"
+                 "\"display_paced\":%d},\n",
+            perf->display_hz, perf->width, perf->height, perf->fullscreen, perf->display_paced);
+    fprintf(out, "\"startup_settings\":{\"render_scale\":%d,\"msaa_samples\":%d,\"anisotropy\":%d,"
+                 "\"filter_index\":%d,\"aspect_index\":%d,\"texture_mips\":%d,\"vsync\":%d,"
+                 "\"fullscreen\":%d,\"replacements_enabled\":%d,\"texture_cache_mb\":%d},\n",
+            s->render_scale, s->msaa, s->anisotropy, s->filter, s->aspect, s->texture_mips,
+            s->vsync, s->fullscreen, s->replacements, s->cache_mb);
+    fputs("\"summary\":", out);
+    performance_summary(out, g_perf_rows, n, -1);
+    fputs(",\n\"phases\":{", out);
+    for (i = 0; i < PERF_PHASE_COUNT; i++) {
+        fprintf(out, "%s\"%s\":", i ? "," : "", phases[i]);
+        performance_summary(out, g_perf_rows, n, (int)i);
+    }
+    fputc('}', out);
+    if (g_cfg.performance_mode == RECORDER_PERFORMANCE_DETAILED) {
+        fputs(",\n\"frame_columns\":[\"sequence\",\"elapsed_ms\",\"interval_ms\",\"present_call_ms\","
+              "\"pre_present_work_ms\",\"recorder_readback_ms\",\"phase\",\"fight_step\",\"draws\",\"vertices\",\"audio_underruns\","
+              "\"audio_dropped\",\"texture_uploads\",\"texture_upload_kib\",\"texture_evictions\","
+              "\"texture_cache_mib\",\"hd_texture_cache_mib\"],\n\"frames\":[", out);
+        for (i = 0; i < n; i++) {
+            const FrameRec *r = &g_perf_rows[i];
+            fprintf(out, "%s\n[%llu,%.3f,%.3f,%.3f,%.3f,%.3f,\"%s\",%lld,%u,%u,%d,%d,%u,%.1f,%u,%.2f,%.2f]",
+                    i ? "," : "", r->frame, r->t, r->interval, r->present, r->work, r->capture,
+                    phases[r->phase], r->performance_step, r->draws, r->vertices, r->dry, r->dropped,
+                    r->tex_uploads, r->tex_upload_kb, r->tex_evictions, r->tex_cache_mb, r->hd_cache_mb);
+        }
+        fputs("]\n", out);
+    }
+    fputs("\n}\n", out);
+    ok = !ferror(out);
+    if (fclose(out) != 0) ok = 0;
+    if (ok && performance_replace(temporary, destination)) return 1;
+#if defined(_WIN32)
+    {
+        wchar_t wide[PATH_LEN];
+        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, temporary, -1, wide, PATH_LEN))
+            DeleteFileW(wide);
+    }
+#else
+    remove(temporary);
+#endif
+    return 0;
+}
+
+static void performance_tick(double now)
+{
+    static double last_write;
+    PerformanceState snapshot;
+    double gap, recovery_gap, captured_ms;
+    size_t count;
+    const char *file, *trigger;
+    int ok, player_mark = 0;
+
+    mtx_lock(&g_lock);
+    gap = g_performance.last_present > 0.0 ? now - g_performance.last_present : now - g_t0;
+    if (gap < 0.0) gap = 0.0;
+    recovery_gap = g_performance.worst_gap_ms;
+    if (g_performance.marked && now >= g_performance.retry_mark_at) {
+        file = "marked.json";
+        trigger = "player_mark";
+        player_mark = 1;
+        g_performance.marked = 0;
+    } else if (g_performance.ready_ms >= 0.0 && !g_performance.startup_saved) {
+        file = "startup.json";
+        trigger = "press_start";
+        g_performance.startup_saved = 1;
+    } else if (g_performance.last_present > 0.0 && gap >= 2000.0 && gap > g_performance.reported_gap_ms &&
+               !g_performance.no_present_reported) {
+        file = "stall.json";
+        trigger = "no_present";
+        g_performance.reported_gap_ms = gap;
+        g_performance.no_present_reported = 1;
+    } else if (recovery_gap >= 250.0 && recovery_gap > g_performance.reported_gap_ms && gap < 250.0) {
+        file = "stall.json";
+        trigger = "long_frame";
+        g_performance.reported_gap_ms = recovery_gap;
+        gap = recovery_gap;
+    } else if (now - last_write >= 5000.0) {
+        file = "latest.json";
+        trigger = "rolling";
+        last_write = now;
+    } else {
+        mtx_unlock(&g_lock);
+        return;
+    }
+    snapshot = g_performance;
+    captured_ms = rel_ms(now);
+    count = history_window(rel_ms(g_performance.last_present) - PERF_SECONDS * 1000.0,
+                           g_perf_rows, PERF_SECONDS * PERF_HZ_LIMIT);
+    mtx_unlock(&g_lock);
+    ok = performance_write(file, trigger, count, &snapshot, gap, captured_ms);
+    mtx_lock(&g_lock);
+    g_performance.write_failed = !ok;
+    g_performance.written += ok;
+    if (player_mark) {
+        g_performance.mark_write_failed = !ok;
+        if (!ok && !g_performance.marked && snapshot.mark_attempts < 2) {
+            g_performance.marked = 1;
+            g_performance.mark_attempts = snapshot.mark_attempts + 1;
+            g_performance.retry_mark_at = now + 1000.0;
+        }
+    }
+    mtx_unlock(&g_lock);
 }
 
 static void write_bundle(const char *reason, double t_mark, unsigned long long frame_at_mark, int crash,
@@ -1002,7 +1281,7 @@ static void write_bundle(const char *reason, double t_mark, unsigned long long f
 void recorder_mark(const char *reason)
 {
     char fields[96];
-    if (!g_on || g_mark_pending) return;
+    if (!recorder_on() || g_mark_pending) return;
     copy_text(g_mark_reason, sizeof g_mark_reason, reason && *reason ? reason : "mark");
     g_mark_t = now_ms();
     g_mark_frame = g_frame;
@@ -1012,9 +1291,19 @@ void recorder_mark(const char *reason)
     recorder_event("mark", fields);
 }
 
+void recorder_performance_mark(void)
+{
+    if (!recorder_performance_on()) return;
+    mtx_lock(&g_lock);
+    g_performance.marked = 1;
+    g_performance.mark_attempts = 0;
+    g_performance.retry_mark_at = 0.0;
+    mtx_unlock(&g_lock);
+}
+
 void recorder_on_crash(const char *what)
 {
-    if (!g_on || g_crashed) return;
+    if (!recorder_on() || g_crashed) return;
     g_crashed = 1;
     recorder_event_text("crash", "what", what);
     write_bundle("crash", now_ms(), g_frame, 1, what, NULL);
@@ -1024,7 +1313,7 @@ void recorder_on_crash(const char *what)
  * exception for the minidump. */
 void recorder_on_crash_os(const char *what, void *os_exception)
 {
-    if (!g_on || g_crashed) return;
+    if (!recorder_on() || g_crashed) return;
     g_crashed = 1;
     recorder_event_text("crash", "what", what);
     write_bundle("crash", now_ms(), g_frame, 1, what, os_exception);
@@ -1037,6 +1326,9 @@ static void worker_tick(void)
     static double last_flush, last_memory;
     static int hang_reported;
     double t = now_ms();
+
+    if (recorder_performance_on()) performance_tick(t);
+    if (!recorder_on()) return;
 
     if (g_mark_pending) {
         int is_auto = !strcmp(g_mark_reason, "hitch");
@@ -1195,6 +1487,51 @@ static void prune_sessions(const char *parent, int keep)
     free(s);
 }
 
+static void performance_commit(char out[41], const char *value)
+{
+    size_t i;
+    if (!value || strlen(value) != 40) return;
+    for (i = 0; i < 40; i++)
+        if (!isxdigit((unsigned char)value[i])) return;
+    memcpy(out, value, 41);
+}
+
+static int performance_prepare(const RecorderConfig *cfg, time_t started)
+{
+    const char *root = cfg->performance_root ? cfg->performance_root : g_root;
+    const size_t capacity = PERF_SECONDS * PERF_HZ_LIMIT;
+    if (!path_join(g_perf_dir, sizeof g_perf_dir, root, "performance-reports")) return 0;
+#if defined(_WIN32)
+    {
+        wchar_t path[PATH_LEN];
+        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, g_perf_dir, -1, path, PATH_LEN))
+            return 0;
+        if (!CreateDirectoryW(path, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) return 0;
+    }
+#else
+    if (!make_dir(g_perf_dir)) return 0;
+#endif
+    g_perf_rows = (FrameRec *)calloc(capacity, sizeof *g_perf_rows);
+    g_perf_ordered = (double *)calloc(capacity, sizeof *g_perf_ordered);
+    if (!g_perf_rows || !g_perf_ordered) {
+        free(g_perf_rows);
+        free(g_perf_ordered);
+        g_perf_rows = NULL;
+        g_perf_ordered = NULL;
+        return 0;
+    }
+    g_performance.started = started;
+    g_performance.first_present_ms = g_performance.ready_ms = -1.0;
+    g_performance.fullscreen = g_performance.display_paced = -1;
+    copy_text(g_performance.compiler, sizeof g_performance.compiler, cfg->performance_settings.compiler);
+    performance_commit(g_performance.source_commit, cfg->performance_settings.source_commit);
+    performance_commit(g_performance.toolkit_commit, cfg->performance_settings.toolkit_commit);
+    g_cfg.performance_settings.compiler = g_performance.compiler;
+    g_cfg.performance_settings.source_commit = g_performance.source_commit;
+    g_cfg.performance_settings.toolkit_commit = g_performance.toolkit_commit;
+    return 1;
+}
+
 int recorder_init(const RecorderConfig *cfg)
 {
     char parent[PATH_LEN], path[PATH_LEN + 32], stamp[32], esc[PATH_LEN * 2];
@@ -1202,7 +1539,7 @@ int recorder_init(const RecorderConfig *cfg)
     struct tm *tmv = localtime(&now);
     FILE *f;
 
-    if (g_on || !cfg || !cfg->enabled) return g_on;
+    if (g_on || !cfg || (!cfg->enabled && !cfg->performance_mode)) return g_on;
     g_cfg = *cfg;
     if (g_cfg.ring_seconds <= 0) g_cfg.ring_seconds = 30;
     if (g_cfg.ring_seconds > 300) g_cfg.ring_seconds = 300;
@@ -1211,9 +1548,26 @@ int recorder_init(const RecorderConfig *cfg)
     if (g_cfg.video_fps > 60) g_cfg.video_fps = 60;
     if (g_cfg.hitch_ms <= 0) g_cfg.hitch_ms = 50;
     if (g_cfg.keep_sessions <= 0) g_cfg.keep_sessions = 20;
+    if (cfg->root && strlen(cfg->root) >= sizeof g_root) return 0;
     copy_text(g_root, sizeof g_root, cfg->root && *cfg->root ? cfg->root : "logs");
-    copy_text(g_log_path, sizeof g_log_path, cfg->log_path);
     copy_text(g_build, sizeof g_build, cfg->build);
+    if (cfg->performance_mode && !performance_prepare(cfg, now)) {
+        g_cfg.performance_mode = RECORDER_PERFORMANCE_OFF;
+        fprintf(stderr, "[PERFORMANCE] Could not start reporting in the data folder\n");
+    }
+    if (!cfg->enabled) {
+        if (!g_cfg.performance_mode) return 0;
+        g_hist_cap = PERF_SECONDS * PERF_HZ_LIMIT;
+        g_hist = (FrameRec *)calloc(g_hist_cap, sizeof *g_hist);
+        if (!g_hist) return 0;
+        mtx_init(&g_lock);
+        g_t0 = now_ms();
+        g_on = 1;
+        if (start_worker()) return 1;
+        g_on = 0;
+        return 0;
+    }
+    copy_text(g_log_path, sizeof g_log_path, cfg->log_path);
     if (cfg->settings_json) {
         size_t n = strlen(cfg->settings_json);
         g_settings_json = (char *)malloc(n + 1);
@@ -1239,6 +1593,8 @@ int recorder_init(const RecorderConfig *cfg)
     mtx_init(&g_lock);
     mtx_init(&g_pic_lock);
     g_hist_cap = (size_t)(g_cfg.ring_seconds + g_cfg.after_seconds + 2) * 250u;   /* up to 250 frames a second */
+    if (g_cfg.performance_mode && g_hist_cap < PERF_SECONDS * PERF_HZ_LIMIT)
+        g_hist_cap = PERF_SECONDS * PERF_HZ_LIMIT;
     g_hist = (FrameRec *)calloc(g_hist_cap, sizeof(FrameRec));
     if (path_join(path, sizeof path, g_session, "frames.csv") && (g_frames_file = fopen(path, "w")) != NULL)
         fputs("frame,t_ms,interval_ms,present_ms,work_ms,capture_ms,draws,vertices,clears,"
@@ -1298,20 +1654,43 @@ int recorder_init(const RecorderConfig *cfg)
     return 1;
 }
 
-int recorder_on(void) { return g_on; }
+int recorder_on(void) { return g_on && g_cfg.enabled; }
+int recorder_performance_on(void) { return g_on && g_cfg.performance_mode != RECORDER_PERFORMANCE_OFF; }
 double recorder_now_ms(void) { return now_ms(); }
+
+void recorder_performance_display(unsigned hz, int fullscreen, int display_paced, int width, int height)
+{
+    if (!recorder_performance_on()) return;
+    mtx_lock(&g_lock);
+    g_performance.display_hz = hz;
+    g_performance.fullscreen = fullscreen;
+    g_performance.display_paced = display_paced;
+    g_performance.width = width;
+    g_performance.height = height;
+    mtx_unlock(&g_lock);
+}
+
+void recorder_performance_adapter(unsigned vendor_id, unsigned device_id, uint64_t vram_bytes)
+{
+    if (!recorder_performance_on()) return;
+    mtx_lock(&g_lock);
+    g_performance.vendor_id = vendor_id;
+    g_performance.device_id = device_id;
+    g_performance.vram_bytes = vram_bytes;
+    mtx_unlock(&g_lock);
+}
 
 void recorder_set_audio_path(const char *path)
 {
     char fields[PATH_LEN * 2 + 16], esc[PATH_LEN * 2];
-    if (!g_on || !path) return;
+    if (!recorder_on() || !path) return;
     copy_text(g_audio_path, sizeof g_audio_path, path);
     json_escape(esc, sizeof esc, path);
     snprintf(fields, sizeof fields, "\"path\":\"%s\"", esc);
     recorder_event("audio_file", fields);
 }
-const char *recorder_session_dir(void) { return g_on ? g_session : ""; }
-int recorder_mark_vk(void) { return g_on ? g_cfg.mark_vk : 0; }
+const char *recorder_session_dir(void) { return recorder_on() ? g_session : ""; }
+int recorder_mark_vk(void) { return recorder_on() ? g_cfg.mark_vk : 0; }
 
 void recorder_set_view_mode(int mode)
 {
@@ -1325,7 +1704,13 @@ void recorder_set_view_mode(int mode)
         seen = 0;
     }
     if (++seen != 30 || mode == g_view_mode) return;
-    g_view_mode = mode;
+    if (g_cfg.performance_mode) {
+        mtx_lock(&g_lock);
+        g_view_mode = mode;
+        mtx_unlock(&g_lock);
+    } else {
+        g_view_mode = mode;
+    }
     snprintf(fields, sizeof fields, "\"mode\":%d,\"cutscene\":%s", mode, mode == 1 ? "true" : "false");
     recorder_event("view", fields);
 }
@@ -1333,13 +1718,34 @@ void recorder_set_view_mode(int mode)
 void recorder_status(char *out, size_t size)
 {
     if (!size) return;
-    if (!g_on) {
+    if (!recorder_on()) {
         snprintf(out, size, "Not recording.");
         return;
     }
     snprintf(out, size, "Recording: %llu frames, %lld hitches, %lld audio drop-outs, %d bundle(s)%s. Folder: %s",
              g_frame, g_hitches, g_total_dropped + g_total_dry, g_bundles,
              g_mark_pending ? " (one being written)" : "", g_session);
+}
+
+void recorder_performance_status(char *out, size_t size)
+{
+    if (!size) return;
+    if (!recorder_performance_on()) {
+        snprintf(out, size, "Performance reporting is off.");
+        return;
+    }
+    mtx_lock(&g_lock);
+    if (g_performance.marked)
+        snprintf(out, size, "Saving marked performance report...");
+    else if (g_performance.mark_write_failed)
+        snprintf(out, size, "Could not save the marked report. Check the report folder and mark again.");
+    else if (g_performance.write_failed)
+        snprintf(out, size, "Could not write a performance report. Check your data folder.");
+    else if (g_performance.written)
+        snprintf(out, size, "Performance reporting is active. Reports are saved on this device.");
+    else
+        snprintf(out, size, "Performance reporting is active. Waiting for the first report.");
+    mtx_unlock(&g_lock);
 }
 
 void recorder_shutdown(void)
