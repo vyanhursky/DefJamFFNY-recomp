@@ -11,7 +11,7 @@ from PIL import Image
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'setup'))
 from fighter_ui_art import FORMAT,MASTERS,validate,native_hash,render
-from fighter_ui_hd import compile_hd,stage,validate_hd_files
+from fighter_ui_hd import compile_hd,read_sources,stage,validate_hd_files
 from fighter_portrait import PortraitBaseline,Portrait,UITextures,variant_path
 from fighter_resource_files import PORTRAIT_ALL_PARTS,PORTRAIT_EXTENDED_PARTS,read_portrait
 from fighter_archive import store
@@ -186,3 +186,27 @@ def test_hd_pack_is_content_addressed_verified_and_never_overwrites_changed_cach
     assert image.read_bytes()==b'changed'
     conflict=SimpleNamespace(hd_images={identity:png((1,2,3,255))})
     with pytest.raises(ValueError,match='Conflicting'):compile_hd({'a':portrait,'b':conflict})
+
+
+def test_fighter_png_overrides_share_the_managed_hd_cache(tmp_path):
+    from fighter_packages import inventory
+    import json
+    identity = 'a' * 64
+    raw = png()
+    path = tmp_path / 'body.png'
+    path.write_bytes(raw)
+    declared = {identity: {'path': 'body.png', 'sha256': hashlib.sha256(raw).hexdigest()}}
+    manifest = {'schema': 'fighter-registry-draft-1', 'id': 'test', 'version': '1.0.0',
+                'requires': {}, 'fighters': [], 'overrides': [], 'resources': [], 'hd_textures': declared}
+    (tmp_path / 'fighters.json').write_text(json.dumps(manifest))
+    assert inventory(tmp_path) == manifest
+    layer = read_sources(tmp_path, declared)
+    files, hashes = compile_hd({}, [layer])
+    assert files[f'fighter-ui-hd/textures/{identity}.png'] == raw
+    assert validate_hd_files({'portrait_hd_files': hashes}, files) == set(files)
+    conflict = SimpleNamespace(hd_images={identity: png((1, 2, 3, 255))})
+    with pytest.raises(ValueError, match='Conflicting'):
+        compile_hd({'other': conflict}, [layer])
+    path.write_bytes(b'changed')
+    with pytest.raises(ValueError, match='hash'):
+        read_sources(tmp_path, declared)
