@@ -281,6 +281,13 @@ def _compile_geometry(source, template, native_name, batches):
                    else texture_imports.get(symbol_name, symbol_name))
         symbols.append((renamed, moved.get(value, value) if section else value,
                         size, info, section))
+    return serialize_model(template, payload, pointers, symbols, section_symbol, texture_imports, moved, inserted)
+
+
+def serialize_model(template, payload, pointers, symbols, section_symbol, texture_imports, moved, inserted):
+    def word(at, value):
+        struct.pack_into('<I', payload, at, value)
+
     imports = {name: i for i, (name, _, _, _, section) in enumerate(symbols) if name and section == 0}
     relocations = bytearray()
     # Preserve the template's relocation ordering; append only the new VB fixups.

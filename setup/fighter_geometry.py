@@ -25,7 +25,7 @@ def require(condition, message):
 
 
 class Geometry:
-    def __init__(self, model):
+    def __init__(self, model, *, inspect_unreferenced_draws=False):
         require(isinstance(model, Model), 'Geometry requires a validated model envelope')
         self.model = model
         self.relocations = sorted(model.pointers)
@@ -75,7 +75,11 @@ class Geometry:
                 members.append(reverse[rm]); used.add(rm)
             cursor += population * 4
             groups.append({'name': name, 'render_resources': members})
-        require(used == set(reverse), 'Material groups omit render resources')
+        unused = set(reverse) - used
+        require(inspect_unreferenced_draws or not unused, 'Material groups omit render resources')
+        self.unreferenced_draws = tuple(sorted(reverse[offset] for offset in unused))
+        self.render_offsets = rms
+        self.stream_offsets = {index: tuple(at for _, at in sorted(rows)) for index, rows in streams.items()}
         self.groups = groups
 
         meshes, total_vertices, total_indices = [], 0, 0
@@ -158,7 +162,7 @@ class Geometry:
 
     def scalars(self, offset, size):
         at = self.model.data_range(offset, size)
-        index = bisect_left(self.relocations, offset - 3)
+        index = bisect_left(self.relocations, offset - 3 if self.model.packed_source else offset)
         require(index == len(self.relocations) or self.relocations[index] >= offset + size,
                 'Model scalar data contains a pointer relocation')
         return at
