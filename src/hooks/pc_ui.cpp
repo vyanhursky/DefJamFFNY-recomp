@@ -70,6 +70,7 @@ extern "C" {
 #include "patches/photo_mode.h"
 #endif
 #include "patches/cheats.h"
+#include "patches/battle_cpu.h"
 #include "input_host.h"
 #include "input_map.h"
 }
@@ -295,6 +296,7 @@ static const char *friendly(const char *section, const char *key)
         {"cheats", "no_regen", "No health regeneration"},
         {"cheats", "fighter_size", "Fighter size"},
         {"cheats", "instant_ko", "Instant KO shortcut"},
+        {"cheats", "battle_cpu_p1", "CPU controls Player 1 in Battle"},
         {"cheats", "story_hero", "Play Story fights as"},
     };
     for (const Label &l : labels)
@@ -2235,13 +2237,55 @@ static void page_songs(UiMode mode)
     page_beatbox();
 }
 
+#if !defined(DEFJAM_APP)
+static void battle_cpu_profile_picker()
+{
+    BattleCpuProfiles profiles;
+    if (!battle_cpu_profiles(&profiles))
+        return;
+    ImGui::SeparatorText("Created fighters for Battle CPUs");
+    ImGui::TextWrapped("Assign a saved fighter to a CPU slot before character selection. "
+                       "Then pick the created-fighter tile for that slot.");
+    if (std::none_of(std::begin(profiles.names), std::end(profiles.names),
+                     [](const auto &name) { return name[0] != 0; })) {
+        ImGui::TextDisabled("No saved created fighters available.");
+        return;
+    }
+    for (unsigned slot = 1; slot < BATTLE_FIGHTERS; ++slot) {
+        int selected = profiles.choice[slot];
+        char label[32];
+        snprintf(label, sizeof label, "Player %u CPU fighter", slot + 1);
+        if (ImGui::BeginCombo(label, selected < 0 ? "Regular roster" : profiles.names[selected])) {
+            if (ImGui::Selectable("Regular roster", selected < 0))
+                battle_cpu_choose_profile(slot, -1);
+            for (int profile = 0; profile < BATTLE_PROFILES; ++profile) {
+                if (!profiles.names[profile][0])
+                    continue;
+                ImGui::PushID(profile);
+                if (ImGui::Selectable(profiles.names[profile], selected == profile))
+                    battle_cpu_choose_profile(slot, profile);
+                ui_target(("battle.cpu." + std::to_string(slot) + ".profile." + std::to_string(profile)).c_str());
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        ui_target(("battle.cpu." + std::to_string(slot)).c_str());
+    }
+}
+#endif
+
 static void page_cheats(UiMode mode)
 {
     ImGui::SeparatorText("Fights");
-    settings_group("cheats", {"infinite_health", "max_blazin", "no_regen", "fighter_size", "instant_ko"});
+    settings_group("cheats", {"infinite_health", "max_blazin", "no_regen", "fighter_size", "instant_ko",
+                              "battle_cpu_p1"});
     ImGui::TextWrapped("Fight cheats apply as you change them. Instant KO wins can advance Story progress. "
                        "Max Blazin' fills the meter five seconds into a fight; start Blazin' as usual. Giant and tiny "
                        "change only the picture: reach and collision stay the same.");
+#if !defined(DEFJAM_APP)
+    if (mode != UI_LAUNCHER)
+        battle_cpu_profile_picker();
+#endif
     ImGui::SeparatorText("Story fights");
     hero_picker();
     ImGui::TextWrapped("Story fights are played as that fighter, with their look and moves. Cutscenes, the crib and "
