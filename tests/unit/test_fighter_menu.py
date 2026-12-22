@@ -1,5 +1,6 @@
 """Synthetic native selector templates and generated presentation structure."""
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -8,8 +9,18 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'setup'))
 import fighter_apt as apt
 from fighter_menu import Action, AssetError, character_parameters, compile_menu, functions
-from fighter_menu_random import build_action as random_menu_action
+from fighter_menu_random import build_action as random_menu_action, write_header
 from fighter_random_tile_art import pixels
+
+
+def test_random_menu_header_generator_runs_with_isolated_python(tmp_path):
+    script = Path(__file__).resolve().parents[2] / 'setup' / 'fighter_menu_random.py'
+    isolated = tmp_path / 'isolated.h'
+    expected = tmp_path / 'expected.h'
+    subprocess.run([sys.executable, '-I', str(script), str(isolated)],
+                   cwd=tmp_path, check=True, capture_output=True)
+    write_header(expected)
+    assert isolated.read_bytes() == expected.read_bytes()
 
 
 @pytest.mark.parametrize(('screen', 'initialize'), [('selector', False), ('team', False), ('team', True)])
