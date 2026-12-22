@@ -257,19 +257,20 @@ class RetailCatalog:
                  else behavior.character_cores[addition['key']] if behavior
                  else self.rows[donor_keys[addition['key']]]['native_binding']['core_id']
                  for addition in additions}
-        caf_keys = set(caf)
+        # Original cores include both CAF recipes and selection-bound voices.
+        inherited_keys = {key for key, core in cores.items() if core <= 141} if behavior else set(caf)
         if binding_window:
             selections.update({bank_key(index): FIRST_SELECTION + index for index in range(BANKS)})
             cores.update({bank_key(index): cores[additions[0]['key']] for index in range(BANKS)})
-            if additions[0]['key'] in caf:
-                caf_keys.update(bank_key(index) for index in range(BANKS))
+            if additions[0]['key'] in inherited_keys:
+                inherited_keys.update(bank_key(index) for index in range(BANKS))
         output, native = self.db.extend_character_records(native_additions, edits,
             selection_keys={addition['key']: selections[addition['key']] for addition in native_additions},
             deferred_keys={addition['key'] for addition in additions} if binding_window else None,
             character_cores={addition['key']: cores[addition['key']] for addition in native_additions
                              if cores[addition['key']] >= 142} if behavior else None,
             caf_cores={addition['key']: cores[addition['key']] for addition in native_additions
-                       if addition['key'] in caf_keys})
+                       if addition['key'] in inherited_keys})
         bindings = {key: dict(row['native_binding'], record_offset=row['record_offset'], native_name=row['name'])
                     for key, row in self.rows.items()}
         for key, binding in native['bindings'].items():

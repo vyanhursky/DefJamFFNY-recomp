@@ -945,6 +945,7 @@ void defjam_fighter_story_select(unsigned slot)
 }
 
 void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
+    for (unsigned slot = 0; slot < 4; ++slot) defjam_fighter_voice_participant(slot, 0, 0);
     defjam_fighter_caf_begin_match();
     defjam_fighter_caf_story(self,fighters);
     if (!s_window.bytes) return;
@@ -964,6 +965,7 @@ void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
                 MEM32(self + 0x2b0 + i * 0x1c + stat * 4) = row.raw_battle_stats >> (stat * 4) & 15u;
             MEM8(self + 0x2ac + i) = 1;
         }
+        defjam_fighter_voice_participant(i, row.selection_key, row.core_id);
         defjam_fighter_caf_participant(self,i,row.selection_key);
     }
 }

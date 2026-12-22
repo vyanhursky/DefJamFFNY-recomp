@@ -18,7 +18,7 @@ from fighter_assets import AssetError
 from fighter_sod import Database
 
 
-def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False):
+def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False, logical=False, outfit=False):
     compiler, original, layout = catalog(menu=True)
     model = bytes(geometry_fixture(with_skin=True)[0])
     xml = b'<tauntslist><taunt><name>SyntheticModel</name><intro>CI_0001</intro><extro>CE_0001</extro></taunt></tauntslist>'
@@ -84,9 +84,18 @@ def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False):
                 del source['pairs']
                 source.update(format='fighter-blazin-2', slots={str(slot): {
                     'template_choice': 2, 'subject': spec, 'counterpart': spec} for slot in (0, 3)})
+    if outfit:
+        packs[1]['fighters'][0].update(components={}, outfit_of='retail/test-alpha')
+    ledger = None
+    if logical:
+        from fighter_bindings import seed, allocate
+        del packs[0]['fighters'][0]['components']['ai']
+        packs[0]['resources'] = [r for r in packs[0]['resources'] if r['id'] != 'brain']
     snapshot = resolve(compiler.baseline(), packs)
+    if logical:
+        ledger = allocate(seed(compiler.db, compiler.source_sha256, compiler.rows), snapshot['fighters'], None)
     roots = {p['id']: tmp_path for p in packs}
-    plan = BehaviorPlan(compiler, snapshot, roots, tmp_path, pins, {}, {})
+    plan = BehaviorPlan(compiler, snapshot, roots, tmp_path, pins, {}, {}, ledger=ledger)
     return compiler, original, layout, packs, snapshot, plan
 
 
@@ -207,3 +216,20 @@ def test_finishing_moves_share_resources_but_bind_each_owned_core(tmp_path):
     assert struct.unpack_from('<III', table, 80) == (142, 0, 873)
     assert set(plan.files) == targets(plan.receipts)
     assert environment(tmp_path, report)['RECOMP_FIGHTER_FINISHERS_SHA256'] == receipt['sha256']
+
+
+def test_voice_only_preserves_retail_core_in_mixed_population(tmp_path):
+    compiler, _, _, packs, _, plan = setup(tmp_path, voice3=True, logical=True)
+    key = 'alpha/' + packs[0]['fighters'][0]['id']
+    assert plan.character_cores[key] == compiler.rows[plan.donors[key]]['native_binding']['core_id']
+    assert key not in plan.receipts['motion']['bindings']
+    assert plan.files['fighter-voices.bin'][:4] == b'FVA4'
+    compiler.compile(packs, behavior=plan, binding_window=True)
+
+
+def test_retail_outfit_keeps_original_intro_when_another_fighter_has_voice(tmp_path):
+    catalog, _, _, packs, _, plan = setup(tmp_path, voice3=True, logical=True, outfit=True)
+    key = 'beta/' + packs[1]['fighters'][0]['id']
+    assert plan.character_cores[key] == catalog.rows['retail/test-alpha']['native_binding']['core_id']
+    assert key not in plan.receipts['motion']['bindings']
+    assert len(plan.receipts['cinematic_bindings']['bindings']) == 1
