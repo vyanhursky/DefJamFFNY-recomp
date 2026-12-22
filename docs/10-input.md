@@ -27,6 +27,14 @@ moved for two seconds (always in full screen), and in full screen it cannot leav
 (`hide_cursor`, `confine_cursor`). There is no pointer-driven menu, because the game's menus have no
 notion of a pointer.
 
+## Random fighter
+
+On Battle's fighter select screen, press **Y** (**Triangle** on PlayStation
+pads, **I** by default on keyboard) to ready a random unlocked fighter for
+the current slot. Use it independently for your fighter and any CPU slots
+you control. The pick stays hidden until the loading screen. Press **Back**
+to undo a random pick while fighter select is still open.
+
 ## Quick Rematch
 
 During an active or paused fight, hold **Right Stick Click + Left Bumper + Right

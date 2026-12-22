@@ -188,6 +188,19 @@ if(DEFJAM_BUILD_GAME)
         ${PATCH_SOURCES}
         ${RECOMP_GEN_SOURCES}
     )
+    # Compile only our Battle menu actions. The runtime attaches them to the
+    # player's original or mod-composed movie without repacking screens.viv.
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(RANDOM_FIGHTER_HEADER "${CMAKE_CURRENT_BINARY_DIR}/fighter_menu_random_data.h")
+    add_custom_command(OUTPUT "${RANDOM_FIGHTER_HEADER}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/setup/fighter_menu_random.py"
+                "${RANDOM_FIGHTER_HEADER}"
+        DEPENDS setup/fighter_menu_random.py setup/fighter_random_tile_art.py
+                setup/fighter_menu.py setup/fighter_apt.py
+                setup/fighter_assets.py setup/fighter_keys.py
+        VERBATIM)
+    target_sources(${PROJECT_NAME} PRIVATE "${RANDOM_FIGHTER_HEADER}")
+    target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_17)
     if(WIN32)
         # UTF-8 process code page (P10 of the 2026-11-12 review): one path encoding in the whole game.
