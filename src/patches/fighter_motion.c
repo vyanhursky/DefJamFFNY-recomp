@@ -232,8 +232,9 @@ int defjam_fighter_motion_start(void) {
 const char *defjam_fighter_motion_path(void) { return s_path; }
 /* D6EE0 formats inherited AI names before C9110 loads them. K is the motion
  * core; 20270 derives ordinary V=K+1+1000*variant. Correct the K fallback and
- * unvaried V=K+1 case, retaining the native mode/created-profile naming rules.
- * Other configured identities stay intact until their adapter is verified.
+ * unvaried V=K+1 case. The retail archive has char0001..char0086 for
+ * ordinary fighters. Its chaNNNNN members are authored Story variants.
+ * An inherited donor always uses its ordinary profile, even in Story mode.
  * Explicit authored AI bindings in C9110 still take precedence. */
 void defjam_fighter_motion_ai_profiles(uint32_t output, uint32_t input) {
     if (!defjam_fighter_research_active() || !s_count) return;
@@ -244,8 +245,8 @@ void defjam_fighter_motion_ai_profiles(uint32_t output, uint32_t input) {
         if (core - ORIGINAL_CORES >= s_count) motion_stop("unknown AI template core");
         uint32_t donor = s_cores[core - ORIGINAL_CORES].bank;
         char name[32] = {0};
-        if (identity && donor >= 87 && donor <= 141) strcpy(name, "char0001");
-        else snprintf(name, sizeof name, identity && MEM32(input) == 2 ? "cha%05u" : "char%04u", donor);
+        if (donor > 86) donor = 1;  /* Created-fighter style templates have no individual AI file. */
+        snprintf(name, sizeof name, "char%04u", donor);
         memcpy((void *)XBOX_PTR(output + 0x24 + slot * 32), name, sizeof name);
         fprintf(stderr, "[FIGHTERS] inherited AI core %u slot %u profile %s\n", core, slot, name);
     }

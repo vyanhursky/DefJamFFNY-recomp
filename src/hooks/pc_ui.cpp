@@ -301,6 +301,8 @@ static const char *friendly(const char *section, const char *key)
         {"cheats", "fighter_size", "Fighter size"},
         {"cheats", "instant_ko", "Instant KO shortcut"},
         {"cheats", "story_hero", "Play Story fights as"},
+        {"cheats", "story_randomizer", "Story Randomizer (Experimental)"},
+        {"cheats", "story_randomizer_all", "Randomize Everything"},
     };
     for (const Label &l : labels)
         if (!strcmp(l.section, section) && !strcmp(l.key, key)) return l.text;
@@ -2325,6 +2327,18 @@ static void page_cheats(UiMode mode)
     ImGui::TextWrapped("Story fights are played as that fighter, with their look and moves. Cutscenes, the crib and "
                        "the shops still show your own fighter. Nothing is saved into your profile.");
 
+    if (mode == UI_LAUNCHER)
+    {
+        ImGui::SeparatorText("Story Randomizer");
+        setting_widget(find("cheats", "story_randomizer"));
+        ImGui::BeginDisabled(!recomp_settings_get("cheats", "story_randomizer", 0));
+        setting_widget(find("cheats", "story_randomizer_all"));
+        ImGui::EndDisabled();
+        ImGui::TextWrapped("Create a new User ID in Story to use the randomizer. The campaign keeps its seed, "
+                           "settings and enabled fighter roster. Randomize Everything includes major Story "
+                           "and girlfriend fights.");
+    }
+
     ImGui::SeparatorText("Story profile");
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.2f, 1));
     ImGui::TextWrapped("These change the Story profile you are playing. Once the game saves, the change is permanent "
@@ -2915,6 +2929,43 @@ void set_open(bool open)
 
 } // namespace
 
+static std::string story_result_names;
+static unsigned story_result_count;
+
+extern "C" void pc_ui_story_opponents(const char *names, unsigned count)
+{
+    ui_lock();
+    story_result_names = names ? names : "";
+    story_result_count = count;
+    ui_unlock();
+}
+
+static void draw_story_opponents()
+{
+    ImGuiIO &io = ImGui::GetIO();
+    ImDrawList *draw = ImGui::GetBackgroundDrawList();
+    ImFont *font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const float pad = size * 0.65f;
+    const float wrap = io.DisplaySize.x * 0.22f - 2 * pad;
+    const float label_font = size * 0.85f;
+    const float gap = size * 0.2f;
+    const char *label = story_result_count == 1 ? "Opponent" : "Opponents";
+    ImVec2 label_size = font->CalcTextSizeA(label_font, FLT_MAX, 0, label);
+    ImVec2 names_size = font->CalcTextSizeA(size, FLT_MAX, wrap, story_result_names.c_str());
+    const float width = std::max(label_size.x, names_size.x) + 2 * pad;
+    const float height = label_size.y + gap + names_size.y + 2 * pad;
+    // The native player scorecard occupies the center of the screen.
+    const ImVec2 origin(io.DisplaySize.x * 0.75f, io.DisplaySize.y * 0.36f);
+    const ImVec2 bottom(origin.x + width, origin.y + height);
+    draw->AddRectFilled(origin, bottom, IM_COL32(23, 19, 14, 235), size * 0.16f);
+    draw->AddRect(origin, bottom, IM_COL32(202, 166, 103, 215), size * 0.16f);
+    draw->AddText(font, label_font, ImVec2(origin.x + pad, origin.y + pad),
+                  IM_COL32(240, 200, 127, 255), label);
+    draw->AddText(font, size, ImVec2(origin.x + pad, origin.y + pad + label_size.y + gap),
+                  IM_COL32(253, 244, 222, 255), story_result_names.c_str(), nullptr, wrap);
+}
+
 static void draw_speech_subtitle(const char *sub_text)
 {
     if (!sub_text || !*sub_text)
@@ -3032,7 +3083,8 @@ extern "C" void pc_ui_overlay(void *device, void *context, void *window_rtv, uns
     bool open = g_open.load();
     char sub_text[256] = "";
     bool has_sub = !photo_mode_active() && pc_speech_subs_current(sub_text, sizeof(sub_text)) != 0;
-    if (!open && !has_sub && !photo_mode_active()) { ui_unlock(); return; }
+    const bool has_story_result = !open && !story_result_names.empty();
+    if (!open && !has_sub && !has_story_result && !photo_mode_active()) { ui_unlock(); return; }
 
     ID3D11Device *dev = (ID3D11Device *)device;
     ID3D11DeviceContext *ctx = (ID3D11DeviceContext *)context;
@@ -3060,6 +3112,8 @@ extern "C" void pc_ui_overlay(void *device, void *context, void *window_rtv, uns
     photo_mode_ui();
     if (has_sub)
         draw_speech_subtitle(sub_text);
+    if (has_story_result)
+        draw_story_opponents();
 
     bool close_request = false;
     if (open) {
@@ -3229,8 +3283,9 @@ int overlay_active(void *)
     bool open = g_open.load();
     char sub_text[256] = "";
     bool has_sub = !photo_mode_active() && pc_speech_subs_current(sub_text, sizeof(sub_text)) != 0;
+    const bool has_story_result = !open && !story_result_names.empty();
     ui_unlock();
-    return (open || has_sub || photo_mode_active()) ? 1 : 0;
+    return (open || has_sub || has_story_result || photo_mode_active()) ? 1 : 0;
 }
 
 void overlay_init_backend(const D3D8VkOverlayFrame *f)
@@ -3256,7 +3311,8 @@ void overlay_draw(const D3D8VkOverlayFrame *f, void *)
     bool open = g_open.load();
     char sub_text[256] = "";
     bool has_sub = !photo_mode_active() && pc_speech_subs_current(sub_text, sizeof(sub_text)) != 0;
-    if (!open && !has_sub && !photo_mode_active()) { ui_unlock(); return; }
+    const bool has_story_result = !open && !story_result_names.empty();
+    if (!open && !has_sub && !has_story_result && !photo_mode_active()) { ui_unlock(); return; }
     if (g_ready && f->generation != g_vk_generation) {
         // The window's image has another format: the pipelines were built for the old pass.
         ImGui_ImplVulkan_Shutdown();
@@ -3286,6 +3342,8 @@ void overlay_draw(const D3D8VkOverlayFrame *f, void *)
     photo_mode_ui();
     if (has_sub)
         draw_speech_subtitle(sub_text);
+    if (has_story_result)
+        draw_story_opponents();
 
     bool close_request = false;
     if (open) {

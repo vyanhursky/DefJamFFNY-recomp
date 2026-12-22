@@ -781,8 +781,9 @@ void cheats_start_game(uint32_t gd)
         const HeroEntry *e = &s_entries[hero];
         uint32_t pool, model, shadow, other = 0;
         int i;
-        if (MEM8(gd + 0x1E8u + (uint32_t)slot) != (uint8_t)(slot + 1))
-            continue;
+        if (MEM8(gd + 0x1E8u + (uint32_t)slot) != (uint8_t)(slot + 1) ||
+            MEM32(gd + 0x178u + (uint32_t)slot * 4u))
+            continue;  /* A randomizer opponent can also be a custom CAF. */
         /* The loaded fighter.xml strings: search around another slot's model name, which points into them. */
         for (i = 0; i < SLOTS && !other; i++)
             if (i != slot && guest_ptr(MEM32(gd + 0x208u + (uint32_t)i * 4u)))

@@ -52,6 +52,7 @@
 #include "patches/options_volume.h"
 #include "patches/menu_geometry.h"
 #include "patches/fighter_runtime.h"
+#include "patches/story_randomizer.h"
 #include "patches/fighter_ui.h"
 #include "patches/fighter_motion.h"
 #include "patches/fighter_voice.h"
@@ -479,13 +480,18 @@ void sub_000BE870(void)
 extern void sub_000BE760_gen(void);
 void sub_000BE760(void)
 {
-    uint32_t argument = g_esp + 8, handle = MEM32(argument), output = MEM32(g_esp + 4);
+    uint32_t argument = g_esp + 8, original = MEM32(argument), output = MEM32(g_esp + 4);
+    uint32_t handle = original, caller = MEM32(g_esp);
+    /* The two GetNextMatch Character lookups feed the full and compact
+     * opponent cards. The Match identifier and progression stay authored. */
+    if (caller == 0x00061782u || caller == 0x00060E44u)
+        handle = defjam_story_randomizer_preview(g_esi, g_ecx, original);
     if (defjam_fighter_native_record(g_ecx, output, handle)) {
         g_eax = output; g_esp += 16; return; /* Original typed result and ret 12. */
     }
     MEM32(argument) = defjam_fighter_native_handle(handle);
     sub_000BE760_gen();
-    MEM32(argument) = handle;
+    MEM32(argument) = original;
 }
 
 /* Native menu producers keep their original filtering and retail context
@@ -538,9 +544,30 @@ extern void sub_00020270_gen(void);
 void sub_00020270(void)
 {
     uint32_t self = g_ecx, handle = MEM32(g_esp + 4), fighters = MEM32(g_esp + 12);
+    uint32_t original[4], changed = 0, variants = 0, original_variants = 0;
+    /* C1240 holds the Story run module in ESI at this call. The Battle
+     * builder is a different caller and never enters the randomizer. */
+    if (MEM32(g_esp) == 0x000C18FCu) {
+        changed = defjam_story_randomizer_apply(self, g_esi, fighters, MEM32(g_esp + 16), original);
+        if (changed) {
+            /* A Story outfit number belongs to the authored fighter. Passing
+             * it on would also select a different native AI identity. */
+            variants = MEM32(g_esp + 28);
+            original_variants = MEM32(variants);
+            for (unsigned slot = 0; slot < 4; ++slot)
+                if (changed & (1u << slot))
+                    MEM8(variants + slot) = 0;
+        }
+    }
     sub_00020270_gen();
     defjam_fighter_materialized(self, handle);
     defjam_fighter_match_setup(self, fighters);
+    if (changed) {
+        MEM32(variants) = original_variants;
+        for (unsigned slot = 0; slot < 4; ++slot)
+            if (changed & (1u << slot))
+                MEM32(fighters + 4 * slot) = original[slot];
+    }
 }
 
 extern void sub_000462C0_gen(void);
@@ -701,8 +728,10 @@ void sub_0005F810(void) {
     uint32_t stack = g_esp, value = MEM32(stack + 8), adapted = value;
     if (MEM32(stack) == 0x00065653u && MEM32(stack + 4) == 0x00298C70u)
         adapted = defjam_fighter_result_identity(g_ebx, value);
-    else if (MEM32(stack) == 0x00046DA9u)
-        adapted = defjam_fighter_loading_identity(value);
+    else if (MEM32(stack) == 0x00046DA9u) {
+        uint32_t story = defjam_story_randomizer_loading_identity(MEM32(stack + 4));
+        adapted = story == UINT32_MAX ? defjam_fighter_loading_identity(value) : story;
+    }
     if (adapted == value) { sub_0005F810_gen(); return; }
     g_esp -= 16;
     MEM32(g_esp) = MEM32(stack); MEM32(g_esp + 4) = MEM32(stack + 4); MEM32(g_esp + 8) = adapted;
@@ -1754,7 +1783,9 @@ static void funccall_hook(void)
     cheats_on_funccall(text);              /* Story tracking and Story cheats, src/patches/cheats.c */
     song_store_on_funccall(text);          /* songs: the save's copy before MemCard.*, src/patches/song_store.c */
     clothing_on_funccall(text);            /* custom clothing: the save's copy before MemCard.*, src/patches/clothing.c */
+    defjam_story_randomizer_before_call(text);
     sub_00068BA0();
+    defjam_story_randomizer_after_call(text);
     /* RECOMP_FE_INJECT: commands of a test's own, after a chosen call (src/hooks/fe_inject.c). */
     fe_inject_after_call(text);
     dev_module_after_call(text);
