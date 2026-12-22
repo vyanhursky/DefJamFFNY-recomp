@@ -8,7 +8,7 @@ import zipfile
 import fighter_base
 from fighter_archive import Archive, MAX_ARCHIVE
 from fighter_assets import unpack, MAX_ASSET
-from fighter_build import document, retail_catalog
+from fighter_build import document, retail_catalog, retail_blazins
 from fighter_appearance import Appearance, AppearanceBaseline
 from fighter_elf import Model, ModelError
 from fighter_registry import BATTLE_BARS as BARS, BATTLE_STATS as STATS, slug
@@ -220,7 +220,7 @@ def map_voice_group(group, clips, slots, losses):
     return {slot: clips[i % len(clips)] for i, slot in enumerate(slots)} if clips else {}
 
 
-def voice_source(folder, target, game, op, donor_row, cancel, *, losses):
+def voice_source(folder, target, game, op, donor_row, cancel, *, losses, outfit=False):
     voice = op.get('gameplay', {}).get('voice', {'mode': 'template'})
     if voice == {'mode': 'template'}:
         return None
@@ -242,6 +242,8 @@ def voice_source(folder, target, game, op, donor_row, cancel, *, losses):
                   f'Invalid FFNY-Studio voice path for {group}')
             data = bounded(folder.joinpath(*parts), 4 * 1024**2)
             clips[group].append(canonical_r2(data))
+    if outfit:
+        raise VoiceNeedsFallback('Outfits share their parent voice. Choose Independent fighter for custom clips.')
     voice_id = {14: 506, 60: None, 61: None, 62: None}.get(
         op['template_fe_id'], donor_row['fields']['SpeechId']['word'])
     if voice_id is None:
@@ -382,21 +384,26 @@ def stage_fighter(source, work, game, *, donor_fallback=False, progress, cancel,
                if 'retail/' + row['id'] == donor + '-appearance')
     row = catalog.rows[donor]
     core = row['native_binding']['core_id']
+    # Studio can emit the retail defaults. Keep the source recipe intact
+    # and report only real substitutions in the compatibility preview.
+    preview_op = op
+    if as_skin and 'blazins' in op.get('gameplay', {}) and op['gameplay']['blazins'] == retail_blazins(game).get(core):
+        unsupported.remove('retail Blazin choices')
+        preview_op = dict(op, gameplay={k: v for k, v in op['gameplay'].items() if k != 'blazins'})
     slots = 3 - sum(r['native_binding']['core_id'] == core for r in catalog.rows.values())
     target = work / identifier
     target.mkdir()
     voice_error, voice_losses = None, []
     try:
-        speech = voice_source(source, target, game, op, row, cancel, losses=voice_losses)
+        speech = voice_source(source, target, game, op, row, cancel, losses=voice_losses, outfit=as_skin)
     except VoiceNeedsFallback as error:
         voice_error = str(error)
         unsupported.append('entire custom voice (' + str(error) + ')')
         speech = None
     unsupported.extend(voice_losses)
-    check(not as_skin or speech is None, 'Custom voice requires an independent fighter. Select independent fighter.')
     images = portrait_images(source, target)
     if describe:
-        for line in import_details(op, donor, as_skin, images, speech, components, voice_error, voice_losses):
+        for line in import_details(preview_op, donor, as_skin, images, speech, components, voice_error, voice_losses):
             describe(line)
     check(not as_skin or slots > 0, 'No free retail costumes. Choose independent fighter for a separate roster entry.')
     check(not unsupported or donor_fallback, 'Cannot preserve ' + ', '.join(unsupported)
