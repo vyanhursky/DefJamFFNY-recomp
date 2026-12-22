@@ -128,3 +128,19 @@ def test_partial_voice_preview_explains_loss_without_claiming_full_replacement()
     assert 'weapon clips kept 0 of 2' in rows[1] and 'taunt clips kept 4 of 6' in rows[1]
     assert 'first clips in pack order' in rows[1]
     assert 'custom voice clips' in rows[2]
+
+
+def test_studio_art_feeds_standard_and_team_templates(tmp_path):
+    from fighter_studio_import import portrait_images
+    art = tmp_path / 'art'
+    art.mkdir()
+    target = tmp_path / 'native'
+    target.mkdir()
+    for name in ['head', 'body', 'name']:
+        (art / (name + '.png')).write_bytes(name.encode())
+    roles = portrait_images(tmp_path, target)
+    assert roles['team_portrait'] == roles['selector']
+    assert roles['team_icon'] == roles['icon'] == roles['loading'] == roles['grid_selected']
+    assert roles['titlecard']['path'] == 'name.png'
+    assert 'team_icon_selected' not in roles  # Renderer derives the muted picked state.
+    assert len(list(target.iterdir())) == 3

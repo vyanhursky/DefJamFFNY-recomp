@@ -140,7 +140,10 @@ def portrait_images(source, target):
     if not any(path.exists() for path in files.values()):
         return {}
     check(all(path.is_file() for path in files.values()), 'Expected body.png, head.png and name.png in art/')
-    roles = {'body': ('selector', 'loading'), 'head': ('icon', 'grid_normal', 'grid_selected'), 'name': ('titlecard',)}
+    # The Team renderer derives the muted picked state from team_icon.
+    roles = {'body': ('selector', 'team_portrait'),
+             'head': ('icon', 'loading', 'grid_normal', 'grid_selected', 'team_icon'),
+             'name': ('titlecard',)}
     result = {}
     for name, path in files.items():
         art = descriptor(target, path.name, bounded(path, 4 * 1024**2))
