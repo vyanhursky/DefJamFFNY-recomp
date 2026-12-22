@@ -57,6 +57,9 @@ if(DEFJAM_COMPILER_CACHE)
                 string(REPLACE "/Zi" "/Z7" CMAKE_${lang}_FLAGS_${config} "${CMAKE_${lang}_FLAGS_${config}}")
             endforeach()
         endforeach()
+    elseif(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        # Keep cached DWARF from pointing at the version folder that first built the object.
+        add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fdebug-compilation-dir=.>")
     endif()
 endif()
 
@@ -226,7 +229,10 @@ if(DEFJAM_BUILD_GAME)
         # the crash report can name the one that faulted.
         set_target_properties(${PROJECT_NAME} PROPERTIES ENABLE_EXPORTS ON)
     endif()
-    target_compile_definitions(${PROJECT_NAME} PRIVATE DEFJAM_VERSION=\"${PROJECT_VERSION}\")
+    # Keep the version out of compile commands for sources that do not read it.
+    set_property(SOURCE src/hooks/pc_debug.c src/hooks/pc_launcher_home.cpp src/hooks/pc_mods.cpp
+        src/hooks/pc_settings.c src/hooks/pc_ui.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        DEFJAM_VERSION=\"${PROJECT_VERSION}\")
     # Report provenance belongs to the sampler. Avoid changing every lifted
     # file's compile command when only the source revision changes.
     set_property(SOURCE src/hooks/pc_debug.c APPEND PROPERTY COMPILE_DEFINITIONS
