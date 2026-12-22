@@ -179,6 +179,27 @@ class Appearance:
                         'runtime_ready': False, 'render_parameters_validated': False}
 
 
+_last_catalog = None
+
+
+def verified_catalog(files, pins):
+    """One process-local entry shared by staging and final composition.
+
+    Hash the actual immutable bytes on every lookup. Never accept a disk index
+    or a cache hit based only on paths, timestamps or caller-provided pins.
+    """
+    global _last_catalog
+    require(all(type(data) is bytes for data in files.values()), 'Expected immutable retail assets')
+    identity = (fingerprint(pins), tuple(sorted((key, hashlib.sha256(data).digest())
+                                                for key, data in files.items())))
+    previous = _last_catalog
+    if previous is not None and previous[0] == identity:
+        return previous[1]
+    catalog = AppearanceBaseline(files, pins)
+    _last_catalog = (identity, catalog)
+    return catalog
+
+
 class AppearanceBaseline:
     def __init__(self, files, pins):
         expected = {'models': 'v2ip_sha256', 'shared': 'blingfx_sha256', 'entities': 'entities_sha256',
@@ -198,8 +219,10 @@ class AppearanceBaseline:
         self.shared_shapes = {image['name'] for image in shared.images}
         self.texture_controls = set(shared.controls.values())
         self.texture_shapes = {}
+        self.reserved_names = set()
         for textures in [shared] + [Textures(unpack(self.models.read(entry.name)))
                                    for entry in self.models.entries if entry.name.endswith('.xsh')]:
+            self.reserved_names.update(textures.name_sites)
             self.texture_controls.update(textures.controls.values())
             for image in textures.images:
                 self.texture_shapes.setdefault(image['name'], set()).add(image['content_sha256'])

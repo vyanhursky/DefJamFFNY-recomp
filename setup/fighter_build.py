@@ -121,7 +121,7 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
     if sourced:
         pin = fighter_base.pins(pin_path)
     if appearance_sources:
-        from fighter_appearance import Appearance, AppearanceBaseline, MAX_APPEARANCE_BYTES
+        from fighter_appearance import Appearance, verified_catalog, MAX_APPEARANCE_BYTES
         from fighter_resource_files import read_appearance
         originals = {}
         for key, name in [('models', 'v2ip.viv'), ('shared', 'blingfx.viv'), ('entities', 'entity.xml'),
@@ -130,7 +130,7 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
                 originals[key] = stream.read(MAX_ARCHIVE + 1)
             if len(originals[key]) > MAX_ARCHIVE:
                 raise ValueError('Original appearance archive exceeds budget')
-        baseline = AppearanceBaseline(originals, pin)
+        baseline = verified_catalog(originals, pin)
         remaining = MAX_APPEARANCE_BYTES
         for name, resource in sorted(appearance_sources.items()):
             source = resource['source']
@@ -196,6 +196,9 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
         report['caf_fighters'] = {key: {'core':item['core'],'audio_core':item['audio_core'],'recipe_sha256':item['sha256']} for key,item in caf.items()}
     if appearance_files:
         report['appearance_files'] = appearance_files
+        report['appearance_budget'] = dict(limit=MAX_APPEARANCE_BYTES, remaining=remaining,
+                                           compiled=MAX_APPEARANCE_BYTES - remaining,
+                                           resources={k: v.byte_count for k, v in appearances.items()})
     if portrait_files:
         report['portrait_files'] = portrait_files
     from fighter_ui_hd import compile_hd
