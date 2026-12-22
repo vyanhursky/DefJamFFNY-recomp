@@ -63,6 +63,9 @@ def make_fixture(base, target, version, contract):
         cacheVariables={'CMAKE_BUILD_TYPE': 'RelWithDebInfo'})], buildPresets=[dict(name=preset, configurePreset=preset)])))
     (source / 'CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.20)\nproject(setup_marker C)\n'
         'set(CMAKE_C_COMPILER_LAUNCHER "${DEFJAM_COMPILER_CACHE}")\n'
+        'if(DEFJAM_COMPILER_CACHE AND "$ENV{DJQUAL_CACHE_LAUNCHER_FAILURE}" STREQUAL "1")\n'
+        ' set(CMAKE_C_COMPILER_LAUNCHER "${CMAKE_COMMAND};-E;false")\n'
+        'endif()\n'
         'add_executable(defjam_recomp marker.c shared.c)\n'
         'file(TO_CMAKE_PATH "$ENV{DJQUAL_SIGNAL}" _signal)\n'
         'if("$ENV{DJQUAL_PHASE}" STREQUAL "configure")\n'
@@ -111,6 +114,8 @@ def main():
     if 'windows_toolchain' not in manifest:
         parser.error('This qualification requires a bundled Windows payload')
     contract = engine.windows_contract()
+    if contract.CCACHE_EXE not in manifest['files']:
+        parser.error('This qualification requires a packaged Windows compiler cache')
     a = make_fixture(base, work / 'payload-a', '0.0.1', contract)
     b = make_fixture(base, work / 'payload-b', '0.0.2', contract)
     app, data, dump = (work / name for name in ('app', 'data', 'dump'))
@@ -136,11 +141,11 @@ def main():
         if first:
             result += ['--dump', dump]
         return list(map(str, result))
-    def run(label, argv, expected=0):
+    def run(label, argv, expected=0, env=None):
         started = time.monotonic()
         with (work / (label + '.out')).open('w', encoding='utf-8') as out:
             completed = subprocess.run([*argv, '--log', work / (label + '.log')],
-                                       stdout=out, stderr=subprocess.STDOUT, timeout=600)
+                                       stdout=out, stderr=subprocess.STDOUT, timeout=600, env=env)
         reports.append(dict(case=label, exit_code=completed.returncode, expected=expected,
                             seconds=round(time.monotonic() - started, 2)))
         save()
@@ -189,23 +194,27 @@ def main():
             assert re.search(r'Misses:\s+2\s*/\s*2\b', trace)
             reports[-1]['compiler_cache_misses'] = 2
             save()
-    # Break only ccache's temporary storage after primary cache setup can succeed.
-    cache_temp = data / 'cache/compiler/tmp'
-    saved_temp = work / 'cache-tmp-saved'
-    cache_temp.rename(saved_temp)
+    cache_dir = data / 'cache/compiler'
+    saved_cache = work / 'cache-saved'
+    cache_dir.rename(saved_cache)
     try:
-        cache_temp.touch()
-        run('cache-build-fallback', command(a, 'repair'))
-        trace = (work / 'cache-build-fallback.log').read_text(encoding='utf-8')
-        assert 'Cached build failed; retrying once' in trace
-        assert '--fresh' in trace and '--clean-first' in trace
-        receipt = json.loads((app / 'installed.json').read_text())
-        assert receipt['version'] == '0.0.1' and Path(receipt['executable']).is_file()
-        reports[-1]['uncached_fallback'] = True
-        save()
+        cache_dir.touch()
+        run('cache-storage-unavailable', command(a, 'repair'))
+        trace = (work / 'cache-storage-unavailable.log').read_text(encoding='utf-8')
+        assert 'Compiler cache unavailable; compiling without it' in trace
+        assert 'Cacheable calls:' not in trace
     finally:
-        cache_temp.unlink(missing_ok=True)
-        saved_temp.rename(cache_temp)
+        cache_dir.unlink(missing_ok=True)
+        saved_cache.rename(cache_dir)
+    env = {**os.environ, 'DJQUAL_CACHE_LAUNCHER_FAILURE': '1'}
+    run('cache-build-fallback', command(a, 'repair'), env=env)
+    trace = (work / 'cache-build-fallback.log').read_text(encoding='utf-8')
+    assert 'Cached build failed; retrying once' in trace
+    assert '--fresh' in trace and '--clean-first' in trace
+    receipt = json.loads((app / 'installed.json').read_text())
+    assert receipt['version'] == '0.0.1' and Path(receipt['executable']).is_file()
+    reports[-1]['uncached_fallback'] = True
+    save()
     # These are real cancellation and inventory failures at the standalone boundary.
     cancel = work / 'cancel'
     cancel.touch()
