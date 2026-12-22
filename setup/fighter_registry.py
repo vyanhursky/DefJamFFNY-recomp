@@ -23,7 +23,7 @@ COMPATIBILITY = {'appearance': {'skeleton'}, 'moveset': {'skeleton', 'events'},
 STATS = {'health', 'speed', 'toughness', 'charisma'}
 BATTLE_STATS = ('upper', 'lower', 'speed', 'toughness', 'health', 'grapple', 'charisma')
 BATTLE_BARS = tuple(key for key in BATTLE_STATS if key != 'grapple')
-INLINE = {'stats', 'tier', 'battle_stats'}
+INLINE = {'stats', 'tier', 'battle_stats', 'combat'}
 MAX_DEFINITIONS = 16384
 MAX_PACKS = 1024
 MAX_DEPTH = 128
@@ -81,6 +81,19 @@ def components(value):
                   'stats', 'Unknown or empty stats group')
             check(all(type(v) is int and 0 <= v <= 100 for v in content.values()),
                   'stats', 'Stats must be integers from 0 to 100')
+        elif group == 'combat':
+            check(type(content) is dict and content and content.keys() <= {'styles', 'blazins'},
+                  'combat', 'Expected fighting styles or four retail Blazin choices')
+            if 'styles' in content:
+                styles = content['styles']
+                check(type(styles) is list and 1 <= len(styles) <= 3
+                      and all(type(x) is str and x in ('B', 'K', 'S', 'W', 'M') for x in styles)
+                      and len(set(styles)) == len(styles), 'combat', 'Expected one to three distinct CAF styles')
+            if 'blazins' in content:
+                moves = content['blazins']
+                check(type(moves) is list and len(moves) == 4
+                      and all(type(x) is int and 0 <= x < 82 for x in moves),
+                      'combat', 'Expected four retail Blazin IDs from 0 to 81')
         elif group == 'battle_stats':
             fields(content, {'values', 'bars'})
             fields(content['values'], set(BATTLE_STATS))
@@ -287,6 +300,11 @@ def resolve(baseline, packs):
             check({k:v for k,v in value['components'].items() if k not in ('appearance','portrait')} ==
                   {k:v for k,v in baseline_components.items() if k not in ('appearance','portrait')},
                   'outfit-combat','Retail outfits must share their parent combat, stats and voice')
+        if 'combat' in value['components']:
+            c = value['components']
+            check(not identifier.startswith('retail/') and c.get('moveset', '').startswith('retail/')
+                  and not c.keys() & {'caf', 'blazin', 'ai', 'intro', 'victory'},
+                  'combat', 'Combat choices require an independent retail-based fighter without authored behavior')
         if 'battle_stats' in value['components']:
             check(not identifier.startswith('retail/') and 'caf' not in value['components'],
                   'battle-stats', 'Raw battle stats require an ordinary custom fighter')

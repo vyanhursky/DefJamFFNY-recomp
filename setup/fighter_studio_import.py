@@ -203,7 +203,10 @@ def gameplay_components(op, skin):
               'Invalid Studio Blazin choices')
     for key, label in [('styles', 'style combination'), ('blazins', 'retail Blazin choices')]:
         if key in gameplay:
-            unsupported.append(label)
+            if skin:
+                unsupported.append(label)
+            else:
+                components.setdefault('combat', {})[key] = gameplay[key]
     return components, unsupported
 
 
@@ -327,9 +330,12 @@ def import_details(op, donor, as_skin, images, speech, components, voice_error, 
     elif voice_losses:
         yield 'Voice limit - ' + ', '.join(voice_losses) + '. Keeps the first clips in pack order. Other categories keep all supplied clips.'
     if 'styles' in gameplay:
-        yield f'Fighting styles - Uses {base}\'s styles. Studio style combinations cannot be imported yet.'
+        names = dict(B='Street Fighting', K='Kickboxing', S='Submissions', W='Wrestling', M='Martial Arts')
+        yield ('Fighting styles - ' + (f'Shares {base}’s styles. Import separately to keep ' if as_skin else '')
+               + ' + '.join(names[x] for x in gameplay['styles']))
     if 'blazins' in gameplay:
-        yield f'Blazin moves - Uses {base}\'s moves. Studio move selections cannot be imported yet.'
+        yield ('Blazin moves - ' + (f'Shares {base}’s moves. Import separately to keep ' if as_skin else '')
+               + 'four retail choices (' + ', '.join(map(str, gameplay['blazins'])) + ')')
     if as_skin and 'stats' in gameplay:
         yield f'Stats change - Outfits share {base}\'s stats. Import as a separate fighter to keep custom stats.'
     kept = ['model and textures']

@@ -189,3 +189,85 @@ def test_native_window_rejects_invalid_data(window_probe, tmp_path, mutation):
         struct.pack_into('<I', data, offset, value)
     path = tmp_path / 'bad-window.bin'; path.write_bytes(data)
     assert subprocess.run([str(window_probe), str(path)], capture_output=True, timeout=10).returncode == 1
+
+
+def combat_catalog():
+    import hashlib
+    from fighter_native import RetailCatalog
+    from fighter_sod import CORE_FIELD
+    source, data, layout = catalog(menu=True)
+    raw = bytearray(data)
+    # The usual synthetic fixture uses 101, a CAF core outside the donor range.
+    struct.pack_into('<I', raw, layout['records'][0] + 4 * source.db.schema[CORE_FIELD][0], 4)
+    return RetailCatalog(bytes(raw), hashlib.sha256(raw).hexdigest())
+
+
+def test_combat_window_preserves_voice_donor_and_maps_all_caf_combinations():
+    from itertools import combinations
+    source = combat_catalog()
+    styles = [[main, *rest] for main in 'BKSWM' for n in range(3)
+              for rest in combinations('BKSWM'.replace(main, ''), n)]
+    document = pack(count=len(styles))
+    for fighter, choice in zip(document['fighters'], styles):
+        fighter['components']['combat'] = dict(styles=choice, blazins=[0, 81, 0, 7])
+    _, report = source.compile([document], binding_window=True)
+    data = encode_window(report['window'])
+    assert data[:4] == b'FWR5'
+    assert {struct.unpack_from('<I', data, 148 + 36*i)[0] for i in range(55)} == set(range(87, 142))
+    for i, row in enumerate(report['window']['fighters']):
+        assert row['core_id'] < 87
+        assert data[152 + 36*i:156 + 36*i] == bytes([1, 82, 1, 8])
+    assert report['menu_roster']['alpha/fighter-0']['styles'] == [1]
+
+
+def test_native_combat_window_rejects_invalid_motion_and_move_ids(window_probe, tmp_path):
+    source = combat_catalog()
+    document = pack(count=2)
+    document['fighters'][0]['components']['combat'] = dict(styles=['K','B','W'], blazins=[0,81,4,4])
+    _, report = source.compile([document], binding_window=True)
+    path = tmp_path / 'combat.bin'
+    for offset, value in [(None, 0), (136, 87), (140, 1), (148, 86), (148, 142), (152, 0), (152, 0x53525252)]:
+        data = bytearray(encode_window(report['window']))
+        if offset:
+            struct.pack_into('<I', data, offset, value)
+        path.write_bytes(data)
+        assert subprocess.run([str(window_probe), str(path)], capture_output=True, timeout=10).returncode == int(bool(offset))
+
+
+def test_native_styles_can_inherit_moves_and_retail_fighter_can_change_only_moves():
+    source = combat_catalog()
+    document = pack(count=2)
+    document['fighters'][0]['components']['combat'] = dict(styles=['K','B','W'])
+    document['fighters'][1]['components']['combat'] = dict(blazins=[20,21,22,23])
+    _, report = source.compile([document], binding_window=True, retail_finishers={4: [7]*4})
+    data = encode_window(report['window'])
+    assert data[152:156] == bytes([8]*4)
+    assert data[184:192] == bytes([0]*4 + [21,22,23,24])
+    assert report['menu_roster']['alpha/fighter-0']['styles'] == [0,1,3]
+
+
+@pytest.mark.parametrize('choices', [{}, {'styles':['B','B']}, {'styles':['W','B','K','M']},
+                                     {'blazins':[1,2,3,True]}, {'blazins':[1,2,3,82]}, {'core': 4}])
+def test_native_combat_rejects_unverified_choices(choices):
+    source = combat_catalog()
+    document = pack()
+    document['fighters'][0]['components']['combat'] = choices
+    with pytest.raises(ValueError):
+        source.compile([document], binding_window=True)
+
+
+def test_only_verified_magic_menu_identity_can_use_the_single_submission_bit(monkeypatch):
+    source = combat_catalog()
+    donor = source.rows['retail/test-alpha']
+    donor['native_binding'] = {'selection_key': 22, 'core_id': 11}
+    donor['fields']['FightingStyle']['word'] = 16
+    original = source.db.word
+    monkeypatch.setattr(source.db, 'word', lambda at: 2 if at == donor['record_offset'] + 72 else original(at))
+    components = source.baseline()['fighters'][0]['components']
+    with pytest.raises(ValueError, match='style ordering'):
+        source.menu_record(donor, components, 100)
+    source.rows['retail/magic'] = donor
+    assert source.menu_record(donor, components, 100)['styles'] == [4]
+    donor['native_binding']['core_id'] = 12
+    with pytest.raises(ValueError, match='style ordering'):
+        source.menu_record(donor, components, 100)

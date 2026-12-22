@@ -4,14 +4,14 @@
 #include <stdint.h>
 #define FIGHTER_WINDOW_BANKS 4u
 #define FIGHTER_WINDOW_MAX_COUNT 16380u
-#define FIGHTER_WINDOW_MAX_FILE (120u + 28u * FIGHTER_WINDOW_MAX_COUNT)
+#define FIGHTER_WINDOW_MAX_FILE (120u + 36u * FIGHTER_WINDOW_MAX_COUNT)
 typedef struct FighterWindowBank {
     uint32_t native_handle, private_handle, symbol_hash, selection_key, record_offset, core_id;
 } FighterWindowBank;
 typedef struct FighterWindowRow {
     /* FWR2: retail selection+1; FWR3 also permits a validated independent logical parent. */
     uint32_t stable_handle, selection_key, symbol_hash, record_offset, core_id, retail_selection_plus_one;
-    uint32_t raw_battle_stats;
+    uint32_t raw_battle_stats, archetype, blazins;
 } FighterWindowRow;
 typedef struct FighterWindow {
     const uint8_t *bytes;

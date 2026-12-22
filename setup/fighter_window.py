@@ -8,11 +8,12 @@ FWR2 uses the last row word for retail selection+1; zero remains independent.
 FWR3 also permits a same-pack independent logical parent, checked before use.
 FWR4 adds one packed raw combat stat word per logical fighter. Bank rows stay
 unchanged. A zero word retains the existing retail or CAF stat path.
+FWR5 adds an optional CAF motion core and four one-based Blazin input IDs.
 """
 import struct
 
 from fighter_keys import BANK_FIRST
-from fighter_registry import BATTLE_STATS
+from fighter_registry import BATTLE_STATS, components
 
 from fighter_bindings import MAX_RANK, native_rows
 from fighter_sod import Database, name_hash
@@ -20,7 +21,7 @@ from fighter_sod import Database, name_hash
 BANKS = 4
 FIRST_SELECTION = BANK_FIRST  # the four native bank rows (fighter_keys)
 MAX_FIGHTERS = 16380
-MAX_FILE = 24 + BANKS * 24 + MAX_FIGHTERS * 28
+MAX_FILE = 24 + BANKS * 24 + MAX_FIGHTERS * 36
 
 
 def bank_key(index):
@@ -61,12 +62,14 @@ def encode_window(window):
     version=3 if any(row['reserved']>99 for row in fighters) else 2 if any(row['reserved'] for row in fighters) else 1
     if any('battle_stats' in row for row in fighters):
         version = 4
+    if any('combat' in row for row in fighters):
+        version = 5
     by_selection={row['selection_key']:row for row in fighters}
     children={}
     for row in fighters:
         if row['reserved']>99:
             parent=by_selection.get(row['reserved']-1)
-            if parent is None or parent is row or parent['reserved'] or parent['core_id'] != row['core_id']:
+            if parent is None or parent is row or parent['reserved'] or parent['core_id'] != row['core_id'] or parent.get('combat') != row.get('combat'):
                 raise ValueError('Invalid standalone outfit parent')
             children[row['reserved']]=children.get(row['reserved'],0)+1
             if children[row['reserved']]>2:
@@ -79,8 +82,20 @@ def encode_window(window):
             if any(type(value) is not int or not 0 <= value <= 0xffffffff for value in values):
                 raise ValueError('Invalid fighter window word')
             output += struct.pack('<6I', *values)
-            if version == 4 and rows is fighters:
+            if version >= 4 and rows is fighters:
                 stats = row.get('battle_stats')
                 packed = sum(stats[key] << (4 * i) for i, key in enumerate(BATTLE_STATS)) if stats else 0
                 output += struct.pack('<I', packed)
+                if version == 5:
+                    archetype = choices = 0
+                    if 'combat' in row:
+                        from fighter_caf import combination
+                        combat = row['combat']
+                        components({'combat': combat})
+                        if not 1 <= row['core_id'] <= 86 or 0 < row['reserved'] <= 99 or 'blazins' not in combat:
+                            raise ValueError('Combat choices require a retail motion donor and four verified moves')
+                        if 'styles' in combat:
+                            archetype = combination(['BKSWM'.index(x) for x in combat['styles']])
+                        choices = sum((move + 1) << (8 * i) for i, move in enumerate(combat['blazins']))
+                    output += struct.pack('<II', archetype, choices)
     return bytes(output)
