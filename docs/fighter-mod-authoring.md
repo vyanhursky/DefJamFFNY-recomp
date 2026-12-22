@@ -549,8 +549,9 @@ Installation and ZIP export still validate the individual package. Enabling it
 checks all selected packs again.
 
 An outfit shares its parent's combat and voice and counts toward three looks
-including stock costumes. **Import skins as independent fighters** gives each
-its own roster and progress entry and retains supported battle stats. Donor
+including stock costumes. Choose **Independent fighter** to give a skin
+its own roster and progress entry and keep supported stats, styles, Blazins
+and custom voice. This option has no effect on standalone packs. Donor
 fallback must be selected explicitly when outfits would lose gameplay
 or when the original voice bank cannot represent all the supplied clips. Preview before
 accepting these changes. Malformed assets and unsupported geometry still fail.
