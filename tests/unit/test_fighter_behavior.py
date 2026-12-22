@@ -18,7 +18,7 @@ from fighter_assets import AssetError
 from fighter_sod import Database
 
 
-def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False, logical=False, outfit=False):
+def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False, logical=False, outfit=False, standalone=False):
     compiler, original, layout = catalog(menu=True)
     model = bytes(geometry_fixture(with_skin=True)[0])
     xml = b'<tauntslist><taunt><name>SyntheticModel</name><intro>CI_0001</intro><extro>CE_0001</extro></taunt></tauntslist>'
@@ -86,6 +86,12 @@ def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False, lo
                     'template_choice': 2, 'subject': spec, 'counterpart': spec} for slot in (0, 3)})
     if outfit:
         packs[1]['fighters'][0].update(components={}, outfit_of='retail/test-alpha')
+    if standalone:
+        parent = packs[1]['fighters'][0]
+        parent['components'] = {}
+        owner = 'beta/' + parent['id']
+        packs[1]['fighters'].append(dict(id='alternate', name='Second', inherits=owner,
+                                         outfit_of=owner, components={}))
     ledger = None
     if logical:
         from fighter_bindings import seed, allocate
@@ -233,3 +239,13 @@ def test_retail_outfit_keeps_original_intro_when_another_fighter_has_voice(tmp_p
     assert plan.character_cores[key] == catalog.rows['retail/test-alpha']['native_binding']['core_id']
     assert key not in plan.receipts['motion']['bindings']
     assert len(plan.receipts['cinematic_bindings']['bindings']) == 1
+
+
+def test_standalone_looks_keep_same_donor_with_unrelated_behavior(tmp_path):
+    compiler, _, _, packs, _, plan = setup(tmp_path, standalone=True)
+    _, report = compiler.compile(packs, behavior=plan, binding_window=True)
+    parent = 'beta/' + packs[1]['fighters'][0]['id']
+    child = 'beta/alternate'
+    assert plan.character_cores[parent] == plan.character_cores[child]
+    assert plan.character_cores[parent] == compiler.rows[plan.donors[parent]]['native_binding']['core_id']
+    assert report['menu_roster'][child]['outfit_parent'] == report['binding_ledger']['fighters'][parent]['selection']

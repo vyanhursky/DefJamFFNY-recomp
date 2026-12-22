@@ -189,6 +189,9 @@ class BehaviorPlan:
         pair_keys, pair_resources = {}, {}
         logical_voices = set()
         slot_bindings = any('slots' in source for source in typed.values())
+        # A cosmetic standalone group must keep the same donor core when an
+        # unrelated pack enables behavior compilation. The child may sort first.
+        outfit_owners = {row.get('outfit_of') for row in snapshot['fighters'].values()} - {None}
         for fighter, components in sorted(added.items()):
             if fighter in caf:
                 if not any(components.get(group) in typed for group in ('voice','ai','intro','victory')):
@@ -238,7 +241,7 @@ class BehaviorPlan:
             # Both cosmetic outfits and participant combat choices retain
             # the retail donor. Cloning its cinematic loses speech tags.
             parent = snapshot['fighters'][fighter].get('outfit_of')
-            if ((parent in catalog.rows or 'combat' in components) and not authored and not any(
+            if ((parent or fighter in outfit_owners or 'combat' in components) and not authored and not any(
                     components.get(k) in typed for k in ('voice', 'ai', 'intro', 'victory', 'blazin'))):
                 self.character_cores[fighter] = donor + 1
                 continue

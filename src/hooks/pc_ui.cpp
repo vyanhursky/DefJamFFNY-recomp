@@ -1253,8 +1253,18 @@ static void page_fighters()
         ui_target("mods.fighters.studio.source");
         ImGui::SameLine();
         if (ImGui::Button("Browse...##studio-source")) pcui::studio_folder_choose(false);
-        if (ImGui::Checkbox("Import skins as separate fighters", &standalone))
+        ImGui::TextUnformatted("For Studio skins");
+        if (ImGui::RadioButton("Outfit on the original fighter", !standalone) && standalone) {
+            standalone = false;
             studio_action = donor_fallback = false;
+        }
+        if (ImGui::RadioButton("Independent fighter", standalone) && !standalone) {
+            standalone = true;
+            studio_action = donor_fallback = false;
+        }
+        ImGui::TextWrapped("%s", standalone
+            ? "Adds a roster entry with its own progress. Keeps supported stats, styles, Blazins and voice."
+            : "Uses an outfit slot. Shares the original fighter's progress, stats, moves and voice.");
         ImGui::BeginDisabled(!studio_folder[0]);
         if (ImGui::Button("Check compatibility")) {
             donor_fallback = false;

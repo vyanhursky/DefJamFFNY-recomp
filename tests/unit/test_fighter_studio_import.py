@@ -144,3 +144,20 @@ def test_studio_art_feeds_standard_and_team_templates(tmp_path):
     assert roles['titlecard']['path'] == 'name.png'
     assert 'team_icon_selected' not in roles  # Renderer derives the muted picked state.
     assert len(list(target.iterdir())) == 3
+
+
+def test_outfit_keeps_parent_and_independent_keeps_studio_choices():
+    game = dict(version=1, styles=['K','B','W'], blazins=[17,9,11,5])
+    op = {'gameplay':game}
+    assert gameplay_components(op, True) == ({}, ['style combination', 'retail Blazin choices'])
+    own, warnings = gameplay_components(op, False)
+    assert not warnings
+    assert own['combat'] == dict(styles=game['styles'], blazins=game['blazins'])
+
+
+def test_outfit_does_not_write_unused_custom_audio(tmp_path):
+    from fighter_studio_import import voice_source, VoiceNeedsFallback
+    op = {'gameplay':{'voice':dict(mode='own', lines={})}}
+    with pytest.raises(VoiceNeedsFallback, match='Independent fighter'):
+        voice_source(tmp_path, tmp_path, tmp_path, op, {}, lambda: None, losses=[], outfit=True)
+    assert not list(tmp_path.iterdir())
