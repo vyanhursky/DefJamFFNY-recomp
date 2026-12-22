@@ -46,6 +46,7 @@
 #include "hooks/pc_startup_trace.h"
 #include "patches/picture.h"
 #include "patches/cheats.h"
+#include "patches/battle_cpu.h"
 #include "patches/song_store.h"
 #include "patches/song_cursor.h"
 #include "patches/options_volume.h"
@@ -513,7 +514,9 @@ extern void sub_0001E410_gen(void);
 void sub_0001E410(void)
 {
     uint32_t context;
-    if (defjam_fighter_caf_context(g_ecx, MEM32(g_esp + 4), &context)) {
+    uint32_t participant = MEM32(g_esp + 4);
+    if (defjam_fighter_caf_context(g_ecx, participant, &context) ||
+        battle_cpu_model_context(g_ecx, participant, &context)) {
         g_eax = context; g_esp += 8; return; /* Original ret4. */
     }
     sub_0001E410_gen();
@@ -536,9 +539,30 @@ extern void sub_00020270_gen(void);
 void sub_00020270(void)
 {
     uint32_t self = g_ecx, handle = MEM32(g_esp + 4), fighters = MEM32(g_esp + 12);
+    BattleCpuBindings bindings;
+    int cpu_profiles = MEM32(g_esp) == 0x000472CAu && battle_cpu_bind_profiles(self, &bindings);
     sub_00020270_gen();
+    if (cpu_profiles)
+        battle_cpu_restore_profiles(self, &bindings);
     defjam_fighter_materialized(self, handle);
     defjam_fighter_match_setup(self, fighters);
+}
+
+extern void sub_0001E8F0_gen(void);
+void sub_0001E8F0(void)
+{
+    uint32_t site = MEM32(g_esp);
+    /* Native voice and model construction also look up the created fighter.
+     * Keep the CPU profile out of the lookup used to award Battle progression. */
+    if (site == 0x0003E261u || site == 0x0008B8B4u) {
+        int profile = battle_cpu_match_profile(g_ecx, MEM8(g_esp + 4));
+        if (profile >= 0) {
+            g_eax = (g_eax & ~0xFFu) | (uint32_t)profile;
+            g_esp += 8;
+            return;
+        }
+    }
+    sub_0001E8F0_gen();
 }
 
 extern void sub_000462C0_gen(void);
@@ -626,6 +650,7 @@ void sub_000558E0(void) {
 extern void sub_00055A20(void);
 static void team_select_wrap(void) {
     uint32_t stack = g_esp, arguments = MEM32(stack + 4);
+    battle_cpu_team_selection(arguments);
     uint32_t value = defjam_fighter_team_selection(arguments);
     if (value == UINT32_MAX) { sub_00055A20(); return; }
     g_esp -= 64;
@@ -1697,6 +1722,7 @@ static void funccall_hook(void)
     defjam_unlock_all_on_funccall(text);   /* RECOMP_UNLOCK_ALL, src/patches/dev_unlock.c */
     defjam_fighter_menu_event(text);
     cheats_on_funccall(text);              /* Story tracking and Story cheats, src/patches/cheats.c */
+    battle_cpu_on_funccall(text);
     song_store_on_funccall(text);          /* songs: the save's copy before MemCard.*, src/patches/song_store.c */
     sub_00068BA0();
     /* RECOMP_FE_INJECT: commands of a test's own, after a chosen call (src/hooks/fe_inject.c). */
@@ -2001,6 +2027,9 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
     if (xbox_va == 0x00068BA0u)
         return funccall_hook;
     if (xbox_va == 0x00055A20u) return team_select_wrap;
+    if (xbox_va == 0x000557C0u) return battle_cpu_controller_return;
+    if (xbox_va == 0x0004A3D0u) return battle_cpu_created_attributes;
+    if (xbox_va == 0x0004C060u) return battle_cpu_result_thumb;
     if (xbox_va == 0x00046E40u) {   /* Game.StartGame, src/patches/dev_unlock.c */
         extern recomp_func_t defjam_start_game_hook(void);
         recomp_func_t w = defjam_start_game_hook();

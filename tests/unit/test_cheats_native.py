@@ -24,6 +24,7 @@ DRIVER = r'''
 #include "recomp/gen/recomp_types.h"
 #include "recomp_settings.h"
 #include "patches/cheats.h"
+#include "patches/battle_cpu.h"
 #include "input_host.h"
 
 unsigned char memory[0x500000];
@@ -101,6 +102,153 @@ static void fighter(int slot, int cpu)
     setf(R(slot) + 0x350, 100.0f);
     setf(R(slot) + 0x364, 20.0f);
     MEM8(R(slot) + 0x93E) = 0;
+}
+
+static void test_battle_cpu_p1(void)
+{
+    uint32_t control = R(0) + 0x937;
+    fighter(0, 4);  /* human, with the team bit set */
+    fighter(1, 1);
+    MEM32(0x3B8F30) = 1;
+    cheats_on_funccall("Game.StartBattleMode()");
+    cheats_match_start();
+    cheats_fight_step();
+    assert(MEM8(control) == 4);
+    recomp_settings_set("cheats", "battle_cpu_p1", 1);
+    cheats_apply_settings();
+    cheats_fight_step();
+    assert(MEM8(control) == 5 && MEM8(R(1) + 0x937) == 1);
+    recomp_settings_set("cheats", "battle_cpu_p1", 0);
+    cheats_apply_settings();
+    cheats_fight_step();
+    assert(MEM8(control) == 4);
+    fighter(0, 1);
+    fighter(1, 0);
+    fighter(2, 0);
+    recomp_settings_set("cheats", "battle_cpu_p1", 1);
+    cheats_apply_settings();
+    cheats_fight_step();
+    cheats_fight_step();
+    assert(MEM8(control) == 1 && MEM8(R(1) + 0x937) == 1 && MEM8(R(2) + 0x937) == 0);
+    cheats_on_funccall("Game.StartStoryMode(0,0)");
+    fighter(0, 0);
+    recomp_settings_set("cheats", "battle_cpu_p1", 1);
+    cheats_apply_settings();
+    cheats_match_start();
+    cheats_fight_step();
+    assert(MEM8(control) == 0);
+}
+
+enum { BATTLE_DATA = 0x20000, CAREERS = 0x40000, MENU_ARGS = 0x3000, MENU_ARG = 0x3100 };
+static int attribute_reads;
+static int thumb_calls;
+
+void sub_0004C060(void)
+{
+    thumb_calls++;
+    g_esp += 12;
+}
+
+void sub_000557C0(void)
+{
+    strcpy((char *)XBOX_PTR(0x3200), "-2");
+    g_eax = 0x3200;
+    g_esp += 12;
+}
+
+void sub_0004A3D0(void)
+{
+    assert(MEM8(BATTLE_DATA + 0x1ABD) == 7);
+    uint32_t args = MEM32(g_esp + 4);
+    assert(!strcmp((const char *)XBOX_PTR(MEM32(args)), "0"));
+    MEM32(CAREERS + 0x5AC7C) = 7;
+    attribute_reads++;
+    g_eax = 0x3300;
+    g_esp += 12;
+}
+
+static void test_battle_cpu_profile(void)
+{
+    uint32_t profile = CAREERS + 7 * 0x5950 + 0x177C;
+    BattleCpuBindings bindings;
+    BattleCpuProfiles choices;
+    MEM32(0x2FB1A8) = BATTLE_DATA;
+    MEM32(BATTLE_DATA + 4) = CAREERS;
+    MEM32(BATTLE_DATA + 0x344) = 1;
+    strcpy((char *)XBOX_PTR(profile + 0xC), "Test fighter");
+    MEM8(profile + 0x4D8A) = 1;
+    MEM32(CAREERS + 0x5AC7C) = 3;
+    MEM8(BATTLE_DATA + 0x1ABD) = 3;
+    MEM8(BATTLE_DATA + 0x1ABE) = 255;
+
+    cheats_on_funccall("Game.StartBattleMode()");
+    battle_cpu_on_funccall("Control.GetScreenInfo(options/battleID.swf)");
+    assert(battle_cpu_profiles(&choices) && !choices.names[7][0]);
+    MEM8(profile + 8) = 1;
+    battle_cpu_tick();
+    assert(battle_cpu_profiles(&choices) && !strcmp(choices.names[7], "Test fighter"));
+    battle_cpu_choose_profile(1, 7);
+    battle_cpu_on_funccall("Control.GetScreenInfo(battle/chooseF2.swf)");
+    assert(!battle_cpu_profiles(&choices));
+    assert(choices.choice[1] == 7);
+
+    MEM32(MENU_ARGS) = MENU_ARG;
+    strcpy((char *)XBOX_PTR(MENU_ARG), "1");
+    g_esp = 0x1000;
+    MEM32(g_esp + 4) = MENU_ARGS;
+    battle_cpu_controller_return();
+    strcpy((char *)XBOX_PTR(MENU_ARG), "-2");
+    g_esp = 0x1000;
+    MEM32(g_esp + 4) = MENU_ARGS;
+    battle_cpu_created_attributes();
+    assert(attribute_reads == 1 && g_esp == 0x100C && g_eax == 0x3300);
+    assert(MEM8(BATTLE_DATA + 0x1ABD) == 3 && MEM32(CAREERS + 0x5AC7C) == 3);
+    assert(!strcmp((const char *)XBOX_PTR(MENU_ARG), "-2"));
+
+    uint32_t p2 = BATTLE_DATA + 0x1AA9 + 5;
+    MEM8(p2) = 255;
+    MEM8(p2 + 1) = CHEAT_CREATED_HERO;
+    MEM8(p2 + 2) = 255;  /* Native CPU selection has no controller/profile key. */
+    MEM32(BATTLE_DATA + 0x1A9C) = 0x34000;
+    assert(battle_cpu_match_profile(BATTLE_DATA, 1) == 7);
+    assert(battle_cpu_bind_profiles(BATTLE_DATA, &bindings));
+    assert(MEM8(p2 + 2) == 1 && MEM8(BATTLE_DATA + 0x1ABE) == 7 && MEM8(BATTLE_DATA + 0x1ABD) == 3);
+    battle_cpu_restore_profiles(BATTLE_DATA, &bindings);
+    assert(MEM8(p2 + 2) == 255 && MEM8(BATTLE_DATA + 0x1ABE) == 255);
+    uint32_t context;
+    assert(battle_cpu_model_context(BATTLE_DATA, 1, &context) && context == 0x3401C);
+
+    strcpy((char *)XBOX_PTR(MENU_ARG), "1");
+    g_esp = 0x1000;
+    MEM32(g_esp + 4) = MENU_ARGS;
+    battle_cpu_result_thumb();
+    assert(thumb_calls == 0 && g_eax == 0 && g_esp == 0x100C);
+
+    MEM8(p2) = 1;
+    g_esp = 0x1000;
+    battle_cpu_result_thumb();
+    assert(thumb_calls == 1 && g_esp == 0x100C);
+    assert(!battle_cpu_bind_profiles(BATTLE_DATA, &bindings));
+    MEM8(p2) = 255;
+    MEM8(p2 + 1) = 55;
+    assert(!battle_cpu_bind_profiles(BATTLE_DATA, &bindings));
+    MEM8(p2 + 1) = CHEAT_CREATED_HERO;
+    battle_cpu_on_funccall("Control.GetScreenInfo(battle/chsTeam4.swf)");
+    MEM32(MENU_ARGS + 12) = MENU_ARG + 8;
+    for (int source = 0; source < 4; ++source) {
+        /* Choose Teams places the selected CPU in match slot 0. */
+        snprintf((char *)XBOX_PTR(MENU_ARG), 4, "%d", source);
+        snprintf((char *)XBOX_PTR(MENU_ARG + 8), 4, "%d", source ^ 1);
+        battle_cpu_team_selection(MENU_ARGS);
+    }
+    uint32_t p1 = p2 - 5;
+    MEM8(p1) = 255;
+    MEM8(p1 + 1) = CHEAT_CREATED_HERO;
+    assert(battle_cpu_match_profile(BATTLE_DATA, 0) == 7);
+    assert(battle_cpu_match_profile(BATTLE_DATA, 1) < 0);
+    cheats_on_funccall("Game.StartStoryMode(0,0)");
+    assert(battle_cpu_match_profile(BATTLE_DATA, 0) < 0);
+    g_esp = 0x1000;
 }
 
 enum { KO_SCREEN = 0x18000, KO_PAUSE = 0x18100 };
@@ -281,7 +429,7 @@ int main(int argc, char **argv)
     RecompSetting table[8];
     size_t n = cheats_settings(table, 8);
     int slot, i;
-    assert(n == 6);
+    assert(n == 7);
     recomp_settings_register(table, n);
     recomp_settings_load(argv[1]);
     cheats_apply_settings();
@@ -291,7 +439,11 @@ int main(int argc, char **argv)
     fighter(1, 0);
     fighter(2, 0);
 
-    if (!strcmp(argv[2], "instant-ko")) {
+    if (!strcmp(argv[2], "battle-cpu-p1")) {
+        test_battle_cpu_p1();
+    } else if (!strcmp(argv[2], "battle-cpu-profile")) {
+        test_battle_cpu_profile();
+    } else if (!strcmp(argv[2], "instant-ko")) {
         test_ko();
     } else if (!strcmp(argv[2], "multiplayer-ko")) {
         test_multiplayer_ko();
@@ -578,13 +730,15 @@ def cheats_tool(tmp_path_factory):
         'extern int g_fp_top, g_fp_cmp;\nextern uint16_t g_fp_cc;\nextern double g_fp_stack[8];\n'
         'typedef void (*recomp_func_t)(void);\n'
         '#define GUEST(a) ((uint32_t)(a) >= 0x80000000u ? (uint32_t)(a) - 0x80000000u + 0x400000u : (uint32_t)(a))\n'
+        '#define XBOX_PTR(a) (memory + GUEST(a))\n'
         '#define MEM32(a) (*(uint32_t *)(memory + GUEST(a)))\n'
         '#define MEM8(a) (*(uint8_t *)(memory + GUEST(a)))\n')
     (folder / 'host.h').write_text(
         '#include <stdint.h>\n'
         '#ifdef _WIN32\n#include <windows.h>\n#else\ntypedef int32_t LONG;\n'
         '#define InterlockedExchange(p, v) (*(p) = (v))\n'
-        '#define InterlockedCompareExchange(p, v, c) (*(p))\n#endif\n'
+        '#define InterlockedCompareExchange(p, v, c) (*(p) == (c) ? (*(p) = (v), (c)) : *(p))\n'
+        '#define Sleep(ms) ((void)(ms))\n#endif\n'
         'uint64_t mock_ticks(void);\n#define GetTickCount64 mock_ticks\n')
     (folder / 'input_host.h').write_text(
         '#include <stdint.h>\n'
@@ -604,7 +758,8 @@ def cheats_tool(tmp_path_factory):
     driver.write_text(DRIVER.replace('@STORY_CAF@', story))
     exe = folder / ('cheats.exe' if os.name == 'nt' else 'cheats')
     includes = [folder, ROOT / 'src', ROOT / 'src/patches', ROOT / 'tools/xboxrecomp/src/settings']
-    sources = [driver, ROOT / 'src/patches/cheats.c', ROOT / 'src/patches/cheats_settings.c', ROOT / 'tools/xboxrecomp/src/settings/recomp_settings.c']
+    sources = [driver, ROOT / 'src/patches/cheats.c', ROOT / 'src/patches/cheats_settings.c',
+               ROOT / 'src/patches/battle_cpu.c', ROOT / 'tools/xboxrecomp/src/settings/recomp_settings.c']
     if os.name == 'nt':
         cmd = [compiler, '/nologo', '/O2', '/TC', *['/I' + str(p) for p in includes],
                *map(str, sources), '/Fe:' + str(exe)]
@@ -638,6 +793,11 @@ def run(tool, tmp_path, case, ini='', **env_values):
     result = run_driver(tool, tmp_path, case, ini, **env_values)
     assert result.returncode == 0, result.stdout + result.stderr
     return result.stdout.splitlines()
+
+
+@pytest.mark.parametrize("case", ["battle-cpu-p1", "battle-cpu-profile"])
+def test_battle_cpu(cheats_tool, tmp_path, case):
+    run(cheats_tool, tmp_path, case)
 
 
 def test_instant_ko_hold_eligibility_and_guest_context(cheats_tool, tmp_path):
