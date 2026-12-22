@@ -83,9 +83,17 @@ class RetailCatalog:
               'native-menu-stats', 'Native menu attributes exceed the supported range')
         check(self.db.schema.get(0xD841C77B ^ CHARACTER) == (18, 6), 'native-menu-schema',
               'Native primary fighting-style field differs from the audited layout')
+        custom = components.get('combat', {}).get('styles')
+        if custom:
+            return {'selection_key': selection, 'stats': stats, 'styles': ['KBMWS'.index(x) for x in custom]}
         mask = donor['fields']['FightingStyle']['word']
         primary = self.db.word(donor['record_offset'] + 18 * 4)
         first = [index for index in range(5) if mask & primary & (1 << index)]
+        # Magic's pinned retail menu has a stale Street primary bit. His
+        # sole enabled style and core 11 WPAR (2, 7, 7) both say Submissions.
+        if (donor is self.rows.get('retail/magic') and mask == 16 and primary == 2
+                and donor['native_binding'] == {'selection_key': 22, 'core_id': 11}):
+            first = [4]
         check(0 < mask <= 31 and first, 'native-menu-style', 'Unsupported native fighting-style ordering')
         # Native 48270 exits its scan at the first matching primary bit;
         # 4829E then appends the other enabled styles in ascending order.
@@ -94,7 +102,7 @@ class RetailCatalog:
         return {'selection_key': selection, 'stats': stats, 'styles': styles}
 
     def compile(self, packs, ledger=None, *, logical_menu=False, binding_window=False, appearances=None, portraits=None,
-                behavior=None, caf=None):
+                behavior=None, caf=None, retail_finishers=None):
         check(not (logical_menu and binding_window), 'native-mode', 'Choose one logical binding mode')
         snapshot = resolve(self._baseline, packs)
         outfit_orders = {}
@@ -207,6 +215,8 @@ class RetailCatalog:
                 # This cache requires a future merged localization registration.
                 native_fields['DisplayName'] = native_name
                 localization[native_name] = fighter['name']
+                if 'combat' in components:
+                    check(binding_window, 'combat', 'Combat choices require the participant window')
                 if 'battle_stats' in components:
                     check(binding_window, 'battle-stats', 'Raw battle stats require the participant window')
                 additions.append({'key': identifier, 'native_name': native_name,
@@ -321,6 +331,12 @@ class RetailCatalog:
                 fighter = snapshot['fighters'][by_selection[row['selection_key']]]
                 parent = fighter.get('outfit_of')
                 if parent:row['reserved']=(self.rows[parent]['native_binding']['selection_key'] if parent in self.rows else ledger['fighters'][parent]['selection'])+1
+                if 'combat' in fighter['components']:
+                    combat = dict(fighter['components']['combat'])
+                    if 'blazins' not in combat:
+                        check(row['core_id'] in (retail_finishers or {}), 'combat', 'Missing verified donor finishers')
+                        combat['blazins'] = retail_finishers[row['core_id']]
+                    row['combat'] = combat
                 stats = fighter['components'].get('battle_stats')
                 if stats is not None:
                     row['battle_stats'] = stats['values']

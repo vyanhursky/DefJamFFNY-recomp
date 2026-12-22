@@ -864,7 +864,56 @@ int defjam_fighter_native_record(uint32_t database, uint32_t output, uint32_t st
     return 1;
 }
 
+/* Keep selection, presentation and AI on their original identity. Only the
+ * participant's live motion index changes, immediately before actor creation. */
+static FighterWindowRow s_combat[4];
+
+void defjam_fighter_combat_start(void) {
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        const FighterWindowRow *row = &s_combat[slot];
+        if (!row->blazins) continue;
+        uint32_t index = MEM32(0x3B90B8u + 4 * slot);
+        if (index != row->core_id - 1 && (!row->archetype || index != row->archetype - 1))
+            fighter_stop("Combat motion donor differs from the selected fighter.");
+        if (row->archetype) MEM32(0x3B90B8u + 4 * slot) = row->archetype - 1;
+    }
+}
+
+/* 1A8180 reads the profile matrix for CAF motions, and the actor for retail
+ * motions. Borrow only the live matrix during registration, never a save. */
+void defjam_fighter_combat_moves(uint32_t saved[4][4], int restore) {
+    static const unsigned key[4] = {1, 3, 0, 2};
+    if (!(s_combat[0].blazins | s_combat[1].blazins | s_combat[2].blazins | s_combat[3].blazins)) return;
+    unsigned seen = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t actor = 0x3B92E0u + i * 0x12E8u;
+        uint32_t slot = MEM32(actor + 0x28);
+        if (slot >= 4 || !s_combat[slot].blazins) continue;
+        if (seen & (1u << slot)) fighter_stop("Duplicate live combat participant.");
+        seen |= 1u << slot;
+        const FighterWindowRow *row = &s_combat[slot];
+        uint32_t core = row->archetype ? row->archetype : row->core_id;
+        if (MEM32(actor + 0x2C) != core - 1) fighter_stop("Unexpected combat actor identity.");
+        for (unsigned j = 0; j < 4; ++j) {
+            uint32_t move = ((row->blazins >> (8 * key[j])) & 255u) - 1;
+            uint32_t matrix = 0x3B9288u + 16 * slot + 4 * j;
+            uint32_t address = actor + 0xBB8 + 4 * j;
+            if (restore) {
+                if (row->archetype) MEM32(matrix) = saved[slot][j];
+                if (MEM32(address) != move) fighter_stop("Blazin registration differs from fighter choices.");
+            } else if (row->archetype) {
+                saved[slot][j] = MEM32(matrix);
+                MEM32(matrix) = move;
+            } else MEM32(address) = move;
+        }
+        if (restore) fprintf(stderr, "[FIGHTERS] combat slot=%u logical=%u donor=%u motion=%u styles=%d,%d,%d Blazins=%u,%u,%u,%u\n",
+            slot, row->selection_key, row->core_id, core, (int)MEM32(actor+0xAE4), (int)MEM32(actor+0xAE8),
+            (int)MEM32(actor+0xAEC), MEM32(actor+0xBB8), MEM32(actor+0xBBC), MEM32(actor+0xBC0), MEM32(actor+0xBC4));
+    }
+}
+
 void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
+    memset(s_combat, 0, sizeof s_combat);
     for (unsigned slot = 0; slot < 4; ++slot) defjam_fighter_voice_participant(slot, 0, 0);
     defjam_fighter_caf_begin_match();
     defjam_fighter_caf_story(self,fighters);
@@ -885,6 +934,7 @@ void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
                 MEM32(self + 0x2b0 + i * 0x1c + stat * 4) = row.raw_battle_stats >> (stat * 4) & 15u;
             MEM8(self + 0x2ac + i) = 1;
         }
+        if (row.blazins) s_combat[i] = row;
         defjam_fighter_voice_participant(i, row.selection_key, row.core_id);
         defjam_fighter_caf_participant(self,i,row.selection_key);
     }
@@ -900,12 +950,14 @@ static void finish_selection(const char *boundary) {
 }
 
 void defjam_fighter_match_finished(void) {
+    memset(s_combat, 0, sizeof s_combat);
     cancel_database_probe();
     defjam_fighter_caf_clear();
     finish_selection("Game.Quit");
 }
 
 void defjam_fighter_match_unloaded(void) {
+    memset(s_combat, 0, sizeof s_combat);
     cancel_database_probe();
     defjam_fighter_caf_clear();
     finish_selection("match teardown");
