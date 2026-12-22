@@ -9,10 +9,11 @@ extern "C" {
 #endif
 
 /* A converted custom song (pc_songs.c): its folder holds tune.mpf. */
-void song_cursor_register(const char *id, const char *dir, int interactive);
+void song_cursor_register(const char *id, const char *dir, int stage);
 void song_cursor_clear(void);
 
 void song_cursor_map_load(void);                /* sub_00131080_enter: a song's map is being set up */
+void song_cursor_stream_loaded(uint32_t path);  /* sub_0001CBE0: the selected main.mus (or 0 on failure) */
 void song_cursor_match_start(void);             /* sub_001A4D90_enter: a match is being built */
 void song_cursor_play_node(uint32_t track);     /* sub_001350E0_enter: a track plays its node */
 
