@@ -1003,6 +1003,25 @@ class Engine:
                 f'-DCMAKE_MAKE_PROGRAM={tools / "ninja/ninja.exe"}',
                 f'-DPython3_EXECUTABLE={self.python}', '-DFETCHCONTENT_FULLY_DISCONNECTED=ON']
 
+    def windows_compiler_cache(self):
+        """Opt in to the Windows prototype using an explicitly supplied ccache executable."""
+        requested = self.env.get('DEFJAM_WINDOWS_CCACHE')
+        if (not requested or not getattr(self, 'windows_bundled', False)
+                or self.operation in ('rebuild', 'downgrade')):
+            return None, self.env
+        program = Path(requested)
+        if not program.is_absolute() or not program.is_file():
+            raise SetupError('DEFJAM_WINDOWS_CCACHE must name an absolute path to ccache.exe', 2)
+        env = {key: value for key, value in self.env.items() if not key.upper().startswith('CCACHE_')}
+        env.update(CCACHE_CONFIGPATH=os.devnull,
+                   CCACHE_DIR=str(self.data / 'cache' / 'compiler'),
+                   CCACHE_BASEDIR=str(self.version_root),
+                   CCACHE_COMPILERCHECK='string:' + self.manifest['windows_toolchain']['fingerprint'],
+                   CCACHE_MAXSIZE='500M', CCACHE_NOHASHDIR='1', CCACHE_DEPEND='1',
+                   CCACHE_STATSLOG=str(self.version_root / 'compiler-cache.stats'))
+        Path(env['CCACHE_STATSLOG']).unlink(missing_ok=True)
+        return program, env
+
     def check_path_encoding(self):
         """Outside the ANSI code page a build needs UTF-8 build files: CMake 3.21 or newer writes them,
         Ninja 1.11 or newer reads them. Visual Studio 2019 has 3.20 and 1.10, and either alone fails, so
@@ -1104,10 +1123,17 @@ class Engine:
                     f'-DDEFJAM_REPORT_SOURCE={self.manifest["source_commit"]}',
                     f'-DDEFJAM_REPORT_TOOLKIT={self.manifest["toolkit_commit"]}',
                 ])
+                cache, build_env = self.windows_compiler_cache()
+                if getattr(self, 'windows_bundled', False):
+                    overrides.append('-DDEFJAM_COMPILER_CACHE=' + (cache.as_posix() if cache else ''))
                 self.timed('Configure', lambda: self.run(self.in_container(
-                    ['cmake', '--preset', PRESET, '-DDEFJAM_BUILD_GAME=ON', *overrides], self.source), cwd=self.source))
+                    ['cmake', '--preset', PRESET, '-DDEFJAM_BUILD_GAME=ON', *overrides], self.source),
+                    cwd=self.source, env=build_env))
                 self.timed('Compile and link', lambda: self.run(self.in_container(
-                    ['cmake', '--build', '--preset', PRESET, '--target', 'defjam_recomp'], self.source), cwd=self.source))
+                    ['cmake', '--build', '--preset', PRESET, '--target', 'defjam_recomp'], self.source),
+                    cwd=self.source, env=build_env))
+                if cache and Path(build_env['CCACHE_STATSLOG']).is_file():
+                    self.run([cache, '--show-log-stats', '--verbose'], env=build_env)
                 self.run([self.python, self.source / 'scripts/pipeline-state.py', 'record-build',
                           '--preset', PRESET], cwd=self.source)
                 verify()

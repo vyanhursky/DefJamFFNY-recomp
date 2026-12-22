@@ -2,6 +2,7 @@
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -181,6 +182,46 @@ def test_stage_timings_go_to_the_log_and_not_to_the_status_line(tmp_path):
     assert re.search(r'^\[TIME\] Lift: \d+\.\d s$', text, re.M)
     assert '[TIME] Setup total: 12.3 s' in text
     assert status.read_text(encoding='utf-8').strip() == 'Analysis in progress (this may take several minutes)'
+
+
+def test_windows_compiler_cache_uses_local_storage_and_the_payload_toolchain(tmp_path):
+    setup = installer(tmp_path)
+    setup.windows_bundled = True
+    setup.operation = 'update'
+    setup.manifest['windows_toolchain'] = {'fingerprint': 'a' * 64}
+    program = tmp_path / 'tools with spaces' / 'ccache.exe'
+    program.parent.mkdir()
+    program.touch()
+    setup.env.update(DEFJAM_WINDOWS_CCACHE=str(program), CCACHE_REMOTE_STORAGE='file://shared',
+                     CCACHE_SLOPPINESS='system_headers', CCACHE_DISABLE='1')
+    stats = setup.version_root / 'compiler-cache.stats'
+    stats.write_text('previous attempt')
+
+    actual_program, env = setup.windows_compiler_cache()
+
+    assert actual_program == program
+    assert env['CCACHE_DIR'] == str(setup.data / 'cache' / 'compiler')
+    assert env['CCACHE_BASEDIR'] == str(setup.version_root)
+    assert env['CCACHE_COMPILERCHECK'] == 'string:' + 'a' * 64
+    assert env['CCACHE_CONFIGPATH'] == os.devnull
+    assert env['CCACHE_STATSLOG'] == str(stats)
+    assert not stats.exists()
+    assert not {'CCACHE_REMOTE_STORAGE', 'CCACHE_SLOPPINESS', 'CCACHE_DISABLE'} & env.keys()
+
+
+@pytest.mark.parametrize('bundled,operation,requested', [
+    (True, 'update', ''),
+    (True, 'rebuild', 'not-used.exe'),
+    (True, 'downgrade', 'not-used.exe'),
+    (False, 'update', 'not-used.exe'),
+])
+def test_windows_compiler_cache_bypasses_clean_operations_and_other_toolchains(
+        tmp_path, bundled, operation, requested):
+    setup = installer(tmp_path)
+    setup.windows_bundled = bundled
+    setup.operation = operation
+    setup.env['DEFJAM_WINDOWS_CCACHE'] = requested
+    assert setup.windows_compiler_cache() == (None, setup.env)
 
 
 def test_cancellation_prevents_a_new_stage(tmp_path):
