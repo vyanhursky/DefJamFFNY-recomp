@@ -110,11 +110,12 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by
 - **Instant KO shortcut** lets Player 1 hold **R3 + R1 + R2** for one second to knock out opposing CPUs in
   supported duels, Four Way Free For All and 2v2 Team Match. A Story win and its rewards can be saved as usual.
   [Controller shortcuts](10-input.md#instant-ko)
-- **CPU controls Player 1 in Battle** gives the CPU control of your fighter after the match begins. Start a
-  Battle against CPU opponents to watch them fight each other. Player 1 can still pause and navigate menus.
+- Under **Battle CPU**, **CPU controls Player 1 in Battle** gives the CPU control of your fighter after
+  the match begins. Start a Battle against CPU opponents to watch them fight each other. Player 1 can
+  still pause and navigate menus.
   Change the checkbox in the overlay to hand control back during the match.
-- **Created fighters for Battle CPUs** is available in the overlay during Battle setup. On the Battle ID
-  screen, open **Cheats** and pick a saved created fighter for a CPU slot. On the next screen, highlight
+- To set up **Created CPU opponents**, open the overlay on the Battle ID screen and pick a saved created
+  fighter for P2, P3, or P4 under **Cheats → Battle CPU**. On the next screen, highlight
   the created-fighter tile for that CPU slot and confirm it. Your own created fighter is available as
   usual when you sign in with its Battle ID.
 - **Play Story fights as** swaps your created fighter for another fighter, with their look and moves, in
