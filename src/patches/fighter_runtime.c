@@ -959,6 +959,11 @@ void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
             fighter_stop("Native match setup did not materialize the immutable fighter core.");
         fprintf(stderr, "[FIGHTERS] materialized participant=%u stable=%08X logical=%u core=%u immutable=1\n",
                 i, stable, row.selection_key, row.core_id);
+        if (row.raw_battle_stats) {
+            for (uint32_t stat = 0; stat < 7; ++stat)
+                MEM32(self + 0x2b0 + i * 0x1c + stat * 4) = row.raw_battle_stats >> (stat * 4) & 15u;
+            MEM8(self + 0x2ac + i) = 1;
+        }
         defjam_fighter_caf_participant(self,i,row.selection_key);
     }
 }

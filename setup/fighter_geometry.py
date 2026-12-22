@@ -158,7 +158,7 @@ class Geometry:
 
     def scalars(self, offset, size):
         at = self.model.data_range(offset, size)
-        index = bisect_left(self.relocations, offset)
+        index = bisect_left(self.relocations, offset - 3)
         require(index == len(self.relocations) or self.relocations[index] >= offset + size,
                 'Model scalar data contains a pointer relocation')
         return at
