@@ -34,13 +34,15 @@
 #include "recomp/gen/recomp_types.h"
 #include "hooks/song_convert.h"
 #include "hooks/pc_songs.h"
+#include "hooks/song_library.h"
 #include "song_cursor.h"
 
 #define CTX_PTR   0x3AD928u
-#define MAX_SONGS PC_SONGS_MAX_ROWS
+#define MAX_SONGS (PC_SONGS_MAX_ROWS + SONG_STAGE_ROOM)
 
 typedef struct {
     char id[16];
+    int stage, cue_playing;
     SongPlan plan;
     uint32_t orig[512];             /* the converted map's sample table: offset, length per sample */
     int cursor, match;              /* next piece; the match it last played in (0: none) */
@@ -50,7 +52,7 @@ typedef struct {
 
 static CursorSong *s_songs;
 static int s_count, s_off = -1, s_trace = -1;
-static int s_match, s_reload = 1, s_cur = -1;
+static int s_match, s_reload = 1, s_cur = -1, s_bound = -1;
 static int s_fresh;                 /* the next custom song set up starts at its beginning (a shortcut) */
 static volatile int s_request;      /* SONG_REQUEST_*, from the shortcuts; done on the game's thread */
 static int s_request_wait;          /* frames it has waited for the song to be playing */
@@ -78,7 +80,7 @@ void song_cursor_clear(void)
     free(s_songs);
     s_songs = NULL;
     s_count = 0;
-    s_cur = -1;
+    s_cur = s_bound = -1;
     s_reload = 1;
 }
 
@@ -86,7 +88,12 @@ static uint8_t *read_file(const char *dir, const char *name, size_t *n)
 {
     char path[1100];
     snprintf(path, sizeof path, "%s" HOST_SEP "%s", dir, name);
+#if defined(_WIN32)
+    WCHAR wide[1100];
+    FILE *f = MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 1100) ? _wfopen(wide, L"rb") : NULL;
+#else
     FILE *f = fopen(path, "rb");
+#endif
     if (!f) return NULL;
     uint8_t *d = (uint8_t *)malloc((1u << 20) + 1);
     *n = d ? fread(d, 1, 1u << 20, f) : 0;
@@ -95,10 +102,9 @@ static uint8_t *read_file(const char *dir, const char *name, size_t *n)
     return d;
 }
 
-void song_cursor_register(const char *id, const char *dir, int interactive)
+void song_cursor_register(const char *id, const char *dir, int stage)
 {
     size_t n = 0, pn = 0;
-    (void)interactive;
     if (s_off < 0) s_off = getenv("RECOMP_SONGS_SEGMENTS") != NULL;
     if (s_off) return;
     if (!s_songs && !(s_songs = (CursorSong *)calloc(MAX_SONGS, sizeof *s_songs))) return;
@@ -108,6 +114,7 @@ void song_cursor_register(const char *id, const char *dir, int interactive)
     memset(s, 0, sizeof *s);
     if (d && pieces && song_plan(d, n, (const char *)pieces, &s->plan)) {
         snprintf(s->id, sizeof s->id, "%s", id);
+        s->stage = stage;
         for (int i = 0; i < s->plan.track0 * 2; i++) {
             const uint8_t *p = d + s->plan.table + i * 4;
             s->orig[i] = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
@@ -132,13 +139,37 @@ static int same_as_left(uint32_t table)
 /* Which custom song, if any, the table at `table` is (still as converted). */
 static int identify(uint32_t table)
 {
-    for (int k = 0; k < s_count; k++) {
-        const CursorSong *s = &s_songs[k];
-        int i = 0, words = s->plan.track0 * 2;
-        while (i < words && MEM32(table + i * 4) == s->orig[i]) i++;
-        if (i == words) return k;
+    if (s_bound < 0) return -1;
+    const CursorSong *s = &s_songs[s_bound];
+    for (int i = 0; i < s->plan.track0 * 2; i++)
+        if (MEM32(table + i * 4) != s->orig[i]) return -1;
+    return s_bound;
+}
+
+void song_cursor_stream_loaded(uint32_t path)
+{
+    int bound = -1;
+    char id[16];
+    /* Synchronous and asynchronous loads both pass music/<entity>/main.mus. */
+    if (s_count && path) {
+        char prefix[7];
+        int i = 0;
+        while (i < 6 && (prefix[i] = (char)MEM8(path + i))) i++;
+        if (i == 6 && !memcmp(prefix, "music", 5) && (prefix[5] == '/' || prefix[5] == '\\')) {
+            path += 6;
+            for (i = 0; i < 15; i++) {
+                char c = (char)MEM8(path + i);
+                if (!c || c == '/' || c == '\\') break;
+                id[i] = c;
+            }
+            id[i] = 0;
+            for (int k = 0; k < s_count; k++)
+                if (!strcmp(id, s_songs[k].id)) { bound = k; break; }
+        }
     }
-    return -1;
+    if (s_bound != bound) s_reload = 1;
+    s_bound = bound;
+    if (bound >= 0 && trace()) fprintf(stderr, "[SONGS] %s: bound loaded stream\n", s_songs[bound].id);
 }
 
 static void remember(uint32_t table, int words)
@@ -161,7 +192,7 @@ void song_cursor_map_load(void)
     remember(s_table, s->plan.track0 * 2);
 }
 
-void song_cursor_match_start(void) { s_match++; }
+void song_cursor_match_start(void) { s_match++; s_reload = 1; }
 
 void song_cursor_play_node(uint32_t track)
 {
@@ -176,14 +207,18 @@ void song_cursor_play_node(uint32_t track)
         int was = s_cur;
         s_reload = 0;
         /* a map set up again over the table this file left (the engine kept it): the same song */
-        if (!(same && s_cur >= 0)) s_cur = identify(table);
+        if (!(same && s_cur >= 0 && s_cur == s_bound)) s_cur = identify(table);
         remember(table, s_cur >= 0 ? s_songs[s_cur].plan.track0 * 2 : 64);
         if (s_cur >= 0) {
             CursorSong *s = &s_songs[s_cur];
-            int resume = !s_fresh && s->match && s->match == s_match && s->cursor;
-            if (!resume) s->cursor = 0;
+            int resume = s->stage && !s_fresh && s->match && s->match == s_match &&
+                         (s->cursor || s->playing >= 0);
+            if (!resume) {
+                s->cursor = 0;
+                s->cue_playing = 0;
+            }
             s->match = s_match;
-            s->playing = -1;
+            if (!s->cue_playing) s->playing = -1;
             s_fresh = 0;
             if (trace())
                 fprintf(stderr, "[SONGS] %s: map set up, %s at piece %d of %d\n", s->id,
@@ -200,13 +235,23 @@ void song_cursor_play_node(uint32_t track)
     uint32_t node = map + 4u * (uint32_t)(int32_t)SMEM16(nodes + 2u * (uint32_t)idx);
     int sample = SMEM16(node);
     if (sample <= 0 || sample > s->plan.track0) return;                 /* section starts, control */
+    if (s->stage && sample >= SONG_BLAZIN_FIRST && sample <= SONG_BLAZIN_LAST) {
+        s->cue_playing = 1;
+        if (trace()) fprintf(stderr, "[SONGS] %s: Blazin sample %d, stage cursor held at %d\n",
+                             s->id, sample, s->cursor);
+        return;
+    }
 
     /* A node played again before the piece handed out last got half way through (a fight's
      * start fired its event a dozen times in half a second in a play-test, and every call took a
      * piece: the song jumped 30 s) gets that piece again: the song does not skip what it has not
      * played. */
     double t_now = now_ms();
-    int again = s->playing >= 0 && t_now - s->started < s->length / 2;
+    int again = s->playing >= 0 && (s->cue_playing || t_now - s->started < s->length / 2);
+    if (s->cue_playing && trace())
+        fprintf(stderr, "[SONGS] %s: Blazin ended, resume stage at piece %d\n",
+                s->id, again ? s->playing : s->cursor);
+    s->cue_playing = 0;
     int lane = s->plan.lane[sample - 1], k = again ? s->playing : s->cursor;
     if (lane >= s->plan.lanes) lane = 0;
     uint32_t off = s->plan.off[lane][k], ms = s->plan.ms[lane][k];

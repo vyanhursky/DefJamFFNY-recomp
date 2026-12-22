@@ -45,6 +45,15 @@ int main(int argc, char **argv)
         if (!song_convert(argv[3], argv[4], &t, inter, err, sizeof err)) { printf("FAIL %s\n", err); return 1; }
         puts("OK"); return 0;
     }
+    if (!strcmp(argv[1], "stage")) {  /* stage game_dir in out_dir retail-id or - [custom.wav] */
+        SongTemplate t; char err[200];
+        if (!song_template_load(argv[2], 0, &t, err, sizeof err)) { puts(err); return 1; }
+        int ok = song_convert_stage(argv[3], argv[4], &t, argv[2], argc == 6 ? argv[5] : NULL,
+                                    argc == 7 ? argv[6] : NULL, err, sizeof err);
+        song_template_free(&t);
+        puts(ok ? "OK" : err);
+        return !ok;
+    }
     if (!strcmp(argv[1], "plan")) {               /* plan tune.mpf pieces.txt: the play-time order */
         static uint8_t d[1 << 20]; static char txt[1 << 16]; static SongPlan p;
         FILE *f = fopen(argv[2], "rb"); size_t n = fread(d, 1, sizeof d, f); fclose(f);
@@ -151,6 +160,35 @@ def test_tags(tool, tmp_path):
     plain = tmp_path / 'my-demo-song.wav'
     shutil.copy(named, plain)
     assert run(tool, 'tags', plain).splitlines()[:2] == ['my demo song', 'Unknown Artist']
+
+
+@pytest.mark.parametrize('retail, cue_count, sample_rate', [('flipside', 3, 36000), ('holler', 4, 44100), (None, 4, 44100)])
+def test_stage_blazin_uses_reserved_streams(tool, tmp_path, retail, cue_count, sample_rate):
+    data = os.environ.get('DEFJAM_DATA') or str(ROOT.parent / 'defjam')
+    game = Path(data) / 'extracted'
+    if not (game / 'audio' / 'music2.viv').is_file():
+        pytest.skip("needs the user's own dump")
+    src, cue = tmp_path / 'stage.wav', tmp_path / 'cue.wav'
+    for path, seconds, hz in [(src, 6, 220), (cue, 2, 660)]:
+        with wave.open(str(path), 'wb') as w:
+            w.setparams((1, 2, 44100, 0, 'NONE', 'not compressed'))
+            w.writeframes(b''.join(struct.pack('<h', int(9000 * math.sin(2 * math.pi * hz * i / 44100)))
+                                  for i in range(seconds * 44100)))
+    args = [retail] if retail else ['-', cue]
+    assert run(tool, 'stage', game, src, tmp_path, *args).strip() == 'OK'
+    mpf, mus = [(tmp_path / name).read_bytes() for name in ('tune.mpf', 'main.mus')]
+    lines = run(tool, 'plan', tmp_path / 'tune.mpf', tmp_path / 'pieces.txt').splitlines()
+    assert lines[0] == 'pieces 48 lanes 1'
+    samples = [tuple(map(int, line.split()[2:])) for line in lines if line.startswith('sample ')]
+    assert len(samples) == 64
+    assert all(a[0] < b[0] and 0 < (b[0] - a[0]) * 128 / a[1] < 50 for a, b in zip(samples, samples[1:]))
+    assert all(mus[off * 128:off * 128 + 4] == b'SCHl' for off, _ in samples)
+    rate = b'\x84\x03' + sample_rate.to_bytes(3, 'big')
+    assert all(rate in mus[off * 128:off * 128 + 64] for off, _ in samples)
+    node = 4 * struct.unpack_from('<H', mpf, 0x20 + 99 * 2)[0]
+    assert struct.unpack_from('<H', mpf, node + 0x12)[0] == (96 if cue_count == 3 else 100)
+    if not retail:
+        assert all(ms == 500 for _, ms in samples[60:])
 
 
 @pytest.mark.parametrize('interactive', [0, 1])

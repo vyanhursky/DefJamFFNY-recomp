@@ -288,7 +288,7 @@ static const char *friendly(const char *section, const char *key)
         {"debug", "hang_seconds", "Bundle a hang after (s)"},
         {"debug", "keep_sessions", "Sessions kept whole"},
         {"debug", "record_guest_ram", "Crash bundles hold game memory"},
-        {"songs", "restored", "Restored song: Holler If Ya Hear Me - 2Pac"},
+        {"songs", "restored", "Restore Holler If Ya Hear Me - 2Pac (menu and stage)"},
         {"songs", "custom", "Your own songs"},
         {"songs", "folders", "More song folders"},
         {"songs", "skip_pad", "Next song (pad)"},
@@ -2101,7 +2101,7 @@ struct SongRow
     SongEntry entry;
     SongTags tags;
 };
-static std::vector<SongRow> g_song_rows;
+static std::vector<SongRow> g_song_rows[3];
 static bool g_songs_scanned = false;
 static std::string g_songs_status;
 
@@ -2109,26 +2109,30 @@ static void songs_scan()
 {
     std::string data = pcui::folder_path(pcui::Folder::Data);
     std::vector<SongEntry> found(SONG_LIBRARY_MAX);
-    int n = song_library_scan(data.c_str(), found.data(), (int)found.size());
-    g_song_rows.clear();
-    for (int i = 0; i < n; i++)
+    for (SongPool pool : {SONG_MENU, SONG_STAGE, SONG_BLAZIN})
     {
-        SongRow row;
-        row.entry = found[i];
-        if (!song_read_tags(found[i].path, &row.tags))
-            snprintf(row.tags.title, sizeof row.tags.title, "(cannot read)");
-        g_song_rows.push_back(row);
+        int n = song_library_scan(data.c_str(), pool, found.data(), (int)found.size());
+        auto &rows = g_song_rows[pool];
+        rows.clear();
+        for (int i = 0; i < n; i++)
+        {
+            SongRow row{};
+            row.entry = found[i];
+            if (!song_read_tags(found[i].path, &row.tags))
+                snprintf(row.tags.title, sizeof row.tags.title, "(cannot read)");
+            rows.push_back(row);
+        }
     }
     g_songs_scanned = true;
 }
 
-static void songs_save()
+static void songs_save(SongPool pool)
 {
     std::string data = pcui::folder_path(pcui::Folder::Data);
     std::vector<SongEntry> entries;
-    for (auto &row : g_song_rows)
+    for (auto &row : g_song_rows[pool])
         entries.push_back(row.entry);
-    g_songs_status = song_library_save(data.c_str(), entries.data(), (int)entries.size())
+    g_songs_status = song_library_save(data.c_str(), pool, entries.data(), (int)entries.size())
                          ? "Saved. The game uses it the next time it starts."
                          : "Could not save the song choices.";
 }
@@ -2158,7 +2162,7 @@ static void bb_list_profiles()
     for (auto &e : std::filesystem::directory_iterator(std::filesystem::u8path(bb_dir()), ec))
     {
         std::string name = pcui::path_utf8(e.path().filename());
-        if (name.size() > 4 && name.compare(name.size() - 4, 4, ".txt") == 0 && name != "library.txt")
+        if (name.size() > 4 && name.compare(name.size() - 4, 4, ".txt") == 0 && name != "library.txt" && name != "stage-library.txt")
             g_bb_profiles.push_back(name.substr(0, name.size() - 4));
     }
     std::sort(g_bb_profiles.begin(), g_bb_profiles.end());
@@ -2312,71 +2316,73 @@ static void page_beatbox()
         ImGui::TextDisabled("%s", g_bb_status.c_str());
 }
 
-static void page_songs(UiMode mode)
+static bool choose_blazin_cue(SongEntry &entry)
 {
-    float scale = ImGui::GetStyle().FontScaleMain;
-    ImGui::SeparatorText("Songs");
-    settings_group("songs", {"restored", "custom"});
-    ImGui::TextWrapped("Your own music plays like the game's soundtrack: in the Beatbox, in the menus with the song "
-                       "banner, and in fights. Put MP3, FLAC, Ogg or WAV files in the songs folder (subfolders are "
-                       "fine), or add folders below. The first start after adding a song converts it, a few seconds a "
-                       "song.");
-    char folder[SONG_LIBRARY_PATH];
-    song_library_folder(pcui::folder_path(pcui::Folder::Data).c_str(), folder, sizeof folder);
-    if (ImGui::Button("Open songs folder"))
-        pcui::open_path(folder);
-    ui_target("songs.open_folder");
-    ImGui::SameLine();
-    if (ImGui::Button("Copy its path"))
-        pcui::copy_text(folder);
-    ui_target("songs.copy_folder");
-    ImGui::SameLine();
-    if (ImGui::Button("Look for songs again") || !g_songs_scanned)
-    {
-        songs_scan();
-        g_bb_loaded = false;
-    }
-    ui_target("songs.rescan");
-    settings_group("songs", {"folders"});
-    ImGui::SeparatorText("Shortcuts");
-    ImGui::TextWrapped("Skip to the next song, or play the current one from its start, in the menus and in fights. "
-                       "On a pad, hold the right stick in and press the D-pad (the game sees the D-pad press too).");
-    settings_group("songs", {"skip_pad", "restart_pad", "skip_key", "restart_key"});
-
-    int on = 0;
-    for (auto &row : g_song_rows)
-        on += row.entry.on;
-    ImGui::SeparatorText("Your songs");
-    {
-        // The two limits, where they cannot be missed.
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.2f, 1));
-        ImGui::BulletText("Up to 27 of your own songs in the game (next to its own 33).");
-        ImGui::BulletText("Up to 35 songs switched on in the Beatbox at once.");
-        ImGui::PopStyleColor();
-    }
-    ImGui::TextWrapped("Interactive (experimental) builds a song on a licensed song's arrangement: in fights it "
-                       "switches between the song and filtered versions of it as the fight goes.");
-    if (g_song_rows.empty())
-        ImGui::TextDisabled("No music files found yet.");
-    if (!g_song_rows.empty())
-    ImGui::Text("%d file(s) found, %d chosen for the game%s", (int)g_song_rows.size(), on,
-                on > SONG_LIBRARY_ROOM ? " (the first 27 are used)" : "");
-    if (mode != UI_LAUNCHER)
-        ImGui::TextDisabled("Changes apply the next time the game starts.");
+    size_t count = 0;
+    const SongRetailCue *retail = song_retail_cues(&count);
+    std::string active = entry.cue[0] ? entry.cue : std::string("r:") + retail[0].id;
+    const char *selected = entry.cue[0] ? "Unavailable (using retail default)" : retail[0].label;
+    for (size_t i = 0; i < count; i++)
+        if (active == std::string("r:") + retail[i].id) selected = retail[i].label;
+    for (const auto &row : g_song_rows[SONG_BLAZIN])
+        if (active == std::string("c:") + row.entry.id) selected = row.tags.title;
+    ImGui::SetNextItemWidth(-1);
     bool changed = false;
-    if (!g_song_rows.empty() && ImGui::BeginTable("songs", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_Resizable |
-                                          ImGuiTableFlags_SizingStretchProp))
+    if (ImGui::BeginCombo("##blazin", selected))
+    {
+        ImGui::SeparatorText("Retail cues");
+        for (size_t i = 0; i < count; i++)
+        {
+            std::string key = std::string("r:") + retail[i].id;
+            if (ImGui::Selectable(retail[i].label, key == active))
+            {
+                snprintf(entry.cue, sizeof entry.cue, "%s", key.c_str());
+                changed = true;
+            }
+        }
+        if (!g_song_rows[SONG_BLAZIN].empty())
+            ImGui::SeparatorText("Your cues");
+        for (const auto &row : g_song_rows[SONG_BLAZIN])
+        {
+            std::string key = std::string("c:") + row.entry.id;
+            const std::string label = std::string(row.tags.title) + " - " + row.tags.artist + "##" + key;
+            if (ImGui::Selectable(label.c_str(), key == active))
+            {
+                snprintf(entry.cue, sizeof entry.cue, "%s", key.c_str());
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ui_target(("songs.blazin." + std::string(entry.id)).c_str());
+    return changed;
+}
+
+static void song_pool_table(SongPool pool)
+{
+    auto &rows = g_song_rows[pool];
+    if (rows.empty())
+    {
+        ImGui::TextDisabled("No music files found.");
+        return;
+    }
+    const bool stage = pool == SONG_STAGE;
+    float scale = ImGui::GetStyle().FontScaleMain;
+    int room = stage ? SONG_STAGE_ROOM : SONG_LIBRARY_ROOM;
+    bool changed = false;
+    ImGui::PushID((int)pool);
+    if (ImGui::BeginTable("songs", stage ? 4 : 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
+                         ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp))
     {
         ImGui::TableSetupColumn("In game", ImGuiTableColumnFlags_WidthFixed, 70 * scale);
         ImGui::TableSetupColumn("Song");
         ImGui::TableSetupColumn("Artist");
-        ImGui::TableSetupColumn("Plays", ImGuiTableColumnFlags_WidthFixed, 190 * scale);
+        if (stage) ImGui::TableSetupColumn("Blazin’ loop");
         ImGui::TableHeadersRow();
         int used = 0;
-        for (size_t i = 0; i < g_song_rows.size(); i++)
+        for (auto &row : rows)
         {
-            SongRow &row = g_song_rows[i];
-            ImGui::PushID((int)i);
+            ImGui::PushID(row.entry.id);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             bool in_game = row.entry.on != 0;
@@ -2386,35 +2392,67 @@ static void page_songs(UiMode mode)
                 changed = true;
             }
             ui_target(("songs.on." + std::string(row.entry.id)).c_str());
-            if (row.entry.on)
-                used++;
+            used += row.entry.on;
             ImGui::TableNextColumn();
-            if (row.entry.on && used > SONG_LIBRARY_ROOM)
-                ImGui::TextDisabled("%s (no room)", row.tags.title);
-            else
-                ImGui::TextUnformatted(row.tags.title);
+            if (row.entry.on && used > room) ImGui::TextDisabled("%s (no room)", row.tags.title);
+            else ImGui::TextUnformatted(row.tags.title);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s\nAlbum: %s", row.entry.path, row.tags.album);
+                ImGui::SetTooltip("%s\\nAlbum: %s", row.entry.path, row.tags.album);
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(row.tags.artist);
-            ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-1);
-            int interactive = row.entry.interactive;
-            const char *modes[] = {"Straight", "Interactive (experimental)"};
-            if (ImGui::Combo("##mode", &interactive, modes, 2))
+            if (stage)
             {
-                row.entry.interactive = interactive;
-                changed = true;
+                ImGui::TableNextColumn();
+                changed |= choose_blazin_cue(row.entry);
             }
-            ui_target(("songs.mode." + std::string(row.entry.id)).c_str());
             ImGui::PopID();
         }
         ImGui::EndTable();
     }
-    if (changed)
-        songs_save();
+    ImGui::PopID();
+    if (changed) songs_save(pool);
+}
+
+static void page_songs(UiMode mode)
+{
+    ImGui::SeparatorText("Songs");
+    settings_group("songs", {"restored", "custom"});
+    ImGui::TextWrapped("Add MP3, FLAC, Ogg or WAV files. The game converts them the first time it loads them.");
+    std::string data = pcui::folder_path(pcui::Folder::Data);
+    char folder[SONG_LIBRARY_PATH];
+    song_library_folder(data.c_str(), SONG_MENU, folder, sizeof folder);
+    if (ImGui::Button("Open songs folder")) pcui::open_path(folder);
+    ui_target("songs.open_folder");
+    ImGui::SameLine();
+    song_library_folder(data.c_str(), SONG_STAGE, folder, sizeof folder);
+    if (ImGui::Button("Open stage-songs folder")) pcui::open_path(folder);
+    ui_target("songs.open_stage_folder");
+    song_library_folder(data.c_str(), SONG_BLAZIN, folder, sizeof folder);
+    if (ImGui::Button("Open blazin-loops folder")) pcui::open_path(folder);
+    ui_target("songs.open_blazin_folder");
+    ImGui::SameLine();
+    if (ImGui::Button("Look for songs again") || !g_songs_scanned)
+    {
+        songs_scan();
+        g_bb_loaded = false;
+    }
+    ui_target("songs.rescan");
+    if (mode != UI_LAUNCHER)
+        ImGui::TextDisabled("Changes apply the next time the game starts.");
+
+    ImGui::SeparatorText("Menu and Beatbox");
+    settings_group("songs", {"folders"});
+    song_pool_table(SONG_MENU);
+    ImGui::SeparatorText("Stage music");
+    ImGui::TextWrapped("Stage songs play in fights. Choose a retail Blazin’ loop or add your own to blazin-loops. "
+                       "With an empty Stage library, fights use the retail soundtrack.");
+    song_pool_table(SONG_STAGE);
     if (!g_songs_status.empty())
         ImGui::TextDisabled("%s", g_songs_status.c_str());
+
+    ImGui::SeparatorText("Shortcuts");
+    ImGui::TextWrapped("The game also receives the pad buttons you press to skip or restart a song.");
+    settings_group("songs", {"skip_pad", "restart_pad", "skip_key", "restart_key"});
     page_beatbox();
 }
 

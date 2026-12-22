@@ -41,6 +41,9 @@ const char *pc_songs_data_root(void) { return "."; }
 const char *pc_songs_entity_for_rank(uint32_t r) { (void)r; return NULL; }
 const char *pc_songs_id_for_rank(uint32_t r) { (void)r; return NULL; }
 const char *pc_songs_label_for_rank(uint32_t r) { (void)r; return NULL; }
+int pc_songs_stage_count(void) { return 0; }
+const char *pc_songs_stage_field(int i, int f) { (void)i; (void)f; return NULL; }
+int pc_songs_is_menu_custom(const char *entity) { (void)entity; return 0; }
 
 static uint32_t text_at = 0x00200000u;
 static uint32_t put(const char *s)

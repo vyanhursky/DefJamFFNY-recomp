@@ -1,58 +1,38 @@
 # Custom songs
 
-Your own music plays in the game like its soundtrack: in the **Beatbox** jukebox, in the menus
-(with the song banner in the corner), on the playlist in fights. The port ships no music; you add
-your own files, and they never leave your computer.
+Open **Songs** in the launcher's Advanced view. Add MP3, FLAC, Ogg Vorbis or WAV files to the
+appropriate folder inside your data folder. Subfolders work in each library.
 
-## Adding songs
+| Folder | Where it plays |
+| --- | --- |
+| `songs` | Main menu, Crib and Beatbox. Menu tracks play their original mix in order. |
+| `stage-songs` | Fights. Use the mix you want to hear during the match. |
+| `blazin-loops` | Custom loops that you can assign to individual Stage songs. |
 
-1. Put music files in the **songs** folder of the data folder (`<data>/songs`; subfolders are
-   fine), or list other folders in `[songs] folders` in `settings.ini`, separated by semicolons.
-   Formats: **MP3, FLAC, Ogg Vorbis, WAV**.
-2. Start the game. The first start after adding a song converts it into the game's own format
-   (a few seconds a song; the copies go in `<data>/cache/songs`). Later starts reuse them until the
-   file changes.
-3. Open **Beatbox** from the main menu: your songs are in the list, on, after the game's own.
+Your existing files and Beatbox choices carry over to the menu library. If you want a track in
+both libraries, add a copy to each folder. The optional `[songs] folders` setting still adds
+folders to the menu library. Files are converted when the game starts and cached in
+`<data>/cache/songs`. The title, artist and album come from tags or the file name.
 
-The title, artist and album come from the file's tags; without tags, from the file name
-(`Artist - Title.mp3`) and its folder (the album). Names shown in the game use plain ASCII.
-Common Latin accents are removed, punctuation is simplified, and other unsupported characters
-appear as `?` to fit the game's font.
+## Stage songs and Blazin’
 
-## The Songs page
+A Stage song needs one audio file. Choose its cue under **Blazin’ loop** in the launcher's Stage
+music list. Each Stage song starts with a retail cue selected. The list offers one choice for
+each byte-distinct retail cue, identified by the songs that use it. To supply your own cue, add
+its file to `blazin-loops`, select **Look for songs again**, then choose the file in the Stage
+song's cue picker. Multiple Stage songs can use the same cue. If a cue file goes missing, the
+game uses the retail default until the file is available again.
 
-The launcher's **Songs** tab (Advanced) lists every music file it finds, with its title and
-artist. **In game** chooses which songs the game takes (the first 27 ticked; the rest show "no
-room"), **Plays** chooses how each one plays, **Open songs folder** opens `<data>/songs`, and
-**More song folders** adds folders. The choices are kept in `<data>/song-state/library.txt` and
-apply the next time the game starts. The restored song and your own songs can each be turned off
-there too.
+When the first fighter activates Blazin’, the game starts the cue and holds the Stage song's
+place. When the last fighter leaves Blazin’, it replays the interrupted segment and continues
+with the Stage track. Fight-intro and Blazin’ exit cues still play. Loading-screen music is
+silent, with stage music prepared during the load.
 
-## How many
-
-The game holds **60 songs**: its own 32, "Holler If Ya Hear Me" (a song cut from the release,
-restored) and **27 of yours**. Past 27 the rest are left out; the log names them. At most **35
-songs can be on** in the Beatbox at once (the game's playlist holds 36: playing a song that is
-off is the way to the 36th); a song you tick past that stays off.
-
-The game's own songs always stay: Story fights choose some of them by name (an opponent's song
-plays first), so they cannot make room.
-
-## How they play
-
-Both modes play your song from start to end, in the menus and in fights. In a fight the game
-jumps between parts of its music as the fight goes (the start, Blazin, knock-downs); with your
-songs it keeps the place instead, so the song carries on where it was. A song that ends during a
-fight starts again from the top.
-
-**Straight** (the default): your song as it is, no filter.
-
-**Interactive (experimental)**: the same, but the game switches your song between versions as
-the fight goes (as it is, muffled, heavy on the bass, bright), every few seconds at most, without
-losing its place. Which version plays when is the game's choice; try it and see.
-
-The short clips the game plays on loading screens and as a fight starts are still the template
-song's own (an instrumental for Straight, "Holler If Ya Hear Me" for Interactive).
+Battle uses the custom Stage library when it has playable entries. Story preserves the
+opponent-specific tracks and follows with your Stage library. An empty Stage library uses the
+retail fight playlist. The game admits up to 32 custom Stage tracks. Beatbox has its own limit
+of 60 tracks, usually room for 27 custom songs alongside the stock soundtrack and Holler, with
+up to 35 switched on at once.
 
 ## Next song, song from the start
 
@@ -66,7 +46,7 @@ Any song, the game's or yours, in the menus and in fights:
 The game does not use the stick clicks, so holding R3 changes nothing else; the D-pad press does
 reach the game as well (in a menu it moves the cursor one step). The shortcuts act as the game
 does when a song ends, so the song banner shows the new song. In a Story fight, "next song" moves
-on from the opponent's own song to your Beatbox list. Change or turn them off on the launcher's
+on from the opponent's own song to the applicable fight playlist. Change or turn them off on the launcher's
 Songs page (Shortcuts) or in [`[songs]`](settings-reference.md).
 
 Settings: [`[songs]`](settings-reference.md). How it works: [research notes](research/custom-songs.md).
