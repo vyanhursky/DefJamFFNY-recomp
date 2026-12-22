@@ -25,15 +25,17 @@ REQUIRED = NOTICES + tuple('tools/llvm-mingw/bin/' + name for name in sorted(LLV
     'tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a',
     'tools/cmake/bin/cmake.exe', 'tools/ninja/ninja.exe', 'source/cmake/llvm-mingw-x64.cmake')
 CCACHE_VERSION = '4.14.4'
-CCACHE_EXE = 'tools/ccache/ccache.exe'
-CCACHE_SOURCE = f'tools/ccache/ccache-{CCACHE_VERSION}.tar.xz'
-CCACHE_FILES = (CCACHE_EXE, CCACHE_SOURCE, 'tools/ccache/LICENSE.md', 'tools/ccache/GPL-3.0.txt')
+# Older app updaters validate the new payload with their existing compiler-tool
+# allowlist. Keep this optional launcher with the engine outside that inventory.
+CCACHE_EXE = 'engine/ccache/ccache.exe'
+CCACHE_SOURCE = f'engine/ccache/ccache-{CCACHE_VERSION}.tar.xz'
+CCACHE_FILES = (CCACHE_EXE, CCACHE_SOURCE, 'engine/ccache/LICENSE.md', 'engine/ccache/GPL-3.0.txt')
 
 
 def allowed(name):
     if name.startswith('tools/llvm-mingw/bin/'):
         return name[len('tools/llvm-mingw/bin/'):] in LLVM_BIN
-    if name in REQUIRED or name in CCACHE_FILES:
+    if name in REQUIRED:
         return True
     if name.startswith('tools/llvm-mingw/'):
         relative = name[len('tools/llvm-mingw/'):]

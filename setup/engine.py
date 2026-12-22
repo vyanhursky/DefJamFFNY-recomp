@@ -1011,7 +1011,7 @@ class Engine:
         name = windows_contract().CCACHE_EXE
         if name not in self.manifest['files']:
             return None, self.env
-        program = self.version_root / name
+        program = self.payload / name
         env = {key: value for key, value in self.env.items() if not key.upper().startswith('CCACHE_')}
         env.update(CCACHE_CONFIGPATH=os.devnull,
                    CCACHE_DIR=str(self.data / 'cache' / 'compiler'),

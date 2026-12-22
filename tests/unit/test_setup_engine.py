@@ -191,7 +191,7 @@ def test_windows_compiler_cache_uses_local_storage_and_the_payload_toolchain(tmp
     setup.manifest['windows_toolchain'] = {'fingerprint': 'a' * 64}
     path = engine.windows_contract().CCACHE_EXE
     setup.manifest['files'][path] = 'b' * 64
-    program = setup.version_root / path
+    program = setup.payload / path
     program.parent.mkdir(parents=True)
     program.touch()
     setup.env.pop('DEFJAM_DISABLE_COMPILER_CACHE', None)

@@ -197,9 +197,22 @@ def test_only_ccache_can_use_the_inbox_msvcrt_dll(tmp_path, monkeypatch):
     cache.write_bytes(b'synthetic PE input')
     monkeypatch.setattr(assets, 'pe_imports', lambda data: ['msvcrt.dll'])
     assets.check_windows_tool_imports(tmp_path)
+    (tmp_path / 'tools').mkdir()
     (tmp_path / 'tools/other.exe').write_bytes(b'synthetic PE input')
     with pytest.raises(ValueError, match='unapproved library: msvcrt'):
         assets.check_windows_tool_imports(tmp_path)
+
+
+def test_optional_cache_keeps_the_bundled_toolchain_descriptor_compatible(tmp_path, monkeypatch):
+    setup = fixture(tmp_path, monkeypatch)
+    original = setup.manifest['windows_toolchain']
+    for name in contract.CCACHE_FILES:
+        file = setup.payload / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b'synthetic cache bundle file')
+        setup.manifest['files'][name] = engine.digest(file)
+    assert all(name.startswith('engine/') for name in contract.CCACHE_FILES)
+    assert contract.validate(setup.manifest) == original
 
 
 def test_windows_path_budget_accepts_near_limit_and_rejects_oversized_before_staging():

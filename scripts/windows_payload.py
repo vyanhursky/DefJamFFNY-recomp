@@ -40,7 +40,7 @@ def stage_ccache(staging, cache, download, unpack, rules):
         url = f'{base}/{name}'
         download(url, cache / name, sha)
         provenance.append({'url': url, 'sha256': sha})
-    ccache = staging / 'tools/ccache'
+    ccache = (staging / rules.CCACHE_EXE).parent
     ccache.mkdir(parents=True)
     with tempfile.TemporaryDirectory(prefix='ccache-', dir=cache) as scratch:
         scratch = Path(scratch)
