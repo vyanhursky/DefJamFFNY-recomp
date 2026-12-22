@@ -336,10 +336,10 @@ def import_details(op, donor, as_skin, images, speech, components, voice_error, 
         yield 'Voice limit - ' + ', '.join(voice_losses) + '. Keeps the first clips in pack order. Other categories keep all supplied clips.'
     if 'styles' in gameplay:
         names = dict(B='Street Fighting', K='Kickboxing', S='Submissions', W='Wrestling', M='Martial Arts')
-        yield ('Fighting styles - ' + (f'Shares {base}’s styles. Import separately to keep ' if as_skin else '')
+        yield ('Fighting styles - ' + (f"Shares {base}'s styles. Choose Independent fighter to keep " if as_skin else '')
                + ' + '.join(names[x] for x in gameplay['styles']))
     if 'blazins' in gameplay:
-        yield ('Blazin moves - ' + (f'Shares {base}’s moves. Import separately to keep ' if as_skin else '')
+        yield ('Blazin moves - ' + (f"Shares {base}'s moves. Choose Independent fighter to keep " if as_skin else '')
                + 'four retail choices (' + ', '.join(map(str, gameplay['blazins'])) + ')')
     if as_skin and 'stats' in gameplay:
         yield f'Stats change - Outfits share {base}\'s stats. Import as a separate fighter to keep custom stats.'
