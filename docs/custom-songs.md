@@ -30,9 +30,20 @@ silent, with stage music prepared during the load.
 
 Battle uses the custom Stage library when it has playable entries. Story preserves the
 opponent-specific tracks and follows with your Stage library. An empty Stage library uses the
-retail fight playlist. The game admits up to 32 custom Stage tracks. Beatbox has its own limit
-of 60 tracks, usually room for 27 custom songs alongside the stock soundtrack and Holler, with
-up to 35 switched on at once.
+retail fight playlist. Each fight advances the starting point in your Stage library so more
+tracks get heard in short matches.
+
+## Library limits
+
+| Library | Capacity |
+| --- | --- |
+| Menu, Crib and Beatbox | 127 tracks total, including up to 94 custom tracks alongside the 32 stock tracks and restored 2Pac track. All 127 can be enabled at once. |
+| Stage | 256 custom tracks, plus the opponent-specific tracks that open Story fights. |
+| Blazin’ | 4,096 selectable custom cue files. Each Stage track uses one cue, and several tracks can share a cue. |
+
+Existing disabled tracks stay disabled. You can switch them on in Beatbox or in the launcher.
+The first start with a large library can spend more time converting new audio. Later starts
+reuse the converted files in the song cache.
 
 ## Next song, song from the start
 

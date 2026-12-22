@@ -42,6 +42,7 @@
 #include "hooks/scene_launcher.h"
 #include "hooks/dev_module.h"
 #include "hooks/pc_speech_subs.h"
+#include "hooks/pc_songs.h"
 #include "hooks/pc_restart_match.h"
 #include "hooks/pc_startup_trace.h"
 #include "patches/picture.h"
@@ -990,6 +991,23 @@ void sub_00056F50_enter(void)
     if (MEM32(g_esp) == 0x0018201Au)
         defjam_fighter_random_menu(apt, MEM32(g_esp + 16), MEM32(g_esp + 20));
 }
+
+/* APT allocates its text records and deferred resource releases from this
+ * descriptor. A full Beatbox builds two text fields per song in addition to
+ * the front end's labels. In the stock 256-slot pool the last rows ran out of
+ * records in sub_001801A0. Size both arrays before APT allocates them. */
+void sub_00182950_enter(void)
+{
+    enum { STOCK_SLOTS = 256, EXPANDED_SLOTS = 320, OTHER_LABELS = 32 };
+    if (pc_songs_rows() * 2 + OTHER_LABELS <= STOCK_SLOTS) return;
+    uint32_t config = MEM32(g_esp + 0x14);
+    if (MEM32(g_esp) != 0x00069FD8u || config != 0x002EAB78u ||
+        MEM32(config + 4) != STOCK_SLOTS || MEM32(config + 8) != STOCK_SLOTS) return;
+    MEM32(config + 4) = EXPANDED_SLOTS;
+    MEM32(config + 8) = EXPANDED_SLOTS;
+    if (getenv("RECOMP_SONGS_TRACE"))
+        fprintf(stderr, "[SONGS] APT text and release arrays expanded to %u slots\n", (unsigned)EXPANDED_SLOTS);
+}
 /* DynamicLoader's ELF parser: the input descriptor's +0x10 is the raw header,
  * still before section fixup, relocation and vertex-buffer upload. */
 void sub_00109F80_enter(void) {
@@ -1148,16 +1166,27 @@ void sub_0001D000(void)
         g_esp += 4;
         return;
     }
-    sub_0001D000_gen();
+    song_cursor_music_event(sub_0001D000_gen);
+}
+extern void sub_00131E90_gen(void);
+void sub_00131E90(void)
+{
+    uint32_t source = MEM32(g_esp + 4);
+    sub_00131E90_gen();
+    song_cursor_effect_copy(source, g_eax);
 }
 extern void sub_00020D70_gen(void);
-/* With songs added, the shuffled list is the ordered one shuffled on the host: the game's own
- * shuffle keeps 36 songs in a stack array. */
-void sub_00020D70(void) { song_store_build_playlist(song_store_active() ? sub_00020C40_gen : sub_00020D70_gen, 1); }
+void sub_00020D70(void) { song_store_build_playlist(sub_00020D70_gen, 1); }
 extern void sub_0004FD80_gen(void);
 void sub_0004FD80(void) { song_jukebox_build(sub_0004FD80_gen); }
 extern void sub_00050E00_gen(void);
-void sub_00050E00(void) { song_jukebox_enable(sub_00050E00_gen); }
+void sub_00050E00(void) { song_jukebox_edit(sub_00050E00_gen, SONG_JUKEBOX_ENABLE); }
+extern void sub_00051140_gen(void);
+void sub_00051140(void) { song_jukebox_edit(sub_00051140_gen, SONG_JUKEBOX_DISABLE); }
+extern void sub_00050A00_gen(void);
+void sub_00050A00(void) { song_jukebox_edit(sub_00050A00_gen, SONG_JUKEBOX_UP); }
+extern void sub_000505C0_gen(void);
+void sub_000505C0(void) { song_jukebox_edit(sub_000505C0_gen, SONG_JUKEBOX_DOWN); }
 extern void sub_0004EEC0_gen(void);
 void sub_0004EEC0(void) { song_jukebox_play(sub_0004EEC0_gen); }
 /* The music engine's song names: 36 fixed slots in the game, room for every song here
@@ -1172,6 +1201,10 @@ void sub_0003CFF0(void)
     song_store_set_playlist(sub_0003CFF0_gen);
     song_store_playlist_built();
 }
+void sub_0003D060_enter(void) { song_playlist_tick(); }
+void sub_0003CF70_enter(void) { song_playlist_frontend_start(); }
+extern void sub_00049310_gen(void);
+void sub_00049310(void) { song_playlist_frontend_stop(sub_00049310_gen); }
 extern void sub_000D7BF0_gen(void);
 void sub_000D7BF0(void)
 {
