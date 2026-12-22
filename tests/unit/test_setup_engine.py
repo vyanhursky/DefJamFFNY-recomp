@@ -189,10 +189,13 @@ def test_windows_compiler_cache_uses_local_storage_and_the_payload_toolchain(tmp
     setup.windows_bundled = True
     setup.operation = 'update'
     setup.manifest['windows_toolchain'] = {'fingerprint': 'a' * 64}
-    program = tmp_path / 'tools with spaces' / 'ccache.exe'
-    program.parent.mkdir()
+    path = engine.windows_contract().CCACHE_EXE
+    setup.manifest['files'][path] = 'b' * 64
+    program = setup.version_root / path
+    program.parent.mkdir(parents=True)
     program.touch()
-    setup.env.update(DEFJAM_WINDOWS_CCACHE=str(program), CCACHE_REMOTE_STORAGE='file://shared',
+    setup.env.pop('DEFJAM_DISABLE_COMPILER_CACHE', None)
+    setup.env.update(CCACHE_REMOTE_STORAGE='file://shared',
                      CCACHE_SLOPPINESS='system_headers', CCACHE_DISABLE='1')
     stats = setup.version_root / 'compiler-cache.stats'
     stats.write_text('previous attempt')
@@ -209,19 +212,51 @@ def test_windows_compiler_cache_uses_local_storage_and_the_payload_toolchain(tmp
     assert not {'CCACHE_REMOTE_STORAGE', 'CCACHE_SLOPPINESS', 'CCACHE_DISABLE'} & env.keys()
 
 
-@pytest.mark.parametrize('bundled,operation,requested', [
-    (True, 'update', ''),
-    (True, 'rebuild', 'not-used.exe'),
-    (True, 'downgrade', 'not-used.exe'),
-    (False, 'update', 'not-used.exe'),
+@pytest.mark.parametrize('bundled,operation,inventoried,disabled', [
+    (True, 'update', False, False),
+    (True, 'update', True, True),
+    (True, 'rebuild', True, False),
+    (True, 'downgrade', True, False),
+    (False, 'update', True, False),
 ])
 def test_windows_compiler_cache_bypasses_clean_operations_and_other_toolchains(
-        tmp_path, bundled, operation, requested):
+        tmp_path, bundled, operation, inventoried, disabled):
     setup = installer(tmp_path)
     setup.windows_bundled = bundled
     setup.operation = operation
-    setup.env['DEFJAM_WINDOWS_CCACHE'] = requested
+    if inventoried:
+        setup.manifest['files'][engine.windows_contract().CCACHE_EXE] = 'b' * 64
+    setup.env['DEFJAM_DISABLE_COMPILER_CACHE'] = '1' if disabled else '0'
     assert setup.windows_compiler_cache() == (None, setup.env)
+
+
+@pytest.mark.parametrize('code', [4, 6])
+def test_cached_compile_retries_once_without_cache_and_leaves_cancellation_alone(tmp_path, monkeypatch, code):
+    setup = installer(tmp_path)
+    setup.windows_bundled = True
+    launcher = tmp_path / 'ccache.exe'
+    cache_env = {**setup.env, 'CCACHE_STATSLOG': str(tmp_path / 'stats')}
+    monkeypatch.setattr(setup, 'windows_compiler_cache', lambda: (launcher, cache_env))
+    commands = []
+
+    def run(argv, *, cwd, env):
+        commands.append((argv, env))
+        if '--build' in argv and env is cache_env:
+            raise engine.SetupError('failed cached compile or cancellation', code)
+
+    monkeypatch.setattr(setup, 'run', run)
+    if code == 6:
+        with pytest.raises(engine.SetupError) as error:
+            setup.build_game([])
+        assert error.value.code == 6
+        assert len(commands) == 2
+    else:
+        setup.build_game([])
+        assert len(commands) == 4
+        (configure, configure_env), (build, build_env) = commands[-2:]
+        assert '-DDEFJAM_COMPILER_CACHE=' in configure and '--fresh' in configure
+        assert '--clean-first' in build
+        assert configure_env is build_env is setup.env
 
 
 def test_cancellation_prevents_a_new_stage(tmp_path):

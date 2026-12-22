@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -61,7 +62,8 @@ def make_fixture(base, target, version, contract):
         name=preset, generator='Ninja', binaryDir='${sourceDir}/build/' + preset,
         cacheVariables={'CMAKE_BUILD_TYPE': 'RelWithDebInfo'})], buildPresets=[dict(name=preset, configurePreset=preset)])))
     (source / 'CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.20)\nproject(setup_marker C)\n'
-        'add_executable(defjam_recomp marker.c)\n'
+        'set(CMAKE_C_COMPILER_LAUNCHER "${DEFJAM_COMPILER_CACHE}")\n'
+        'add_executable(defjam_recomp marker.c shared.c)\n'
         'file(TO_CMAKE_PATH "$ENV{DJQUAL_SIGNAL}" _signal)\n'
         'if("$ENV{DJQUAL_PHASE}" STREQUAL "configure")\n'
         ' file(WRITE "${_signal}" "configure")\n'
@@ -71,9 +73,15 @@ def make_fixture(base, target, version, contract):
         '   COMMAND "${CMAKE_COMMAND}" -E sleep 30)\n'
         ' add_dependencies(defjam_recomp qualification_pause)\n'
         'endif()\n')
+    header_value = 100 + int(version.rsplit('.', 1)[1])
+    (source / 'marker.h').write_text(f'#define MARKER {header_value}\n', encoding='utf-8')
+    (source / 'shared.c').write_text(
+        '#include "marker.h"\nint cached_marker(void) { return MARKER; }\n', encoding='utf-8')
     (source / 'marker.c').write_text(
         '#include <windows.h>\n#include <stdio.h>\n#include <stdlib.h>\n'
-        'int main(void) { if(getenv("DJQUAL_SLEEP")){Sleep(60000);return 0;}\n'
+        'int cached_marker(void);\n'
+        f'int main(void) {{ if (cached_marker() != {header_value}) return 4;\n'
+        ' if(getenv("DJQUAL_SLEEP")){Sleep(60000);return 0;}\n'
         ' char path[4096]; const char *data=getenv("DEFJAM_DATA"); if(!data)return 2;\n'
         ' snprintf(path,sizeof(path),"%s/launcher-marker.txt",data); FILE *f=fopen(path,"w"); if(!f)return 3;\n'
         ' fprintf(f,"' + version + '\\n"); fclose(f); return 0; }\n', encoding='utf-8')
@@ -131,7 +139,8 @@ def main():
     def run(label, argv, expected=0):
         started = time.monotonic()
         with (work / (label + '.out')).open('w', encoding='utf-8') as out:
-            completed = subprocess.run(argv, stdout=out, stderr=subprocess.STDOUT, timeout=600)
+            completed = subprocess.run([*argv, '--log', work / (label + '.log')],
+                                       stdout=out, stderr=subprocess.STDOUT, timeout=600)
         reports.append(dict(case=label, exit_code=completed.returncode, expected=expected,
                             seconds=round(time.monotonic() - started, 2)))
         save()
@@ -157,8 +166,46 @@ def main():
         env['DEFJAM_DATA'] = str(data)
         subprocess.run([receipt['executable']], check=True, env=env, timeout=30)
         assert (data / 'launcher-marker.txt').read_text().strip() == expected
+        trace = (work / (label + '.log')).read_text(encoding='utf-8')
+        if label in ('install', 'update', 'repair-missing-output'):
+            assert 'Cacheable calls:' in trace, label
+            if label == 'repair-missing-output':
+                assert re.search(r'Hits:\s+[1-9]\d*\s*/', trace), label
+        else:
+            assert 'Cacheable calls:' not in trace and '-DDEFJAM_COMPILER_CACHE=' in trace, label
         reports[-1].update(version=expected, compiler_identity=identity.read_text(), native_marker=True)
         save()
+        if label == 'update':
+            # Change the verified toolchain inventory with both game sources held fixed.
+            bundle = json.loads((b / 'manifest.json').read_text())
+            notice = 'tools/ninja/COPYING'
+            (b / notice).write_bytes((b / notice).read_bytes() + b'\nSynthetic toolchain revision\n')
+            bundle['files'][notice] = inventory_file(b / notice)
+            bundle['windows_toolchain'] = contract.descriptor(bundle['files'])
+            (b / 'manifest.json').write_text(json.dumps(bundle), encoding='utf-8')
+            run('cache-toolchain-invalidation', command(b, 'repair'))
+            trace = (work / 'cache-toolchain-invalidation.log').read_text(encoding='utf-8')
+            assert re.search(r'Hits:\s+0\s*/\s*2\b', trace)
+            assert re.search(r'Misses:\s+2\s*/\s*2\b', trace)
+            reports[-1]['compiler_cache_misses'] = 2
+            save()
+    # Break only ccache's temporary storage after primary cache setup can succeed.
+    cache_temp = data / 'cache/compiler/tmp'
+    saved_temp = work / 'cache-tmp-saved'
+    cache_temp.rename(saved_temp)
+    try:
+        cache_temp.touch()
+        run('cache-build-fallback', command(a, 'repair'))
+        trace = (work / 'cache-build-fallback.log').read_text(encoding='utf-8')
+        assert 'Cached build failed; retrying once' in trace
+        assert '--fresh' in trace and '--clean-first' in trace
+        receipt = json.loads((app / 'installed.json').read_text())
+        assert receipt['version'] == '0.0.1' and Path(receipt['executable']).is_file()
+        reports[-1]['uncached_fallback'] = True
+        save()
+    finally:
+        cache_temp.unlink(missing_ok=True)
+        saved_temp.rename(cache_temp)
     # These are real cancellation and inventory failures at the standalone boundary.
     cancel = work / 'cancel'
     cancel.touch()
@@ -181,7 +228,7 @@ def main():
         env = os.environ.copy()
         env.update(DJQUAL_PHASE=phase, DJQUAL_SIGNAL=str(signal))
         with (work / ('cancel-' + phase + '.out')).open('w', encoding='utf-8') as out:
-            child = subprocess.Popen(command(a, 'rebuild') + ['--cancel-file', str(cancel)],
+            child = subprocess.Popen(command(a, 'repair') + ['--cancel-file', str(cancel)],
                                      stdout=out, stderr=subprocess.STDOUT, env=env)
             try:
                 deadline = time.monotonic() + 120
@@ -199,6 +246,9 @@ def main():
         unchanged()
         reports.append(dict(case='cancel-during-' + phase, exit_code=6, preserved_receipt=True))
         save()
+    run('retry-cancelled-cache-build', command(a, 'repair'))
+    assert 'Cacheable calls:' in (work / 'retry-cancelled-cache-build.log').read_text(encoding='utf-8')
+    before = (app / 'installed.json').read_bytes()
     # A real running executable at the installed path is caught before staging.
     receipt = json.loads((app / 'installed.json').read_text())
     env = os.environ.copy()

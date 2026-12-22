@@ -19,6 +19,8 @@ ARCHIVES = (
 )
 NINJA_NOTICE = ('https://raw.githubusercontent.com/ninja-build/ninja/v1.11.1/COPYING',
                 'eb7e9ab9690124c5c9f42bdc81383d886a3dede26345b6ed15bbad7caf81f7ea')
+CCACHE_BINARY_SHA = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
+CCACHE_SOURCE_SHA = '0f07db5da857f9aec867069799f643c8c44f11318521bfcaeb5633159f57310b'
 
 
 def contract():
@@ -26,6 +28,29 @@ def contract():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def stage_ccache(staging, cache, download, unpack, rules):
+    version = rules.CCACHE_VERSION
+    base = f'https://github.com/ccache/ccache/releases/download/v{version}'
+    binary_name = f'ccache-{version}-windows-x86_64.zip'
+    source_name = Path(rules.CCACHE_SOURCE).name
+    provenance = []
+    for name, sha in ((binary_name, CCACHE_BINARY_SHA), (source_name, CCACHE_SOURCE_SHA)):
+        url = f'{base}/{name}'
+        download(url, cache / name, sha)
+        provenance.append({'url': url, 'sha256': sha})
+    ccache = staging / 'tools/ccache'
+    ccache.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(prefix='ccache-', dir=cache) as scratch:
+        scratch = Path(scratch)
+        unpack(cache / binary_name, scratch / 'binary')
+        unpack(cache / source_name, scratch / 'source')
+        for name in ('ccache.exe', 'LICENSE.md'):
+            shutil.copyfile(scratch / 'binary' / Path(binary_name).stem / name, ccache / name)
+        shutil.copyfile(scratch / 'source' / f'ccache-{version}' / 'GPL-3.0.txt', ccache / 'GPL-3.0.txt')
+    shutil.copyfile(cache / source_name, staging / rules.CCACHE_SOURCE)
+    return provenance
 
 
 def stage(staging, cache, download, unpack):
@@ -50,7 +75,8 @@ def stage(staging, cache, download, unpack):
     download(NINJA_NOTICE[0], notice, NINJA_NOTICE[1])
     shutil.copyfile(notice, staging / 'tools/ninja/COPYING')
     provenance.append({'url': NINJA_NOTICE[0], 'sha256': NINJA_NOTICE[1]})
-    for name in rules.REQUIRED:
+    provenance.extend(stage_ccache(staging, cache, download, unpack, rules))
+    for name in (*rules.REQUIRED, *rules.CCACHE_FILES):
         if not (staging / name).is_file():
             raise ValueError('Staged Windows toolchain is incomplete: ' + name)
     return provenance

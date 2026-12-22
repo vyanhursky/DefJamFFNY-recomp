@@ -102,7 +102,7 @@ def test_declared_bundle_never_silently_falls_back_to_host(tmp_path, monkeypatch
         setup.toolchain()
 
 
-@pytest.mark.parametrize('mutation', ['missing-notice', 'unexpected-tool', 'fingerprint'])
+@pytest.mark.parametrize('mutation', ['missing-notice', 'unexpected-tool', 'fingerprint', 'incomplete-cache'])
 def test_payload_contract_rejects_incomplete_or_expanded_bundle(tmp_path, monkeypatch, mutation):
     setup = fixture(tmp_path, monkeypatch)
     manifest = setup.manifest
@@ -116,6 +116,12 @@ def test_payload_contract_rejects_incomplete_or_expanded_bundle(tmp_path, monkey
         (setup.payload / name).parent.mkdir(parents=True, exist_ok=True)
         (setup.payload / name).write_bytes(b'not allowed')
         manifest['files'][name] = engine.digest(setup.payload / name)
+        manifest['windows_toolchain'] = contract.descriptor(manifest['files'])
+    elif mutation == 'incomplete-cache':
+        target = setup.payload / contract.CCACHE_EXE
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b'synthetic cache launcher')
+        manifest['files'][contract.CCACHE_EXE] = engine.digest(target)
         manifest['windows_toolchain'] = contract.descriptor(manifest['files'])
     else:
         manifest['windows_toolchain']['fingerprint'] = '0'*64
@@ -182,6 +188,18 @@ def test_tool_import_audit_accepts_the_included_dll_with_original_filename_case(
     (folder / 'libLLVM-23.dll').write_bytes(b'synthetic PE input')
     monkeypatch.setattr(assets, 'pe_imports', lambda data: ['libllvm-23.dll'])
     assets.check_windows_tool_imports(tmp_path)
+
+
+def test_only_ccache_can_use_the_inbox_msvcrt_dll(tmp_path, monkeypatch):
+    assets = load('bundled_setup_assets_ccache', ROOT / 'scripts/check-setup-assets.py')
+    cache = tmp_path / contract.CCACHE_EXE
+    cache.parent.mkdir(parents=True)
+    cache.write_bytes(b'synthetic PE input')
+    monkeypatch.setattr(assets, 'pe_imports', lambda data: ['msvcrt.dll'])
+    assets.check_windows_tool_imports(tmp_path)
+    (tmp_path / 'tools/other.exe').write_bytes(b'synthetic PE input')
+    with pytest.raises(ValueError, match='unapproved library: msvcrt'):
+        assets.check_windows_tool_imports(tmp_path)
 
 
 def test_windows_path_budget_accepts_near_limit_and_rejects_oversized_before_staging():
