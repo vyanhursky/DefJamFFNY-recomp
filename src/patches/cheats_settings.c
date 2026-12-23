@@ -8,8 +8,8 @@ static const char *const k_sizes[] = { "normal", "giant", "tiny", NULL };
 size_t cheats_settings(RecompSetting *out, size_t max)
 {
     size_t n = 0;
-    if (max < 9) return 0;
-    memset(out, 0, sizeof(*out) * 9);
+    if (max < 10) return 0;
+    memset(out, 0, sizeof(*out) * 10);
 #define ADD(...) do { RecompSetting s_ = { __VA_ARGS__ }; out[n++] = s_; } while (0)
     ADD("cheats", "infinite_health", RECOMP_SETTING_ENUM, 0, 0, 0, k_targets, "RECOMP_CHEAT_INFINITE_HEALTH", 0,
         "Cheat: fighters who lose no health. Player 1 is the first fighter on a pad or the keyboard; every player "
@@ -36,6 +36,10 @@ size_t cheats_settings(RecompSetting *out, size_t max)
         "Randomize CPU fighters in venue matches when starting Story with a new User ID. Each campaign keeps its seed and roster.");
     ADD("cheats", "story_randomizer_all", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, "RECOMP_STORY_RANDOMIZER_ALL", 0,
         "Also randomize playable Story and girlfriend fights associated with cutscenes. Requires Story Randomizer.");
+    ADD("cheats", "story_randomizer_native_scaling", RECOMP_SETTING_BOOL, 1, 0, 0, NULL,
+        "RECOMP_STORY_RANDOMIZER_NATIVE_SCALING", 0,
+        "Use the original Story opponent's combat stats for the randomized CPU. Story mode balances early fights "
+        "with lower opponent stats. Randomized fights can be much harder with this setting disabled.");
 #undef ADD
     return n;
 }

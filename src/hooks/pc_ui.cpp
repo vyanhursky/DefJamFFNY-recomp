@@ -305,6 +305,7 @@ static const char *friendly(const char *section, const char *key)
         {"cheats", "story_hero", "Play Story fights as"},
         {"cheats", "story_randomizer", "Story Randomizer (Experimental)"},
         {"cheats", "story_randomizer_all", "Randomize Everything"},
+        {"cheats", "story_randomizer_native_scaling", "Enable native difficulty scaling for Randomizer"},
     };
     for (const Label &l : labels)
         if (!strcmp(l.section, section) && !strcmp(l.key, key)) return l.text;
@@ -2629,8 +2630,12 @@ static void page_cheats(UiMode mode)
         setting_widget(find("cheats", "story_randomizer_all"));
         ImGui::EndDisabled();
         ImGui::TextWrapped("Create a new User ID in Story to use the randomizer. The campaign keeps its seed, "
-                           "settings and enabled fighter roster. Randomize Everything includes major Story "
+                           "randomization mode and enabled fighter roster. Randomize Everything includes major Story "
                            "and girlfriend fights.");
+        setting_widget(find("cheats", "story_randomizer_native_scaling"));
+        ImGui::TextWrapped("Story mode gives early opponents a stat handicap to balance fights against a new fighter. "
+                           "Randomized fights can be much harder with this option disabled. Changes apply to the next "
+                           "fight in new and existing randomized campaigns.");
     }
 
     ImGui::SeparatorText("Story profile");
