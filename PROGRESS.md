@@ -8,7 +8,9 @@
 
 ## 0. Status at a glance
 
-- v1.3.4 candidate: draft [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 and fixes the Windows startup movie stalls. Toolkit `e9ae7ec`. The PR retains the original qualification alongside the fix validation. D543–D547.
+- v1.4.0-beta.1: published [prerelease](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1) at `7498d683` with toolkit `446b9ef`. [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates all 16 queued PRs. Windows passed 17/17 regression checks, eight live feature probes and the packaged install, update and Repair. macOS, Linux and player playtests precede stable promotion.
+
+- v1.3.4: [stable/Latest](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.3.4) at `8c6033b5` with toolkit `e9ae7ec`. [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 and fixes the Windows startup movie stalls. D543–D547.
 
 - v1.3.3: ✅ published stable/Latest at 2026-12-17T06:13:29Z, tag at `97f2ba6`, toolkit `05b7e6d`. All 14 milestone feature PRs landed via #371. Mac 21/21. Windows 14/17 initially and 17/17 across retries. Steam Deck 19/21 initially and 20/21 across retries, with stock replay #98 still open. Fresh install and Clean Update passed on all three platforms. Source release 49987589113 41/41. Nine verified app assets. D541–D542.
 
@@ -753,6 +755,8 @@ Run-log citations from retired status/planning prose remain protected by
 | D580 | 2026-12-22 | Switch Player 1's simulation control live (#393) | The controller and its existing menu assignments stay available while the CPU fights. |
 | D581 | 2026-12-22 | Qualify v1.4.0 on a release branch and publish a beta before stable promotion. | Vlad requested Windows qualification before the beta, followed by macOS, Linux and player playtesting. The tag workflow accepts the matching release branch for prereleases and still requires main ancestry for stable tags. |
 | D582 | 2026-12-22 | Pin the v1.4.0 toolkit to `446b9ef`. | The two #349 audio commits sit on top of the released v1.3.4 Windows NV2A startup fix. All 12 native Windows audio fixtures passed. |
+| D583 | 2026-12-22 | Preserve the Windows regression evidence across the bundled Python fix in `7498d683`. | The fixed generator compiled an identical header with the installed app's Python. The focused generator checks and real packaged install, Clean Update and Repair replayed the affected path. |
+| D584 | 2026-12-22 | Publish `v1.4.0-beta.1` for playtesting. | The tag built all three app packages. GitHub canceled the tagged macOS runtime job twice before it ran. Release PR CI passed that job on the identical source tree and toolkit. All nine published assets matched GitHub's SHA-256 digests and the app provenance. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -801,6 +805,8 @@ defjam-recomp/
 - Extracted to `<data>\extracted\` (see `docs/research/disc-layout.md`); `default.xbe` SHA-256 31cc0d11f7c656b1a6f337fdf7d9bbaac9df11c324a2fb881f7eb639d4be00c2; XISO SHA-256 ac70b2be01ca17c812398a21ad325814b9e671ac3df01a90c98a480ea5059ac7
 
 ## 5. Open questions for Vlad
+
+- Run the v1.4.0 beta regression on macOS and Linux and collect owner and player playtest results. Record the qualification in #394 before promoting the release to stable.
 
 - v1.3.3 is published (D542). Keep Steam Deck stock replay #98 and the cold-start signature #331 open. Steam Deck Gaming Mode and physical input/audio plus Windows physical pad/audio remain outside the recorded qualification. Follow-up work is tracked in v1.4.0.
 
@@ -851,13 +857,18 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-21 — D543–D546: merged #382 (`2170c3d`, 39 passing CI checks) and #384 (`3a4f081`, 40 passing CI checks) into `release/v1.3.4` on shared toolkit `05b7e6d`. Combined candidate qualification is in progress.
 - 2026-12-21 — D547: executable-verified Windows controls failed normal startup on both the packaged candidate (`run-20261221-135213.log.err`) and v1.3.3 runtime (`run-20261221-135444.log.err`). The blocking-lock probe passed the normal startup golden in 111 s with 84 one-second intro intervals and no full interval without a new frame (`regress-20261221-140621.txt`). The Windows concurrent interrupt fixture passed. Final-candidate regression and installer qualification follow on toolkit `e9ae7ec`.
 
-- 2026-12-22 — Integrated all 16 open v1.4.0 milestone PR heads on v1.3.4. Included #391 at `8622c209`. The combined toolkit `446b9ef` passed 12/12 native Windows audio fixtures. Candidate qualification is in progress.
+- 2026-12-22 — Integrated all 16 open v1.4.0 milestone PR heads on v1.3.4. Included #391 at `8622c209`. The combined toolkit `446b9ef` passed 12/12 native Windows audio fixtures.
+- 2026-12-22 — Windows stock regression passed 17/17 in 49 minutes with four platform skips (`regress-20261222-170054.txt`). The approved Story visual matched (`regress-20261222-170522.txt`). The bundled Python generator fix produced a byte-identical header. Fresh Install, Clean Update from v1.3.4 and warm Repair passed. The latter two operations preserved seven protected files and Repair hit the compiler cache 425/427 times.
+- 2026-12-22 — All eight Windows live probes passed with byte-identical save restoration (`rc-functional-live.json`). Studio fighters bound to their match slots through native selection calls. Direct3D 11 overlay opened and closed through a virtual SDL pad. A populated cache played the expanded Stage library after the initial cold conversion exceeded the smoke test's time budget. The Windows endpoint used stereo fallback while the six-channel capture passed.
+- 2026-12-22 — Published `v1.4.0-beta.1` at 2026-12-23T00:45:32Z. Candidate CI passed 39/39. The tag workflow passed 38 jobs and built all three app packages. Verified all nine release assets against GitHub before publication.
 
 ## 7. Hand-off
 
 ### v1.4.0 candidate
 
-The release branch integrates the 16 open milestone PRs on v1.3.4 with toolkit `446b9ef`. Native Windows build, full regression, scoped feature tests, and the packaged install, Clean Update and Repair are pending. macOS, Linux and player playtesting follow the beta. The two tracked milestone issues, #247 and #292, remain open.
+The [release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates 16 milestone PRs on v1.3.4 with toolkit `446b9ef`. Windows passed the full `win-x64-release` regression at `8f993bec` using bundled LLVM-MinGW and ccache. The beta tag points to `7498d683`, which adds an isolated-Python import fix and generates the same Random fighter header. The Windows CI game-free app from that tree passed Fresh Install, Clean Update and Warm Repair. Both installed versions reached Press Start.
+
+Windows feature qualification passed all eight live probes and the approved Story visual check. All 39 candidate CI jobs passed. The [tagged workflow](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/51204737149) built the three app packages for the [published beta](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1). It canceled the macOS runtime job twice before execution. The passing [candidate CI result](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/51199674586) covers that job on the same tree `469bef90`. All nine app, checksum and provenance assets were verified after uploading the draft. macOS, Linux and player playtests precede stable promotion. Milestone tracking issues #247 and #292 remain open.
 
 | PR | Integrated head | Change |
 | --- | --- | --- |
