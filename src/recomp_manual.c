@@ -311,6 +311,15 @@ void sub_000C9110(void) {
     defjam_fighter_ai_loaded(self, config);
 }
 
+extern void sub_000C8A30_gen(void);
+void sub_000C8A30(void) {
+    /* C9110 has filled all three CPU attribute rows at this call, with the
+     * AI archive still open. Native 1B0EC0 has yet to initialize CPU health. */
+    if (MEM32(g_esp) == 0x000C9417u)
+        defjam_story_randomizer_ai_stats(g_ebx, g_edi, MEM32(g_esp + 16));
+    sub_000C8A30_gen();
+}
+
 /* Owned motion descriptors and generation boundaries. Real entry points retain
  * direct-call coverage after re-lift; native retail branches remain delegated. */
 extern void sub_0003E170_gen(void);
@@ -555,11 +564,11 @@ void sub_00020270(void)
     /* C1240 holds the Story run module in ESI at this call. The Battle
      * builder is a different caller and never enters the randomizer. */
     if (MEM32(g_esp) == 0x000C18FCu) {
-        changed = defjam_story_randomizer_apply(self, g_esi, fighters, MEM32(g_esp + 16), original);
+        variants = MEM32(g_esp + 28);
+        changed = defjam_story_randomizer_apply(self, g_esi, fighters, MEM32(g_esp + 16), variants, original);
         if (changed) {
             /* A Story outfit number belongs to the authored fighter. Passing
              * it on would also select a different native AI identity. */
-            variants = MEM32(g_esp + 28);
             original_variants = MEM32(variants);
             for (unsigned slot = 0; slot < 4; ++slot)
                 if (changed & (1u << slot))

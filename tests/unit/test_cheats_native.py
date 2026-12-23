@@ -426,13 +426,14 @@ static void test_multiplayer_ko(void)
 
 int main(int argc, char **argv)
 {
-    RecompSetting table[9];
-    size_t n = cheats_settings(table, 9);
+    RecompSetting table[10];
+    size_t n = cheats_settings(table, 10);
     int slot, i;
-    assert(n == 9);
+    assert(n == 10);
     recomp_settings_register(table, n);
     assert(recomp_settings_get("cheats", "story_randomizer", -1) == 0);
     assert(recomp_settings_get("cheats", "story_randomizer_all", -1) == 0);
+    assert(recomp_settings_get("cheats", "story_randomizer_native_scaling", -1) == 1);
     recomp_settings_load(argv[1]);
     cheats_apply_settings();
     for (slot = 0; slot < 4; slot++)

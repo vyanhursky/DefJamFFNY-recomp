@@ -101,7 +101,7 @@ before updating. A missing or moved setup can be selected again.
 
 ### Cheats
 
-The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by default.
+The **Cheats** page (`[cheats]` in `settings.ini`) has these options.
 
 - **Fight cheats** apply as you change them, in every mode, and are never saved: infinite health and max
   Blazin' (for player 1, every player or everyone), no health regeneration, and giant or tiny fighters.
@@ -114,12 +114,18 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by
   new User ID in Story. It includes locked built-in fighters and enabled Fighter packs. The same fight
   keeps its assignments on retries and after a restart. Enable **Randomize Everything** to include
   major Story and girlfriend fights, such as Trejo's Subway fight or Sticky Fingaz at Red Hook.
-  The map's opponent cards show the assigned fighter's portrait and stats, and the loading card
+  The map's opponent cards show the assigned fighter's portrait and roster stats, and the loading card
   shows the fighters entering the bout. Results and retry screens list the CPU opponents from
   the completed fight. Tournament cards and venue unlocks follow the campaign.
   The scripted tutorial, story scenes and challenge text still use the original cast. If a fighter
   pack is missing, its assignments use the original opponents until the pack is enabled again.
   Profile backups and imports carry the seed with the profile folder.
+- **Enable native difficulty scaling for Randomizer** is on by default. Each randomized CPU
+  fights with the combat stats of the original opponent for that slot. This carries over the
+  stat handicap of early Story fights while keeping the assigned fighter's moves and appearance.
+  Disable it to leave CPU stats to the game's usual AI profile selection, which can make early
+  fights much harder.
+  This setting applies to the next fight in new and existing randomized campaigns.
 - Under **Battle CPU**, **CPU controls Player 1 in Battle** gives the CPU control of your fighter after
   the match begins. Start a Battle against CPU opponents to watch them fight each other. Player 1 can
   still pause and navigate menus.
