@@ -123,7 +123,8 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options.
 - **Enable native difficulty scaling for Randomizer** is on by default. Each randomized CPU
   fights with the combat stats of the original opponent for that slot. This carries over the
   stat handicap of early Story fights while keeping the assigned fighter's moves and appearance.
-  Disable it to use the assigned fighter's own stats, which can make early fights much harder.
+  Disable it to leave CPU stats to the game's usual AI profile selection, which can make early
+  fights much harder.
   This setting applies to the next fight in new and existing randomized campaigns.
 - Under **Battle CPU**, **CPU controls Player 1 in Battle** gives the CPU control of your fighter after
   the match begins. Start a Battle against CPU opponents to watch them fight each other. Player 1 can
