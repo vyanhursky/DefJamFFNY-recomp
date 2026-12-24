@@ -76,6 +76,7 @@ extern "C" {
 }
 #include "pc_input.h"
 #include "pc_settings.h"
+#include "pc_settings_catalog.h"
 #include "pc_speech_subs.h"
 #include "pc_ui.h"
 
@@ -236,7 +237,8 @@ static const char *friendly(const char *section, const char *key)
         {"display", "aspect", "Aspect ratio"},
         {"display", "render_scale", "Render resolution"},
         {"display", "filter", "Image scaling"},
-        {"display", "vsync", "Vsync"},
+        {"display", "frame_rate", "Frame rate (Experimental)"},
+        {"display", "vsync", "VSync"},
         {"display", "gamma", "Original brightness curve"},
         {"display", "brightness", "Brightness"},
         {"display", "vignette", "Vignette"},
@@ -645,6 +647,13 @@ static void item_tooltip(const char *text)
     ImGui::PopFont();
 }
 
+static const char *const frame_rate_help[] = {
+    "60 FPS is the default. Uses your VSync setting and the original presentation pacing.",
+    "90 FPS targets a 90 Hz or variable-refresh display. Uses more GPU power than 60 FPS.",
+    "120 FPS targets a 120 Hz or faster display. Requires enough CPU and GPU headroom to hold the target.",
+    "Uncapped removes the game's presentation limit. Rendering may use more power or tear on a fixed-refresh display.",
+};
+
 // A bool, integer, choice or text setting as its natural control. Returns true when it changed.
 static bool setting_widget(RecompSetting *s, const char *label = nullptr, bool stacked = false)
 {
@@ -725,17 +734,25 @@ static bool setting_widget(RecompSetting *s, const char *label = nullptr, bool s
             changed = recomp_settings_set(s->section, s->key, v) > 0;
         break;
     }
-    case RECOMP_SETTING_ENUM:
+    case RECOMP_SETTING_ENUM: {
         if (!stacked)
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
+        const bool frame_rate = !strcmp(s->section, "display") && !strcmp(s->key, "frame_rate");
         if (ImGui::BeginCombo(control, s->choices[value]))
         {
-            for (int i = 0; s->choices[i]; i++)
+            for (int i = 0; s->choices[i]; i++) {
                 if (ImGui::Selectable(s->choices[i], i == value))
                     changed = recomp_settings_set(s->section, s->key, i) > 0;
+                if (frame_rate) {
+                    std::string choice_id = std::string("display.frame_rate.") + s->choices[i];
+                    ui_target(choice_id.c_str());
+                    item_tooltip(frame_rate_help[i]);
+                }
+            }
             ImGui::EndCombo();
         }
         break;
+    }
     case RECOMP_SETTING_STRING: {
         char buf[RECOMP_SETTING_TEXT_MAX];
         snprintf(buf, sizeof buf, "%s", locked ? s->value_text : s->stored_text);
@@ -854,10 +871,17 @@ static void page_display()
     experience_widget();
     ImGui::SeparatorText("Graphics and display");
     settings_group("display", {"fullscreen", "aspect", "render_scale", "brightness"});
+    ImGui::SeparatorText("Frame pacing");
+    settings_group("display", {"frame_rate", "vsync"});
+    int frame_rate = pc_display("frame_rate", PC_FRAME_RATE_60);
+    ImGui::TextWrapped("%s", frame_rate_help[frame_rate]);
+    if (frame_rate != PC_FRAME_RATE_60)
+        ImGui::TextWrapped("This mode bypasses the VSync setting after the startup movies. "
+                           "Some displays still require synchronized presentation.");
     bool quality = ImGui::CollapsingHeader("Image quality");
     ui_target("graphics.quality");                  // scripted tests open the sections by name
     if (quality)
-        settings_group("display", {"filter", "msaa", "texture_mips", "anisotropy", "vsync"});
+        settings_group("display", {"filter", "msaa", "texture_mips", "anisotropy"});
     bool effects = ImGui::CollapsingHeader("Original visual effects");
     ui_target("graphics.effects");
     if (effects)
@@ -2714,7 +2738,7 @@ static void page_cheats(UiMode mode)
 static int g_page = 0;
 static bool g_advanced = false, g_select_page = false, g_return_focus = false;
 static std::string g_home_return = "Settings";
-static const char *page_names[] = {"Graphics", "Controls", "Mods", "Songs", "Language & access", "Cheats", "App preferences", "Help"};
+static const char *page_names[] = {"Display", "Controls", "Mods", "Songs", "Language & access", "Cheats", "App preferences", "Help"};
 static const int k_pages = (int)(sizeof page_names / sizeof page_names[0]);
 static void controls_page()
 {
@@ -2865,6 +2889,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
                     ImGui::BeginTabItem(page_names[i], nullptr,
                                         g_select_page && requested == i ? ImGuiTabItemFlags_SetSelected : 0);
                 ui_target(page_names[i]);
+                if (i == 0) ui_target("Graphics"); // existing launcher scripts
                 if (active)
                 {
                     g_page = i;

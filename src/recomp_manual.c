@@ -910,10 +910,29 @@ void sub_000CE200(void)
 }
 /* Root render continues through a pause. Guest calls must run here, never on
  * the GPU executor's frame-end/presentation callback (which has its own TLS). */
+extern int pc_ui_overlay_open(void);
+extern int d3d11_translator_battle_fps_enabled(void);
+extern void d3d11_translator_set_live_battle(int live);
+
+static int native_battle_frame(uint32_t manager)
+{
+    uint32_t screen = MEM32(manager + 0x18u);
+    if (!screen || MEM32(screen) != 0x29D5E4u || MEM32(screen + 0x24u) ||
+        MEM8(manager + 0x21u) || MEM32(manager + 0x24u) ||
+        photo_mode_active() || pc_ui_overlay_open())
+        return 0;
+    uint32_t pause = MEM32(screen + 0x2Cu);
+    uint32_t state = MEM32(0x00376F80u);
+    return pause && !MEM32(pause + 0x24u) && (state == 5u || state == 8u) &&
+           MEM32(0x003B8F30u) == 1u && !(MEM32(0x0039C0C0u) & 0x40u);
+}
 extern void sub_00077740_gen(void);
 void sub_00077740(void)
 {
-    if (photo_mode_frame()) { g_esp += 4; return; }
+    int photo = photo_mode_frame();
+    if (d3d11_translator_battle_fps_enabled())
+        d3d11_translator_set_live_battle(!photo && native_battle_frame(g_ecx));
+    if (photo) { g_esp += 4; return; }
     sub_00077740_gen();
 }
 /* DirectSound's AC'97 bus-master channel reset (the PCM and S/PDIF outputs; the
@@ -1849,6 +1868,7 @@ void sub_000457D0(void)
 }
 extern void xbox_NoteAnchorEvent(const char *text);
 extern void defjam_unlock_all_on_funccall(const char *text);
+extern void d3d11_translator_startup_movies_finished(void);
 
 static void funccall_hook(void)
 {
@@ -1868,6 +1888,7 @@ static void funccall_hook(void)
     if (!reached_title && !strcmp(text, "Control.GetScreenInfo(intMain/preStart.swf)")) {
         reached_title = 1;
         pc_startup_mark("title_requested", NULL);
+        d3d11_translator_startup_movies_finished();
     }
     if (printed++ < 4000)
         fprintf(stderr, "[FUNCCALL] %s\n", text);

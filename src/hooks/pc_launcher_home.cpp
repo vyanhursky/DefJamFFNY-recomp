@@ -77,7 +77,7 @@ UiHomeResult ui_launcher_home(float width, float height, const char *focus)
     }
     // The Mods label says when a mod has an update. "##Mods" keeps the widget's identity (focus, navigation,
     // automation) the same either way.
-    const char *labels[] = {"Settings", "Controls", pcui::mod_updates_available() > 0 ? "Mods (Updates Available)##Mods" : "Mods##Mods", "Songs", "Help"};
+    const char *labels[] = {"Advanced", "Controls", pcui::mod_updates_available() > 0 ? "Mods (Updates Available)##Mods" : "Mods##Mods", "Songs", "Help"};
     const char *targets[] = {"Settings", "Configure", "Mods", "Songs", "Help"};
     int routes[] = {1, 2, 3, 5, 4};
     if (ImGui::BeginTable("destinations", 2, ImGuiTableFlags_SizingStretchSame)) {
@@ -85,7 +85,7 @@ UiHomeResult ui_launcher_home(float width, float height, const char *focus)
             ImGui::TableNextColumn();
             if (pcui::navigation_button(labels[i], ImVec2(-1, 44 * s))) r.route = routes[i];
             ui_target(targets[i]);
-            if (i == 0) ui_target("Advanced"); // old automation alias
+            if (i == 0) ui_target("Advanced");
             if (focus && !strcmp(focus, targets[i])) ImGui::SetKeyboardFocusHere(-1);
         }
         ImGui::EndTable();

@@ -18,6 +18,7 @@
  * thread API and has no counterpart here.
  */
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,7 @@ static SDL_Window *s_window;
 static int         s_have_video;
 static int         s_fullscreen;
 static volatile int s_drawable_w, s_drawable_h;
+static atomic_int   s_minimized;
 static volatile unsigned s_refresh_hz;   /* the window's display, 0 if unknown */
 static Uint32      s_call_event;
 static const char *const *s_extensions;
@@ -82,9 +84,11 @@ static void call_on_main(void (*fn)(void *), void *arg)
 static void refresh_drawable(void)
 {
     int w = 0, h = 0;
+    int minimized = 0;
     unsigned hz = 0;
     if (s_window) {
         const SDL_DisplayMode *mode;
+        minimized = (SDL_GetWindowFlags(s_window) & SDL_WINDOW_MINIMIZED) != 0;
         SDL_GetWindowSizeInPixels(s_window, &w, &h);
         mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(s_window));
         if (mode && mode->refresh_rate > 0.0f)
@@ -92,6 +96,7 @@ static void refresh_drawable(void)
     }
     s_drawable_w = w;
     s_drawable_h = h;
+    atomic_store(&s_minimized, minimized);
     if (hz != s_refresh_hz) {
         fprintf(stderr, "[HOST] display refresh %u Hz\n", hz);
         fflush(stderr);
@@ -103,6 +108,7 @@ static void refresh_drawable(void)
 /* For the launcher (src/hooks/pc_launcher_sdl.cpp), which has a window of its own on this thread. */
 void host_posix_call_on_main(void (*fn)(void *), void *arg) { call_on_main(fn, arg); }
 int  host_posix_have_video(void) { return s_have_video; }
+int  host_posix_window_minimized(void) { return atomic_load(&s_minimized); }
 
 /* Called on the SDL thread while the fighter preparation window owns input. */
 static void (*s_startup_event)(const SDL_Event *, void *);
@@ -217,8 +223,9 @@ static int create_surface(void *instance, void *surface, void *user)
 static void drawable_size(int *w, int *h, void *user)
 {
     (void)user;
-    *w = s_drawable_w;
-    *h = s_drawable_h;
+    int minimized = host_posix_window_minimized();
+    *w = minimized ? 0 : s_drawable_w;
+    *h = minimized ? 0 : s_drawable_h;
 }
 
 /* Read on the first thread with the size (refresh_drawable); the Vulkan
@@ -451,6 +458,8 @@ static void handle_event(const SDL_Event *ev)
         _Exit(0);
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+    case SDL_EVENT_WINDOW_MINIMIZED:
+    case SDL_EVENT_WINDOW_RESTORED:
     case SDL_EVENT_WINDOW_RESIZED:
         refresh_drawable();
         if (ev->type == SDL_EVENT_WINDOW_RESIZED && !s_fullscreen && s_window
