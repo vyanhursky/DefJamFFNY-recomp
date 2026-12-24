@@ -695,8 +695,7 @@ class Manager:
         state = self.state()
         if new and self.unchanged(target, new):
             state['installed'][journal['id']] = new
-            if 'fighters-v1' in (new or {}).get('capabilities', []) \
-                    or 'fighters-v1' in (old or {}).get('capabilities', []):
+            if journal['id'] in state.get('fighters', []) and 'fighters-v1' in new.get('capabilities', []):
                 self.fighters_changed = True
         elif old and self.unchanged(target, old):
             state['installed'][journal['id']] = old
@@ -728,7 +727,6 @@ class Manager:
             if 'fighters-v1' in (new or {}).get('capabilities', []) or 'fighters-v1' in (old or {}).get('capabilities', []):
                 from fighter_packages import candidate
                 candidate(self, state, mod_id, stage, new)
-                self.fighters_changed = True
             if mod_id in state.get('clothing', []):
                 self.clothing_changed = True
                 if (new or {}).get('category') != 'clothing':
@@ -750,6 +748,7 @@ class Manager:
                 state['installed'].pop(mod_id, None)
             # Refuse a receipt the bounded reader could not reopen, before any
             # pack moves. The journal's own bound is checked by atomic_json.
+            self.cancelled()
             json_bytes(state)
             atomic_json(self.root / 'journal.json', dict(id=mod_id, old=old, new=new))
             if backup.exists():
@@ -765,6 +764,8 @@ class Manager:
             atomic_json(self.root / 'state.json', state)
             (self.root / 'journal.json').unlink()
             sync_directory(self.root)
+            if mod_id in state.get('fighters', []):
+                self.fighters_changed = True
             if new is None and backup.exists():
                 shutil.rmtree(backup)
                 sync_directory(self.backups)
@@ -851,25 +852,49 @@ class Manager:
                 shutil.rmtree(stage)
 
     def import_studio(self, source, output=None, *, donor_fallback=False, standalone=False, preview=False):
-        from fighter_packages import build
-        from fighter_studio_import import stage_fighter, write_zip
+        from fighter_packages import build, enabled
+        from fighter_studio_import import preview_key, staged_preview, stage_fighter, write_zip
+        from fighter_cache import VerifiedCache
         check('fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
         with tempfile.TemporaryDirectory(prefix='studio-', dir=self.staging) as temporary:
             work = Path(temporary)
             summary, provenance = [], {}
             try:
+                state = self.state()
+                saved_zip = ordinary_path(self.staging / 'studio-preview.zip')
+                saved_receipt = ordinary_path(self.staging / 'studio-preview.json')
+                key = None
+                if preview or (output is None and saved_zip.is_file() and saved_receipt.is_file()):
+                    self.progress('Checking FFNY-Studio source files')
+                    key = preview_key(self, source, state, standalone)
+                    self.cancelled()
+                if key is not None and not preview:
+                    provenance = staged_preview(VerifiedCache(self.root), saved_zip, saved_receipt, key, donor_fallback)
+                    if provenance is not None:
+                        self.progress('Reusing checked FFNY-Studio conversion')
+                        self.install_local(saved_zip, studio_receipt=provenance)
+                        if provenance['substitutions']:
+                            self.progress(self.message + ' Retail donor fallback: ' + ', '.join(provenance['substitutions']) + '.')
+                        return
+                    provenance = {}
                 folder, warnings = stage_fighter(source, work, self.game, donor_fallback=preview or donor_fallback,
                                                  standalone=standalone, describe=summary.append, provenance=provenance,
                                                  progress=self.progress, cancel=self.cancelled)
                 if preview:
-                    from fighter_packages import enabled
-                    state = self.state()
                     ids = sorted(set(enabled(state)) | {folder.name})
                     _, report, _, _ = build(self, state, ids=ids, replacements={folder.name: folder}, language=self.language)
                     budget = report.get('appearance_budget')
                     if budget:
                         summary.append(f"Appearance set uses {budget['compiled'] / 2**20:.1f} MiB, "
                                        f"{budget['remaining'] / 2**20:.1f} MiB remaining. ")
+                    self.cancelled()
+                    if key is not None:
+                        archive = work / (folder.name + '.zip')
+                        write_zip(folder, archive)
+                        receipt = {'key': key, 'archive_sha256': sha(archive), 'provenance': provenance}
+                        self.cancelled()
+                        durable_rename(archive, saved_zip)
+                        VerifiedCache(self.root).write_receipt(saved_receipt, receipt)
                     outcome = ('Can install with changes' if warnings else 'Ready to install without changes')
                     # Keep the manager projection on one INI line. The launcher wraps each row separately.
                     self.progress(' | '.join([outcome, *summary, 'Checked against enabled packs.']))
