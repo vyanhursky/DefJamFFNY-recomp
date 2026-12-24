@@ -815,7 +815,13 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-21 — D543–D546: merged #382 (`2170c3d`, 39 passing CI checks) and #384 (`3a4f081`, 40 passing CI checks) into `release/v1.3.4` on shared toolkit `05b7e6d`. Combined candidate qualification is in progress.
 - 2026-12-21 — D547: executable-verified Windows controls failed normal startup on both the packaged candidate (`run-20261221-135213.log.err`) and v1.3.3 runtime (`run-20261221-135444.log.err`). The blocking-lock probe passed the normal startup golden in 111 s with 84 one-second intro intervals and no full interval without a new frame (`regress-20261221-140621.txt`). The Windows concurrent interrupt fixture passed. Final-candidate regression and installer qualification follow on toolkit `e9ae7ec`.
 
+- 2026-12-24 — Documented the Xbox moveset atlas from 75 Character records and 141 cores, including all 55 Story CAF combinations. Verified 18,330 action rows and 11,844 ordinary combo input routes offline. The front grapple labels now follow the original input bits. [Research and exports](docs/research/moveset-atlas/research.md).
+
 ## 7. Hand-off
+
+### Moveset research
+
+The [moveset atlas and extraction command](docs/research/moveset-atlas/research.md) are ready for data review and hybrid planning. If the owner approves a live test, compare front grapple inputs with the selected WWAZ slot and animation token, and record the input window and contact behavior.
 
 ### v1.3.4 candidate
 

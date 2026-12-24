@@ -1,0 +1,51 @@
+{
+  "input_sha256": {
+    "assets/djv2.sod": "90cc4655680e1f7c1c8ffb140eb81208648682259e5c68e4e8e8cf65b2c8a803",
+    "motion/main_all.dat": "f81f89f25d8a7d39a425dc45aead5858be03590873d360d78b65f53e24aa1ed4",
+    "motion/wres_all.viv": "02447acb0fa38ac0f94a625727d90dccd1c282709b52674a3dc4e3cc75407d80",
+    "motion/blazin.viv": "b71ff1bc175e64120612283ab1cb838073328200b768872b964bd255b9c16795",
+    "assets/misc.viv": "f3c3145f54fc3817aff51002479bddd4324fafd7fc70b699d67c78dc20f664e4",
+    "default.xbe": "31cc0d11f7c656b1a6f337fdf7d9bbaac9df11c324a2fb881f7eb639d4be00c2",
+    "assets/combs.xml": "da8a695a19f97430c122baf6ac244887e28ee461d02b8cb5248711054fa2a91a",
+    "fighter.xml": "21ff6088cebeb90bd9cf48285848e23898c094143fc5da8401e8c63371f9d870"
+  },
+  "fighter_records": 75,
+  "fighter_display_names": 70,
+  "fighter_bound_cores": 70,
+  "cores": 141,
+  "caf_cores": 55,
+  "caf_verified_orders": 85,
+  "action_rows": 18330,
+  "action_status_counts": {
+    "Reserved table row": 846,
+    "Present": 12683,
+    "Absent": 3673,
+    "External dispatch": 1128
+  },
+  "action_starts_beyond_local_mnl": 275,
+  "fighter_xml_refs": 142,
+  "action_rows_with_descriptive_names": 5656,
+  "shared_waza_token_groups": 708,
+  "combo_inputs": 11844,
+  "complete_combo_routes": 7248,
+  "exact_scoring_routes": 5991,
+  "score_recipes": 123,
+  "finisher_choices": 82,
+  "front_grapple_direction_masks_in_slot_order": {
+    "Neutral": "0x0",
+    "Right": "0x8",
+    "Left": "0x4",
+    "Up": "0x1",
+    "Down": "0x2"
+  },
+  "left_stick_direction_table": [
+    1,
+    9,
+    8,
+    10,
+    2,
+    6,
+    4,
+    5
+  ]
+}
