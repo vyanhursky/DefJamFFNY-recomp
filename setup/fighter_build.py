@@ -233,7 +233,7 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
     return data, report, resources
 
 
-def write_preview(data, report, resources=None, *, cache_root=None, max_report=MAX_REPORT):
+def write_preview(data, report, resources=None, *, cache_root=None, max_report=MAX_REPORT, verified_resources=False):
     """Write a verified content-addressed cache; never activate or edit originals."""
     resources = {} if resources is None else resources
     from fighter_resource_files import PORTRAIT_PARTS,PORTRAIT_EXTENDED_PARTS,PORTRAIT_ALL_PARTS,TEAM_PARTS,portrait_target
@@ -274,6 +274,8 @@ def write_preview(data, report, resources=None, *, cache_root=None, max_report=M
     root.mkdir(parents=True, exist_ok=True)
     destination = ordinary_path(root / report['cache_key'])
     if not destination.exists():
+        if verified_resources:
+            raise ValueError('Verified Fighter cache disappeared during validation')
         with tempfile.TemporaryDirectory(dir=root) as temporary:
             stage = Path(temporary) / 'cache'
             (stage / 'assets').mkdir(parents=True)
@@ -296,12 +298,14 @@ def write_preview(data, report, resources=None, *, cache_root=None, max_report=M
     for relative in ('assets/djv2.sod', 'fighter-names.bin', 'fighter-bindings.bin',
                      'fighter-window.bin', 'fighter-ledger.json', 'report.json'):
         ordinary_path(destination / relative)
-    for relative, payload in resources.items():
-        path = ordinary_path(destination / relative)
-        with path.open('rb') as stream:
-            actual = stream.read(len(payload) + 1)
-        if actual != payload:
-            raise ValueError('Existing preview appearance cache is corrupt; original data was not changed')
+    # The authenticated cache reader just read and hashed these same bytes.
+    if not verified_resources:
+        for relative, payload in resources.items():
+            path = ordinary_path(destination / relative)
+            with path.open('rb') as stream:
+                actual = stream.read(len(payload) + 1)
+            if actual != payload:
+                raise ValueError('Existing preview appearance cache is corrupt; original data was not changed')
     cached = destination / 'assets/djv2.sod'
     with cached.open('rb') as stream:
         actual = stream.read(MAX_IMAGE + 1)

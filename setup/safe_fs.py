@@ -1,4 +1,5 @@
 """Path admission for user-selected roots and their managed contents."""
+import os
 from pathlib import Path
 import stat
 
@@ -13,6 +14,10 @@ def linked(path):
         info = Path(path).lstat()
     except (FileNotFoundError, NotADirectoryError, ValueError):
         return False
+    return redirected(info)
+
+
+def redirected(info):
     return stat.S_ISLNK(info.st_mode) or getattr(info, 'st_reparse_tag', 0) == getattr(
         stat, 'IO_REPARSE_TAG_MOUNT_POINT', -1)
 
@@ -48,3 +53,20 @@ def selected_path(path):
         raise ModError('Refusing redirected path: ' + str(path))
     parent = trusted_root(path.parent)
     return ordinary_path(parent / path.name, root=parent)
+
+
+def ordinary_files(path):
+    """Walk a checked root, admitting each child before reading or descending."""
+    pending = [ordinary_path(path)]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                info = entry.stat(follow_symlinks=False)
+                if redirected(info):
+                    raise ModError('Refusing redirected path: ' + entry.path)
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append(entry.path)
+                elif stat.S_ISREG(info.st_mode):
+                    yield Path(entry.path), info
+                else:
+                    raise ModError('Refusing non-file path: ' + entry.path)

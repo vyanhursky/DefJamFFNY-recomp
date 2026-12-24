@@ -1,4 +1,6 @@
 import hashlib
+import json
+import os
 import struct
 import sys
 import zipfile
@@ -9,6 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'setup'))
 from fighter_studio_import import apply_delta, gameplay_components, write_zip
 from fighter_registry import components
+from test_fighter_packages import archive, manager
+from test_fighter_native import pack
 
 
 def hash_bytes(data):
@@ -54,6 +58,61 @@ def test_native_zip_has_one_root_and_never_overwrites(tmp_path):
     with pytest.raises(FileExistsError):
         write_zip(folder, output)
     assert output.read_bytes() == before
+
+
+@pytest.mark.parametrize('change', [None, 'bytes', 'mode', 'archive', 'receipt', 'roster', 'language', 'unaccepted', 'cancel'])
+def test_checked_conversion_is_reused_only_with_valid_matching_inputs(manager, tmp_path, monkeypatch, change):
+    import fighter_studio_import as studio
+
+    source = tmp_path / 'studio'
+    source.mkdir()
+    asset = source / 'model.ffdelta'
+    asset.write_bytes(b'first')
+    conversions = []
+
+    def convert(selected, work, game, *, donor_fallback, standalone, describe, provenance, **kwargs):
+        conversions.append(standalone)
+        warnings = ['Taunt limit'] if change == 'unaccepted' else []
+        if warnings and not donor_fallback:
+            raise ValueError('Accept changes before importing')
+        folder = work / 'alpha'
+        folder.mkdir()
+        raw = json.dumps(pack()).encode()
+        (folder / 'fighters.json').write_bytes(raw)
+        provenance.update(pack='alpha', manifest_sha256=studio.sha(raw), substitutions=warnings)
+        return folder, warnings
+
+    monkeypatch.setattr(studio, 'stage_fighter', convert)
+    manager.import_studio(source, preview=True)
+    assert conversions == [False]
+    assert not manager.state()['installed']
+    if change == 'bytes':
+        stamp = asset.stat()
+        asset.write_bytes(b'other')
+        os.utime(asset, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+    elif change in ('archive', 'receipt'):
+        suffix = 'zip' if change == 'archive' else 'json'
+        (manager.staging / ('studio-preview.' + suffix)).write_bytes(b'changed')
+    elif change == 'roster':
+        manager.install_local(archive(tmp_path, pack('beta')))
+        manager.activate_fighter('beta', True)
+    elif change == 'language':
+        manager.language = tmp_path / 'language'
+        manager.language.mkdir()
+    if change == 'unaccepted':
+        with pytest.raises(ValueError, match='Accept changes'):
+            manager.import_studio(source)
+        assert not manager.state()['installed']
+    elif change == 'cancel':
+        manager.cancel_file = tmp_path / 'cancel'
+        manager.cancel_file.touch()
+        with pytest.raises(ValueError, match='cancelled'):
+            manager.import_studio(source)
+        assert not manager.state()['installed']
+    else:
+        manager.import_studio(source, standalone=change == 'mode')
+        assert 'alpha' in manager.state()['installed']
+    assert len(conversions) == (1 if change in (None, 'cancel') else 2)
 
 @pytest.mark.parametrize('field,value', [
     ('styles', ['B', 'B']), ('styles', ['unknown']), ('styles', [[]]),

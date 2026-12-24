@@ -88,6 +88,25 @@ def test_whole_pack_install_enable_update_rollback_disable_remove(manager, tmp_p
     assert not (manager.data / 'save').exists()  # Activation never adopts/mutates profiles.
 
 
+def test_only_enabled_pack_changes_invalidate_the_launch_manifest(manager, tmp_path):
+    alpha, beta = pack(), pack('beta')
+    manager.install_local(archive(tmp_path, alpha))
+    manager.activate_fighter('alpha', True)
+    manifest = manager.root / 'fighter-manifest.ini'
+    before = manifest.read_bytes(), manifest.stat().st_mtime_ns
+
+    manager.install_local(archive(tmp_path, beta))
+    manager.remove('beta')
+    assert not manager.fighters_changed
+    assert (manifest.read_bytes(), manifest.stat().st_mtime_ns) == before
+
+    alpha['version'] = '1.1.0'
+    manager.install_local(archive(tmp_path, alpha))
+    assert manager.fighters_changed
+    manager.refresh_fighters()
+    assert manifest.read_bytes() != before[0]
+
+
 def test_failed_update_keeps_enabled_roster_and_download(manager, tmp_path):
     definition = pack()
     manager.install_local(archive(tmp_path, definition)); manager.activate_fighter('alpha', True)
