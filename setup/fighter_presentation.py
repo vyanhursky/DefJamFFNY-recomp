@@ -113,7 +113,7 @@ def prepare_portraits(screens, report, *, language=None, resource_cache=None, ca
                 if 'result_logo_2p' in report['portrait_resources'][identifier]['variants']:
                     extended.add(alias)
     result = portrait_aliases(source, pairs, results=True,extended=extended,teams=True)
-    artwork = {}
+    artwork, bindings = {}, {}
     if report.get('portrait_resources'):
         from fighter_portrait import apply_portraits
         if resource_cache is None:
@@ -163,7 +163,17 @@ def prepare_portraits(screens, report, *, language=None, resource_cache=None, ca
         inner = Archive(unpack(archive.read(path)))
         movie, constants = compile_team(inner.read(stem + '.apt'), inner.read(stem + '.const'), list(report['menu_roster'].values()))
         replacements[path] = store(inner.compose(replacements={stem + '.apt': movie, stem + '.const': constants}))
-    result = archive.compose(replacements=replacements)
+    additions = {}
+    if report.get('binding_mode') == 'participant-window':
+        from fighter_story_portraits import compose_story_portraits
+        donor_artwork = {
+            selection: {role for role, item in report['portrait_resources'][resource].get('png_import', {}).items()
+                        if item.get('source') == 'donor'}
+            for selection, (resource, _) in bindings.items()
+        }
+        additions, story_replacements = compose_story_portraits(archive, result_names, donor_artwork)
+        replacements.update(story_replacements)
+    result = archive.compose(additions=additions, replacements=replacements)
     digest = hashlib.sha256(result).hexdigest()
     root.mkdir(parents=True, exist_ok=True)
     destination = ordinary_path(root / digest)

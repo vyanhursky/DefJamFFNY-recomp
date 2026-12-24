@@ -215,10 +215,11 @@ The redirection keeps a log of the session; the game prints a great deal, and
   `DEFJAM_DATA/cache/vulkan`, so this happens once per effect, not once per launch.
   Deleting that folder is safe (it is rebuilt); `RECOMP_SHADER_CACHE=off` runs
   without it.
-- Vsync (`settings.ini` `vsync`) is only used on a display refreshing at a
-  multiple of 60 Hz, as on Windows; elsewhere the game paces itself. The Steam
-  Deck OLED's panel runs at 90 Hz, so it plays without vsync there; the log's
-  `[HOST] display refresh` line says what was found.
+- At the default frame rate, the VSync preference is used on a display
+  refreshing at a multiple of 60 Hz. The experimental 90 FPS, 120 FPS and
+  Uncapped modes bypass that preference after the startup movies. Vulkan
+  uses FIFO synchronization when the window surface requires it. The
+  `[D3D8-VK]` swap chain log records the present mode in use.
 - macOS cannot pin threads to a core, and the game relies on its console's
   single core, so game threads take turns instead. A thread that has just woken
   can wait a few milliseconds for its turn. `RECOMP_GUEST_CORES=all` turns the

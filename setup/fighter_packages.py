@@ -34,7 +34,8 @@ def inventory(folder):
     validate_pack(manifest)
     expected = {MANIFEST}
     hashes = {}
-    for resource in manifest['resources']:
+    resources = [*manifest['resources'], {'kind': 'hd-textures', 'source': manifest.get('hd_textures', {})}]
+    for resource in resources:
         source = resource.get('source', {})
         declared = list(descriptors(source))
         if resource['kind'] == 'caf' and source.get('format') == CAF_FORMAT:

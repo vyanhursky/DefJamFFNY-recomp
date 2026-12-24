@@ -8,7 +8,9 @@
 
 ## 0. Status at a glance
 
-- v1.3.4 candidate: draft [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 and fixes the Windows startup movie stalls. Toolkit `e9ae7ec`. The PR retains the original qualification alongside the fix validation. D543–D547.
+- v1.4.0-beta.1: published [prerelease](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1) at `7498d683` with toolkit `446b9ef`. [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates all 16 queued PRs. Windows passed 17/17 regression checks, eight live feature probes and the packaged install, update and Repair. macOS, Linux and player playtests precede stable promotion.
+
+- v1.3.4: [stable/Latest](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.3.4) at `8c6033b5` with toolkit `e9ae7ec`. [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 and fixes the Windows startup movie stalls. D543–D547.
 
 - v1.3.3: ✅ published stable/Latest at 2026-12-17T06:13:29Z, tag at `97f2ba6`, toolkit `05b7e6d`. All 14 milestone feature PRs landed via #371. Mac 21/21. Windows 14/17 initially and 17/17 across retries. Steam Deck 19/21 initially and 20/21 across retries, with stock replay #98 still open. Fresh install and Clean Update passed on all three platforms. Source release 49987589113 41/41. Nine verified app assets. D541–D542.
 
@@ -718,6 +720,44 @@ Run-log citations from retired status/planning prose remain protected by
 | D546 | 2026-12-21 | Record startup and frontend timing as distinct phases (#384). | The reported stalls include menus and startup before a fight. |
 | D547 | 2026-12-21 | Use an exclusive Windows SRW lock for NV2A interrupt state in toolkit `e9ae7ec`. | Both v1.3.3 and the packaged 1.3.4 candidate reproduced multi-second stalls. The guest movie clock and reads stopped together, and the kernel timer thread was sampled contending for the NV2A interrupt lock. The new primitive lets waiters park so a preempted owner can run. Keep the interrupt workload and guest clock, and requalify Windows because the same lock serializes interrupts during menus, gameplay and replays. |
 
+| D548 | 2026-12-22 | Custom Story clothing re-textures retail items: a copy of the base Clothing row with its own texture-set code (`Z01`…), its textures in the base's `v2cp` archive and its set listed in `createplayer_parts.xml`. new meshes deferred (#276) | owner choice 1 A. the creator finds a texture set only through the catalogue and one archive per body part. |
+| D549 | 2026-12-22 | Added clothing rows stay out of the profile's clothing state set, and the set's methods answer for them from a table of their own (#276) | the set's keys are sorted and its states live in a fixed save block sized for the 1,454 retail pairs. added keys would shift every retail state and overflow it. |
+| D550 | 2026-12-22 | Saves keep retail clothing only: while a profile row is copied into a save, added items are their base items. `<data>/clothing-state/<profile>.txt` records them and the bought states, which return on load while the pack is enabled (#276) | owner choice 3 A. the save stays one the original game reads, and a disabled pack leaves the base item. |
+| D551 | 2026-12-22 | Added rows' names are solved for exact hashes (table's highest + 1 + position, in item order), with the old search as a fallback (#276) | FFNY Online's approach. no start-up search (median 1.6 M hash tries per item before), known ranks. custom ranks never reach a save, so they may change with the pack set. |
+| D552 | 2026-12-22 | Garments get a texture set for every fit of the base (model + fit offset). one PNG per colour is painted on each fit, `"01@<offset>"` overrides one (#276) | the creator names textures per fit. found from FFNY Online's draft, fixed and verified in the game. |
+| D553 | 2026-12-22 | Clothing builds on the files the redirect chain serves: the parts catalogue is patched by insertion, codes are re-checked at start and moved within `Z01`–`Z99` when taken (#276) | FFNY Online's Studio layer also uses Z codes and adds catalogue lines. the old retail-based catalogue dropped them and a clash turned clothing off. |
+| D554 | 2026-12-22 | Texture-set letters: retail A–L, Recomp clothing Z, FFNY Studio Y. other tools ask for a letter (#276) | keeps layers apart. a clash still resolves at start. |
+| D555 | 2026-12-22 | The clothing side file stays named after the profile and records a fingerprint of the saved row. it is used only for the save it was written for, and the slot setup starts added items over (#276) | owner choice. the name is the save's own identity, the fingerprint catches a hero made again under the same name and saves written without the file. |
+| D556 | 2026-12-22 | One clothing pack format for this project and FFNY Online's Studio: Studio exports `clothing.json` (`clothing-pack-1`). their next-revision needs (own thumbnails, retail colours, shipment-N) go into a `clothing-pack-2` drafted with them (#276) | owner choice, 2026-11-17. |
+| D557 | 2026-12-22 | Clothing exports `clothing-set-1` (SHA-256 over sorted pack folder + clothing.json hash) and the base handle of an added item for forks (#276) | FFNY Online prints its content set and reads Story heroes' records. |
+| D558 | 2026-12-22 | Clothing packs are a mod-manager category of their own (`clothing.json`, `clothing-v1`, whole-pack activation, Mods > Clothing tab), compiled into `<data>/cache/clothing` when the enabled set changes (#276) | owner choices 2 and 4. the game reads only the compiled cache. |
+| D559 | 2026-12-22 | Make discrete PCM 5.1 opt-in on Windows (#349) | Preserves the stereo default and carries the title’s six speaker channels to compatible devices. |
+| D560 | 2026-12-22 | Check the Windows endpoint’s shared-mode mask before enabling 5.1 (#349) | XAudio2 can report eight virtual channels on a stereo playback device. |
+| D561 | 2026-12-22 | Enroll profiles only after the native User ID creation path (#369) | Existing profiles, including unfinished ones, keep their original campaign when the option is enabled. |
+| D562 | 2026-12-22 | Derive each assignment from the profile seed, saved roster, authored match key, and CPU slot (#369) | Retries, venue order changes, and reopening a save keep the assignments stable. |
+| D563 | 2026-12-22 | Store randomizer metadata in the native profile directory (#369) | Profile backups and imports keep the seed without changing the signed save payload. |
+| D564 | 2026-12-22 | Use the same seeded assignment for native Crib previews and the committed match (#369) | Current campaign seeds carry through the picker, loading card, and combat using the original progression state. |
+| D565 | 2026-12-22 | Read the actual CPU names for a separate Story results card (#369) | The native scorecard queries the player slot and remains responsible for score, rewards, and progression. |
+| D566 | 2026-12-22 | Translate both UI choices through the managed native package pipeline (#372) | Export and direct install share one validator and neither can bypass Play's asset checks. |
+| D567 | 2026-12-22 | Bind Online raw combat stats and UI bars independently (#372) | This preserves raw values above 10 and keeps existing ordinary and CAF behavior when the component is absent. |
+| D568 | 2026-12-22 | Append a menu-only Random entry after the assembled roster (#376) | Existing fighter identities and positions stay stable, including mod fighters. |
+| D569 | 2026-12-22 | Use the native thumbnail color transform and a scoped artwork load (#376) | The idle state matches the stock grid and the selected state uses the original generated artwork. |
+| D570 | 2026-12-22 | Keep menu and stage libraries independent (#380) | The retail game uses different arrangements in those contexts. |
+| D571 | 2026-12-22 | Use the custom Stage playlist in Battle when it has playable entries (#380) | Fall back to the retail playlist when it is empty, and preserve opponent-specific tracks in Story. |
+| D572 | 2026-12-22 | Keep the active queue and wide Beatbox order on the host (#381) | The 128-handle shop array, fixed audio structures and retail profile layout set separate bounds. |
+| D573 | 2026-12-22 | Raise the Stage library to 256 and the cue picker to 4,096 (#381) | The Stage queue and discovery of assignable cue files have independent storage requirements. Rotate the Stage start to expose more of the queue in short fights. |
+| D574 | 2026-12-22 | Increase the text record and cleanup allocations only for large Beatbox libraries. The executable’s original arrays run out before the shared shop handle limit. (#381) | Recorded in the milestone PR. |
+| D575 | 2026-12-22 | Add an optional combat component to ordinary native fighters and populate it during Studio conversion. FWR5 validates retail donors, 55 CAF archetypes and four move IDs. Older packs retain their original binary layouts. Keep the donor for presentation, AI and voice and apply choices at actor setup and Blazin registration. The temporary CAF matrix is restored after registration. Treat only the verified Magic menu identity as single-style Submissions, matching its motion record. (#389) | Recorded in the milestone PR. |
+| D576 | 2026-12-22 | Reuse the three supplied PNGs across native roles. Route headshots to loading and Team icons, use body art on the Team portrait and derive the muted picked state with the existing renderer. Preserve retail fallbacks when art is absent. (#390) | Recorded in the milestone PR. |
+| D577 | 2026-12-22 | Default skins to cosmetic outfits with parent combat and voice. Offer a separate roster entry for authored choices. Require explicit acceptance for lost features, validate clips even when omitted, and avoid claiming a Blazin loss when four verified retail choices already match. (#391) | Recorded in the milestone PR. |
+| D578 | 2026-12-22 | Ship Windows compiler caching on by default in v1.4.0 if the release qualification passes (#392) | Warm caches cut compile and link time by about 72% in both proof-of-concept comparisons. Setup keeps an uncached fallback and an explicit bypass. |
+| D579 | 2026-12-22 | Use Battle's existing created-fighter tile and profile data (#393) | Players can select a saved fighter for a CPU slot through the normal Battle selector. CPU profile keys are temporary during setup and the visual context is scoped to the match. |
+| D580 | 2026-12-22 | Switch Player 1's simulation control live (#393) | The controller and its existing menu assignments stay available while the CPU fights. |
+| D581 | 2026-12-22 | Qualify v1.4.0 on a release branch and publish a beta before stable promotion. | Vlad requested Windows qualification before the beta, followed by macOS, Linux and player playtesting. The tag workflow accepts the matching release branch for prereleases and still requires main ancestry for stable tags. |
+| D582 | 2026-12-22 | Pin the v1.4.0 toolkit to `446b9ef`. | The two #349 audio commits sit on top of the released v1.3.4 Windows NV2A startup fix. All 12 native Windows audio fixtures passed. |
+| D583 | 2026-12-22 | Preserve the Windows regression evidence across the bundled Python fix in `7498d683`. | The fixed generator compiled an identical header with the installed app's Python. The focused generator checks and real packaged install, Clean Update and Repair replayed the affected path. |
+| D584 | 2026-12-22 | Publish `v1.4.0-beta.1` for playtesting. | The tag built all three app packages. GitHub canceled the tagged macOS runtime job twice before it ran. Release PR CI passed that job on the identical source tree and toolkit. All nine published assets matched GitHub's SHA-256 digests and the app provenance. |
+
 ## 2. Historical environment inventory (2026-09-17)
 
 - Current Windows RC test host (2026-10-23): Windows11Pro10.0.26200, RTX4070TiSUPER/driver32.0.16.1088; VS2019/MSVC14.29, CMake3.20/Ninja1.10.2. D3D11 `win-x64-release`; isolated app/data and copied harness saves in an isolated local work root. No original user saves/settings changed. Normal Windows process/compiler access required outside the restricted execution sandbox; no OS security settings changed.
@@ -765,6 +805,8 @@ defjam-recomp/
 - Extracted to `<data>\extracted\` (see `docs/research/disc-layout.md`); `default.xbe` SHA-256 31cc0d11f7c656b1a6f337fdf7d9bbaac9df11c324a2fb881f7eb639d4be00c2; XISO SHA-256 ac70b2be01ca17c812398a21ad325814b9e671ac3df01a90c98a480ea5059ac7
 
 ## 5. Open questions for Vlad
+
+- Run the v1.4.0 beta regression on macOS and Linux and collect owner and player playtest results. Record the qualification in #394 before promoting the release to stable.
 
 - v1.3.3 is published (D542). Keep Steam Deck stock replay #98 and the cold-start signature #331 open. Steam Deck Gaming Mode and physical input/audio plus Windows physical pad/audio remain outside the recorded qualification. Follow-up work is tracked in v1.4.0.
 
@@ -815,7 +857,37 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-21 — D543–D546: merged #382 (`2170c3d`, 39 passing CI checks) and #384 (`3a4f081`, 40 passing CI checks) into `release/v1.3.4` on shared toolkit `05b7e6d`. Combined candidate qualification is in progress.
 - 2026-12-21 — D547: executable-verified Windows controls failed normal startup on both the packaged candidate (`run-20261221-135213.log.err`) and v1.3.3 runtime (`run-20261221-135444.log.err`). The blocking-lock probe passed the normal startup golden in 111 s with 84 one-second intro intervals and no full interval without a new frame (`regress-20261221-140621.txt`). The Windows concurrent interrupt fixture passed. Final-candidate regression and installer qualification follow on toolkit `e9ae7ec`.
 
+- 2026-12-22 — Integrated all 16 open v1.4.0 milestone PR heads on v1.3.4. Included #391 at `8622c209`. The combined toolkit `446b9ef` passed 12/12 native Windows audio fixtures.
+- 2026-12-22 — Windows stock regression passed 17/17 in 49 minutes with four platform skips (`regress-20261222-170054.txt`). The approved Story visual matched (`regress-20261222-170522.txt`). The bundled Python generator fix produced a byte-identical header. Fresh Install, Clean Update from v1.3.4 and warm Repair passed. The latter two operations preserved seven protected files and Repair hit the compiler cache 425/427 times.
+- 2026-12-22 — All eight Windows live probes passed with byte-identical save restoration (`rc-functional-live.json`). Studio fighters bound to their match slots through native selection calls. Direct3D 11 overlay opened and closed through a virtual SDL pad. A populated cache played the expanded Stage library after the initial cold conversion exceeded the smoke test's time budget. The Windows endpoint used stereo fallback while the six-channel capture passed.
+- 2026-12-22 — Published `v1.4.0-beta.1` at 2026-12-23T00:45:32Z. Candidate CI passed 39/39. The tag workflow passed 38 jobs and built all three app packages. Verified all nine release assets against GitHub before publication.
+
 ## 7. Hand-off
+
+### v1.4.0 candidate
+
+The [release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates 16 milestone PRs on v1.3.4 with toolkit `446b9ef`. Windows passed the full `win-x64-release` regression at `8f993bec` using bundled LLVM-MinGW and ccache. The beta tag points to `7498d683`, which adds an isolated-Python import fix and generates the same Random fighter header. The Windows CI game-free app from that tree passed Fresh Install, Clean Update and Warm Repair. Both installed versions reached Press Start.
+
+Windows feature qualification passed all eight live probes and the approved Story visual check. All 39 candidate CI jobs passed. The [tagged workflow](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/51204737149) built the three app packages for the [published beta](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1). It canceled the macOS runtime job twice before execution. The passing [candidate CI result](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/51199674586) covers that job on the same tree `469bef90`. All nine app, checksum and provenance assets were verified after uploading the draft. macOS, Linux and player playtests precede stable promotion. Milestone tracking issues #247 and #292 remain open.
+
+| PR | Integrated head | Change |
+| --- | --- | --- |
+| [#276](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/276) | `f976a3f7` | Custom clothing packs for the Story fighter (wardrobe and shop items, retail-shaped saves) |
+| [#349](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/349) | `cf73e7ce` | Add Windows 5.1 surround sound |
+| [#369](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/369) | `0aeaa4f8` | Add the experimental Story Mode Randomizer |
+| [#372](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/372) | `78b5efb7` | Import FFNY-Studio fighters and export native Fighter ZIPs |
+| [#375](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/375) | `29d42b5d` | Preserve FFNY-Studio draw layouts through verified appearance loading |
+| [#376](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/376) | `378a3d03` | Add Random fighter selection to Battle |
+| [#377](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/377) | `d656b0f9` | Restore Hero audio with shared Battle stats and global Fighter ZIP textures |
+| [#380](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/380) | `b35351a9` | Split custom menu and stage music with per-track Blazin cues |
+| [#381](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/381) | `5f619590` | Expand custom Beatbox, Stage and Blazin music libraries |
+| [#386](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/386) | `7867e2eb` | Reuse verified fighter catalogs and report appearance budgets and Studio provenance |
+| [#388](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/388) | `83d13894` | Bind custom fighter voices by roster entry while retaining retail combat behavior |
+| [#389](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/389) | `57ee7abd` | Support CAF style combinations and four retail Blazin choices on custom fighters |
+| [#390](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/390) | `ae3f4aa6` | Generate Team selection artwork from Studio portraits |
+| [#391](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/391) | `8622c209` | Explain Studio skin choices and preserve parent gameplay on cosmetic outfits |
+| [#392](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/392) | `d7799366` | Enable compiler caching by default on Windows (#187) |
+| [#393](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/393) | `ccd1840b` | Allow created CPU fighters and CPU vs. CPU in Battle mode |
 
 ### v1.3.4 candidate
 

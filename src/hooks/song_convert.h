@@ -46,6 +46,13 @@ void song_template_free(SongTemplate *t);
  * Returns 1, or 0 with a reason in err. */
 int song_convert(const char *path, const char *out_dir, const SongTemplate *t, int interactive, char *err, size_t errn);
 
+#define SONG_BLAZIN_FIRST 61
+#define SONG_BLAZIN_LAST 64
+#define SONG_STAGE_OUTRO_NODE 40
+/* Exactly one cue source is supplied. Retail streams are read from the installed dump. */
+int song_convert_stage(const char *path, const char *out_dir, const SongTemplate *t, const char *game_dir,
+                       const char *retail_cue, const char *custom_cue, char *err, size_t errn);
+
 /* The play-time order of a converted song: its pieces in the song's order, per lane, from its
  * tune.mpf and the pieces.txt written next to it. The game plays a map's samples in whatever order
  * its sections, events and routes take; the play-time remap (src/patches/song_cursor.c) hands each
@@ -56,6 +63,7 @@ int song_convert(const char *path, const char *out_dir, const SongTemplate *t, i
  * off/ms[lane][k]: piece k of that lane, as a sample table entry. Returns 1, or 0. */
 typedef struct {
     uint32_t table;
+    uint32_t stage_effect_event;    /* validated fighter effect end event offset, or zero */
     int track0, pieces, lanes;
     uint8_t lane[256];
     uint32_t off[4][256], ms[4][256];

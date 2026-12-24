@@ -364,6 +364,32 @@ So the disc songs cannot be taken out of the game's song list for a session with
 Story fight music; their handles must also keep their ranks (as the writer already ensures).
 Owner, 2026-11-05: in that case, hold more songs at once instead (the jukebox rewrite).
 
+## 5d. Larger libraries after the stage music split
+
+PR #380 admits 60 Beatbox rows, up to 35 enabled, and 32 Stage tracks. It scans up to 1,024
+custom Blazin’ files. A Stage track selects one cue, with three or four samples in its
+PathFinder map. That sample budget belongs to each converted Stage track. The cue library
+has no guest-side playlist.
+
+- **Beatbox rows and ordering.** The shared guest list at `0x3A07B0` fits 128 handles.
+  Reserve one for the terminator and keep the store and metadata sized for 127 rows.
+  The rate of growth after that would require replacing or paging the shared list.
+  The expanded Beatbox uses the low two bits of each guest state byte and a host position
+  for ordering. The existing hexadecimal sidecar can carry the wider value. The profile
+  keeps its original 36 slots and receives a compact projection of the retail tracks.
+- **Enabled tracks and Stage playback.** The stock playback array at `0x33E798` fits 36
+  names. The stock Beatbox map and PlaySong stack frame are sized for that array. Expanded
+  Beatbox commands build the whole queue directly. The guest menu and fight builders
+  return a 32-name prefix, and the setter appends the host-held tail after any opponent
+  tracks. The music tick fills the next guest slot from the logical queue before the
+  game loads it. Front-end stop and restart carry the logical position across screens.
+  This supports every enabled Beatbox track and a queue of 256 Stage tracks plus two
+  opponent tracks.
+- **Blazin’ library.** Both the launcher and the game scan up to 4,096 cue files. The
+  launcher filters the cue list by title or artist. The game converts an assigned cue as
+  part of its Stage track, so library size and the number of simultaneous Stage
+  assignments have separate bounds. The assigned cue still uses the existing map samples.
+
 ## 6. Owner decisions (2026-11-03, D-new for the PR)
 
 - **Lift the song limit now**: replace the playlist build/run functions with hand-written ones over a

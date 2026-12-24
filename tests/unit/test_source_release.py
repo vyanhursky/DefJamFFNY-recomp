@@ -94,7 +94,9 @@ def test_release_rejects_invalid_tags(tag):
         release.validate_version(tag, 'project(defjam_recomp VERSION 0.1.0)', True)
 
 
-@pytest.mark.parametrize('case', ['valid', 'wrong_checkout', 'outside_main', 'dirty'])
+@pytest.mark.parametrize('case', ['valid', 'wrong_checkout', 'outside_main', 'dirty',
+                                  'beta_from_main', 'beta_from_release', 'beta_from_wrong_release',
+                                  'stable_from_release'])
 def test_tag_validation_against_a_real_synthetic_repository(tmp_path, case):
     if not shutil.which('git'):
         pytest.skip('Git unavailable')
@@ -103,7 +105,8 @@ def test_tag_validation_against_a_real_synthetic_repository(tmp_path, case):
     for name in ['check-release.py', 'check-source-tree.py']:
         shutil.copyfile(ROOT / 'scripts' / name, tmp_path / 'scripts' / name)
     (tmp_path / 'CMakeLists.txt').write_text('project(defjam_recomp VERSION 0.1.0 LANGUAGES C)\n')
-    (tmp_path / 'docs/releases/v0.1.0.md').write_text('Synthetic source release\n')
+    tag = 'v0.1.0-beta.1' if case.startswith('beta_') else 'v0.1.0'
+    (tmp_path / f'docs/releases/{tag}.md').write_text('Synthetic source release\n')
 
     def git(*args):
         subprocess.run(['git', *args], cwd=tmp_path, check=True, capture_output=True)
@@ -114,21 +117,25 @@ def test_tag_validation_against_a_real_synthetic_repository(tmp_path, case):
     git('add', '.')
     git('commit', '-m', 'Synthetic sources')
     git('update-ref', 'refs/remotes/origin/main', 'HEAD')
-    if case == 'outside_main':
+    if case in ('outside_main', 'beta_from_release', 'beta_from_wrong_release', 'stable_from_release'):
         git('switch', '-c', 'unmerged')
         (tmp_path / 'extra.txt').write_text('Synthetic change\n')
         git('add', '.')
         git('commit', '-m', 'Unmerged source')
-    git('tag', 'v0.1.0')
+    if case in ('beta_from_release', 'stable_from_release'):
+        git('update-ref', 'refs/remotes/origin/release/v0.1.0', 'HEAD')
+    if case == 'beta_from_wrong_release':
+        git('update-ref', 'refs/remotes/origin/release/v0.2.0', 'HEAD')
+    git('tag', tag)
     if case == 'wrong_checkout':
         (tmp_path / 'extra.txt').write_text('Synthetic later change\n')
         git('add', '.')
         git('commit', '-m', 'Later source')
     if case == 'dirty':
         (tmp_path / 'CMakeLists.txt').write_text('project(defjam_recomp VERSION 0.1.0 LANGUAGES C)\n# dirty\n')
-    result = subprocess.run([sys.executable, str(tmp_path / 'scripts/check-release.py'), 'v0.1.0'],
+    result = subprocess.run([sys.executable, str(tmp_path / 'scripts/check-release.py'), tag],
                             cwd=tmp_path, capture_output=True, text=True)
-    assert (result.returncode == 0) == (case == 'valid'), result.stdout + result.stderr
+    assert (result.returncode == 0) == (case in ('valid', 'beta_from_main', 'beta_from_release')), result.stdout + result.stderr
 
 
 @pytest.mark.parametrize('name', [

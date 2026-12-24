@@ -1,5 +1,6 @@
 """Synthetic native selector templates and generated presentation structure."""
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
@@ -8,6 +9,45 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'setup'))
 import fighter_apt as apt
 from fighter_menu import Action, AssetError, character_parameters, compile_menu, functions
+from fighter_menu_random import build_action as random_menu_action, write_header
+from fighter_random_tile_art import pixels
+
+
+def test_random_menu_header_generator_runs_with_isolated_python(tmp_path):
+    script = Path(__file__).resolve().parents[2] / 'setup' / 'fighter_menu_random.py'
+    isolated = tmp_path / 'isolated.h'
+    expected = tmp_path / 'expected.h'
+    subprocess.run([sys.executable, '-I', str(script), str(isolated)],
+                   cwd=tmp_path, check=True, capture_output=True)
+    write_header(expected)
+    assert isolated.read_bytes() == expected.read_bytes()
+
+
+@pytest.mark.parametrize(('screen', 'initialize'), [('selector', False), ('team', False), ('team', True)])
+def test_random_menu_relocation_matches_the_assembler(screen, initialize):
+    # The native loader relocates only references into the new action. Branch
+    # displacements and the original movie's action list are independent.
+    action = random_menu_action(screen, initialize_team=initialize)
+    relocated = bytearray(action.finish())
+    base = 0x12000
+    for at, *_ in action.literals + action.lists:
+        pointer, = struct.unpack_from('<I', relocated, at)
+        struct.pack_into('<I', relocated, at, pointer + base)
+    assert relocated == random_menu_action(screen, initialize_team=initialize, base=base).finish()
+
+    instructions = apt.disassemble_block(action.code, 0, [])
+    assert all(not instruction.note for instruction in instructions)
+    literals = {value for _, value in action.literals}
+    assert ('keyOption1' in literals) == (screen == 'selector')
+    assert {'_recompRandomTile', 'Random.TileArt()', 'test/test.swf'}.issubset(literals) == (
+        screen == 'selector'
+    )
+    assert ('Initialize' in literals) == initialize
+
+
+def test_random_tile_fits_the_native_dxt5_surface():
+    # One 16-byte DXT5 block per four by four pixels, including padding.
+    assert len(pixels()) == (128 // 4) ** 2 * 16
 
 
 def test_authored_selector_logo_uses_native_loader_and_keeps_other_text_names():

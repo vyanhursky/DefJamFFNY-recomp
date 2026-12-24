@@ -29,12 +29,29 @@ static const char *const k_aspect[] = { "4:3", "stretch", "widescreen (auto)", "
 static const char *const k_filter[] = { "smooth", "sharp", "smooth (high quality)", NULL };
 static const char *const k_aniso[] = { "off", "2x", "4x", "8x", "16x", NULL };
 static const char *const k_msaa[] = { "off", "2x", "4x", "8x", NULL };
+static const char *const k_frame_rate[] = {
+    [PC_FRAME_RATE_60] = "60 FPS",
+    [PC_FRAME_RATE_90] = "90 FPS",
+    [PC_FRAME_RATE_120] = "120 FPS",
+    [PC_FRAME_RATE_UNCAPPED] = "Uncapped",
+    NULL,
+};
 static const char *const k_ws_hud[] = { "auto", "edges", "centered", NULL };
 static const char *const k_ws_cutscenes[] = { "authored", "fill", NULL };
 static const char *const k_ws_fill[] = { "blur", "black", NULL };
 static const char *const k_performance_report[] = { "Off", "Timings", "Detailed", NULL };
 
+#if defined(_WIN32)
+static const char *const k_audio_output[] = { "Stereo", "5.1", NULL };
+#endif
+
 static RecompSetting g_display_settings[] = {
+#if defined(_WIN32)
+    { "audio", "output", RECOMP_SETTING_ENUM, 0, 0, 0, k_audio_output, "RECOMP_AUDIO_OUTPUT",
+      RECOMP_SETTING_RESTART,
+      "5.1 uses separate speaker channels when the default Windows output supports them. "
+      "The game falls back to stereo if that output cannot play 5.1." },
+#endif
     { "textures", "enabled", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, NULL, RECOMP_SETTING_RESTART,
       "Use texture packs from the data folder's mods directory." },
     { "textures", "packs", RECOMP_SETTING_STRING, 0, 0, 0, NULL, "RECOMP_TEXTURE_PACKS", RECOMP_SETTING_RESTART,
@@ -82,8 +99,13 @@ static RecompSetting g_display_settings[] = {
     { "display", "anisotropy", RECOMP_SETTING_ENUM, 0, 0, 0, k_aniso, "RECOMP_ANISOTROPY", 0,
       "Anisotropic filtering: keeps floors and walls seen at a low angle sharp. Works best with the "
       "game's texture levels on." },
+    { "display", "frame_rate", RECOMP_SETTING_ENUM, PC_FRAME_RATE_60, 0, 0, k_frame_rate, NULL,
+      RECOMP_SETTING_RESTART,
+      "Changes presentation after the startup movies. Gameplay keeps its original timing. "
+      "90 FPS, 120 FPS and Uncapped bypass the saved VSync setting." },
     { "display", "vsync", RECOMP_SETTING_BOOL, 1, 0, 0, NULL, "RECOMP_PRESENT_VSYNC", 0,
-      "Pace frames on the display for even motion. Used when the refresh rate is a multiple of 60 (60, 120, 180, 240 Hz); other displays use the game's own 60 fps timer." },
+      "Pace frames on the display for even motion in the 60 FPS mode. Used when the refresh rate is a multiple of 60 (60, 120, 180, 240 Hz). "
+      "Experimental frame rates bypass this preference after the startup movies." },
     { "display", "gamma", RECOMP_SETTING_BOOL, 1, 0, 0, NULL, "RECOMP_GAMMA",
       RECOMP_SETTING_RESTART,
       "Apply the game's own brightness curve, as the console does." },
@@ -151,7 +173,7 @@ size_t pc_settings_catalog(RecompSetting *out, size_t max)
     n += pc_debug_settings(out + n, 16);
     n += pc_language_settings(out + n, 8);
     n += pc_songs_settings(out + n, 8);
-    n += cheats_settings(out + n, 8);
+    n += cheats_settings(out + n, 9);
     return n;
 }
 

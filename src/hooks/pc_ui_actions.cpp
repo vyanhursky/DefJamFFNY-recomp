@@ -5,11 +5,13 @@
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
+#include <cstdio>
 #include <mutex>
 #include <thread>
 #if defined(_WIN32)
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <commdlg.h>
 #else
 #include <SDL3/SDL.h>
@@ -103,6 +105,25 @@ static std::string narrow(const wchar_t *s)
     a.resize(n - 1);
     return a;
 }
+
+static bool open_explorer_folder(const fs::path &path)
+{
+    std::error_code ec;
+    const std::wstring folder = fs::absolute(path, ec).lexically_normal().make_preferred().native();
+    if (ec || folder.empty())
+        return false;
+
+    SHELLEXECUTEINFOW request{};
+    request.cbSize = sizeof(request);
+    request.fMask = SEE_MASK_FLAG_NO_UI | SEE_MASK_NOASYNC;
+    request.lpVerb = L"open";
+    request.lpFile = folder.c_str();
+    request.nShow = SW_SHOWNORMAL;
+    if (ShellExecuteExW(&request))
+        return true;
+    fprintf(stderr, "[UI] File Explorer could not open folder (Windows error %lu)\n", GetLastError());
+    return false;
+}
 #else
 static bool spawn_detached(const std::string &program, std::vector<std::string> args)
 {
@@ -192,7 +213,7 @@ bool open_path(const std::string &path, bool reveal)
     std::error_code ec;
     if (!url && !fs::exists(fs::u8path(path), ec))
     {
-        status = "Path is unavailable: " + path + ". Use Copy path in Maintenance.";
+        status = "Path is unavailable: " + path;
         return false;
     }
     bool ok = false;
@@ -203,6 +224,8 @@ bool open_path(const std::string &path, bool reveal)
         ok = (INT_PTR)ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL) >
              32;
     }
+    else if (!url && fs::is_directory(fs::u8path(path), ec))
+        ok = open_explorer_folder(fs::u8path(path));
     else
         ok = (INT_PTR)ShellExecuteW(nullptr, L"open", wide(path).c_str(), nullptr, nullptr, SW_SHOWNORMAL) >
              32;
@@ -213,8 +236,10 @@ bool open_path(const std::string &path, bool reveal)
     std::string target = reveal ? path_utf8(fs::u8path(path).parent_path()) : path;
     ok = spawn_detached("xdg-open", {"xdg-open", target});
 #endif
-    status = ok ? "Requested opening: " + path
-                : "Could not open: " + path + ". Use Copy path, or open it in Desktop Mode.";
+    status = ok ? "Requested opening: " + path : "Could not open: " + path;
+#if defined(__linux__)
+    if (!ok) status += ". Try opening it in Desktop Mode.";
+#endif
     return ok;
 }
 static fs::path setup_note()
@@ -307,6 +332,45 @@ bool setup_poll()
 // fills in the "ZIP to install" line; the player still presses Install (page_fighters in pc_ui.cpp).
 static std::string archive_pending;
 static bool archive_has = false;
+static std::string studio_output_pending;
+static void studio_folder_picked(const std::string &path, bool output)
+{
+    if (!output) {
+        archive_drop(path);
+        return;
+    }
+    std::lock_guard<std::mutex> lock(picker_mutex);
+    studio_output_pending = path;
+}
+void studio_folder_choose(bool output)
+{
+#if defined(_WIN32)
+    HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    BROWSEINFOW chooser = {};
+    chooser.hwndOwner = GetActiveWindow();
+    chooser.lpszTitle = output ? L"Choose a ZIP output folder" : L"Choose a FFNY-Studio fighter folder";
+    chooser.ulFlags = BIF_RETURNONLYFSDIRS | BIF_USENEWUI;
+    if (PIDLIST_ABSOLUTE item = SHBrowseForFolderW(&chooser)) {
+        wchar_t path[MAX_PATH];
+        if (SHGetPathFromIDListW(item, path)) studio_folder_picked(narrow(path), output);
+        CoTaskMemFree(item);
+    }
+    if (SUCCEEDED(initialized)) CoUninitialize();
+#else
+    auto done = [](void *destination, const char *const *files, int) {
+        if (files && files[0]) studio_folder_picked(files[0], destination != nullptr);
+    };
+    SDL_ShowOpenFolderDialog(done, output ? &studio_output_pending : nullptr, nullptr, nullptr, false);
+#endif
+}
+bool studio_output_take(std::string &path)
+{
+    std::lock_guard<std::mutex> lock(picker_mutex);
+    if (studio_output_pending.empty()) return false;
+    path.swap(studio_output_pending);
+    studio_output_pending.clear();
+    return true;
+}
 #if !defined(_WIN32)
 static void archive_dialog_done(void *, const char *const *files, int)
 {

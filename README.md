@@ -119,7 +119,7 @@ the older [setup installers](docs/setup-installer.md) remain available on earlie
 [Build and play](docs/build-and-play.md) for Windows or
 [Build on macOS and Linux](docs/build-macos-linux.md).
 
-[v1.3.4](docs/releases/v1.3.4.md) adds shareable performance reports and lets Fighter Mods combine CAF gameplay with standalone outfits.
+[v1.4.0](docs/releases/v1.4.0.md) adds FFNY Studio fighter imports, custom Story clothing, expanded custom music, and new Story and Battle options.
 
 [v1.3.2](docs/releases/v1.3.2.md) reduces CPU use with fence waiting and packet batching on all three platforms, adds an opt-in Instant KO shortcut, and fixes dyed hair streaks in Story HD textures.
 

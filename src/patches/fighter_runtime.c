@@ -19,8 +19,10 @@
 #include "hooks/fighter_keys.h"
 #include "hooks/guest_call.h"
 #include "hooks/pc_language.h"
+#include "hooks/pc_songs.h"
 #include "host.h"
 #include "hooks/mod_sha256.h"
+#include <SDL3/SDL_stdinc.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -864,7 +866,161 @@ int defjam_fighter_native_record(uint32_t database, uint32_t output, uint32_t st
     return 1;
 }
 
+#define STORY_MOD_KEY (UINT64_C(1) << 63)
+
+static uint64_t story_mod_key(const char *name)
+{
+    uint64_t hash = UINT64_C(14695981039346656037);
+    for (const unsigned char *p = (const unsigned char *)name; *p; ++p)
+        hash = (hash ^ *p) * UINT64_C(1099511628211);
+    return hash | STORY_MOD_KEY;
+}
+
+/* Story uses original Character records, including locked fighters. The
+ * selection indexes 98 and 99 are the E3 test hero and the player's CAF. */
+static int story_retail(uint32_t selection, uint32_t core)
+{
+    return selection < 98 && core != 0 && core <= 86;
+}
+
+unsigned defjam_fighter_story_roster(uint32_t database, FighterStoryEntry *out, unsigned capacity)
+{
+    unsigned written = 0;
+    if (!database)
+        return 0;
+    if (s_bindings.bytes) {
+        for (uint32_t i = 0; i < s_bindings.count && written < capacity; ++i) {
+            FighterBinding binding;
+            fighter_bindings_at(&s_bindings, i, &binding);
+            if (binding.flags & 1) {
+                FighterWindowRow row;
+                const char *name = identity_name(binding.stable_handle);
+                if (name && installed_record(binding.stable_handle, &row))
+                    out[written++] = (FighterStoryEntry){
+                        story_mod_key(name), binding.stable_handle, row.selection_key};
+            } else if ((binding.flags & 2) && story_retail(binding.selection_key, binding.core_id)) {
+                out[written++] = (FighterStoryEntry){
+                    binding.selection_key, binding.stable_handle, binding.selection_key};
+            }
+        }
+        return written;
+    }
+
+    /* The native table directory gives the high byte of a typed handle.
+     * Use the original typed getter to resolve each rank. */
+    uint32_t tables = MEM32(database + 0x10), table_count = MEM32(database + 0xC);
+    if (!tables || table_count > 256)
+        return 0;
+    uint32_t table = 0;
+    while (table < table_count && MEM32(tables + table * 4) != 0x4CE5B1B2u)
+        ++table;
+    if (table == table_count)
+        return 0;
+    uint32_t base = MEM32(database);
+    uint32_t header = MEM32(MEM32(database + 0x14) + MEM32(database + 8) * table * 4);
+    uint32_t rows = MEM32(base + header + 12);
+    if (rows > 128)
+        return 0;
+    uint32_t stack = g_esp;
+    g_esp -= 12;
+    for (uint32_t rank = 0; rank < rows && written < capacity; ++rank) {
+        uint32_t handle = (table << 24) | rank;
+        uint32_t args[] = {g_esp, handle, 0};
+        guest_call(sub_000BE760_gen, database, 3, args);
+        uint32_t row = MEM32(args[0]);
+        if (row && story_retail(MEM32(row + 32), MEM32(row + 40))) {
+            uint32_t selection = MEM32(row + 32);
+            out[written++] = (FighterStoryEntry){selection, handle, selection};
+        }
+    }
+    g_esp = stack;
+    return written;
+}
+
+void defjam_fighter_story_select(unsigned slot)
+{
+    /* CPU fighters have no outfit selection. The stable handle in the
+     * builder's participant array owns materialization without a menu bank. */
+    defjam_fighter_caf_menu_clear(slot);
+}
+
+/* Keep selection, presentation and AI on their original identity. Only the
+ * participant's live motion index changes, immediately before actor creation. */
+static FighterWindowRow s_combat[4];
+
+void defjam_fighter_combat_start(void) {
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        FighterWindowRow *row = &s_combat[slot];
+        if (!row->blazins) continue;
+        uint32_t index = MEM32(0x3B90B8u + 4 * slot);
+        if (index != row->core_id - 1 && (!row->archetype || index != row->archetype - 1)) {
+            fprintf(stderr, "[FIGHTERS] combat slot=%u donor mismatch. Keeping native motion and moves.\n", slot);
+            row->blazins = 0;
+            continue;
+        }
+        if (row->archetype) MEM32(0x3B90B8u + 4 * slot) = row->archetype - 1;
+    }
+}
+
+/* 1A8180 reads the profile matrix for CAF motions, and the actor for retail
+ * motions. Borrow only the live matrix during registration, never a save. */
+void defjam_fighter_combat_moves(FighterCombatMoves *moves, int restore) {
+    static const unsigned key[4] = {1, 3, 0, 2};
+    if (!restore && !(s_combat[0].blazins | s_combat[1].blazins | s_combat[2].blazins | s_combat[3].blazins)) return;
+    if (!restore) {
+        unsigned seen = 0;
+        for (unsigned i = 0; i < 4; ++i) {
+            uint32_t actor = 0x3B92E0u + i * 0x12E8u;
+            uint32_t slot = MEM32(actor + 0x28);
+            if (slot >= 4 || !s_combat[slot].blazins) continue;
+            if (seen & (1u << slot)) {
+                moves->actors[slot] = 0;
+                fprintf(stderr, "[FIGHTERS] duplicate combat slot=%u. Keeping native moves.\n", slot);
+                continue;
+            }
+            seen |= 1u << slot;
+            const FighterWindowRow *row = &s_combat[slot];
+            uint32_t core = row->archetype ? row->archetype : row->core_id;
+            if (MEM32(actor + 0x2C) != core - 1) {
+                fprintf(stderr, "[FIGHTERS] combat slot=%u actor mismatch. Keeping native moves.\n", slot);
+                continue;
+            }
+            moves->actors[slot] = actor;
+        }
+    }
+    for (unsigned slot = 0; slot < 4; ++slot) {
+        uint32_t actor = moves->actors[slot];
+        uint32_t matrix = 0x3B9288u + 16 * slot;
+        if (restore && (moves->borrowed_slots & (1u << slot))) {
+            for (unsigned j = 0; j < 4; ++j)
+                MEM32(matrix + 4 * j) = moves->saved_matrix[slot][j];
+        }
+        const FighterWindowRow *row = &s_combat[slot];
+        if (!actor || !row->blazins) continue;
+        uint32_t core = row->archetype ? row->archetype : row->core_id;
+        if (restore && (MEM32(actor + 0x28) != slot || MEM32(actor + 0x2C) != core - 1)) continue;
+        if (!restore && row->archetype) moves->borrowed_slots |= 1u << slot;
+        for (unsigned j = 0; j < 4; ++j) {
+            uint32_t move = ((row->blazins >> (8 * key[j])) & 255u) - 1;
+            uint32_t address = actor + 0xBB8 + 4 * j;
+            if (restore) {
+                if (MEM32(address) != move)
+                    fprintf(stderr, "[FIGHTERS] combat slot=%u move=%u registered %u instead of %u.\n",
+                            slot, j, MEM32(address), move);
+            } else if (row->archetype) {
+                moves->saved_matrix[slot][j] = MEM32(matrix + 4 * j);
+                MEM32(matrix + 4 * j) = move;
+            } else MEM32(address) = move;
+        }
+        if (restore) fprintf(stderr, "[FIGHTERS] combat slot=%u logical=%u donor=%u motion=%u styles=%d,%d,%d Blazins=%u,%u,%u,%u\n",
+            slot, row->selection_key, row->core_id, core, (int)MEM32(actor+0xAE4), (int)MEM32(actor+0xAE8),
+            (int)MEM32(actor+0xAEC), MEM32(actor+0xBB8), MEM32(actor+0xBBC), MEM32(actor+0xBC0), MEM32(actor+0xBC4));
+    }
+}
+
 void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
+    memset(s_combat, 0, sizeof s_combat);
+    for (unsigned slot = 0; slot < 4; ++slot) defjam_fighter_voice_participant(slot, 0, 0);
     defjam_fighter_caf_begin_match();
     defjam_fighter_caf_story(self,fighters);
     if (!s_window.bytes) return;
@@ -879,6 +1035,13 @@ void defjam_fighter_match_setup(uint32_t self, uint32_t fighters) {
             fighter_stop("Native match setup did not materialize the immutable fighter core.");
         fprintf(stderr, "[FIGHTERS] materialized participant=%u stable=%08X logical=%u core=%u immutable=1\n",
                 i, stable, row.selection_key, row.core_id);
+        if (row.raw_battle_stats) {
+            for (uint32_t stat = 0; stat < 7; ++stat)
+                MEM32(self + 0x2b0 + i * 0x1c + stat * 4) = row.raw_battle_stats >> (stat * 4) & 15u;
+            MEM8(self + 0x2ac + i) = 1;
+        }
+        if (row.blazins) s_combat[i] = row;
+        defjam_fighter_voice_participant(i, row.selection_key, row.core_id);
         defjam_fighter_caf_participant(self,i,row.selection_key);
     }
 }
@@ -893,12 +1056,14 @@ static void finish_selection(const char *boundary) {
 }
 
 void defjam_fighter_match_finished(void) {
+    memset(s_combat, 0, sizeof s_combat);
     cancel_database_probe();
     defjam_fighter_caf_clear();
     finish_selection("Game.Quit");
 }
 
 void defjam_fighter_match_unloaded(void) {
+    memset(s_combat, 0, sizeof s_combat);
     cancel_database_probe();
     defjam_fighter_caf_clear();
     finish_selection("match teardown");
@@ -1388,6 +1553,26 @@ void defjam_fighter_model_input(uint32_t object) {
     bytes = MEM32(object + 0x10);
     fprintf(stderr, "[FIGHTERS] model input=%08X header=%08X/%08X sections=%08X/%u\n",
             bytes, MEM32(bytes), MEM32(bytes + 4), MEM32(bytes + 32), (unsigned)MEM16(bytes + 48));
+}
+
+/* Match data gives custom fighters' localization symbols to the front end.
+ * The host results panel needs the same registered display text in UTF-8. */
+size_t defjam_fighter_display_name(const char *symbol, char *out, size_t capacity)
+{
+    uint32_t offset, bytes;
+    if (!s_names.bytes || !fighter_names_find(&s_names, pc_songs_name_hash(symbol), &offset, &bytes))
+        return 0;
+    const char *text = (const char *)s_names.bytes + s_names.text_offset + offset;
+    char *label = SDL_iconv_string("UTF-8", "UTF-16LE", text, bytes);
+    if (!label)
+        return 0;
+    size_t length = strlen(label);
+    if (length < capacity)
+        memcpy(out, label, length + 1);
+    else
+        length = 0;
+    SDL_free(label);
+    return length;
 }
 
 uint32_t defjam_fighter_localized(uint32_t key, uint32_t native_value, uint32_t localizer) {

@@ -72,6 +72,8 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 | `no_regen` | `false` | No fighter gets health back by itself during a fight. Env `RECOMP_CHEAT_NO_REGEN`. |
 | `fighter_size` | `normal` | `giant` or `tiny` fighters. Only the picture changes: reach and collision stay the same. Env `RECOMP_CHEAT_FIGHTER_SIZE`. |
 | `instant_ko` | `false` | Let Player 1 hold R3 + R1 + R2 for one second to knock out opposing CPUs in supported duels, Four Way Free For All and 2v2 Team Match. Env `RECOMP_CHEAT_INSTANT_KO`. |
+| `story_randomizer` | `off` | Assign CPU fighters from the full roster, including enabled fighter packs, in regular venue matches when starting Story with a new User ID. The campaign retains its seed, selection of fighters and mode. Env `RECOMP_STORY_RANDOMIZER`. |
+| `story_randomizer_all` | `off` | Also randomize major Story and girlfriend fights when starting a new randomized campaign. Env `RECOMP_STORY_RANDOMIZER_ALL`. |
 | `story_hero` | `-1` | In Story fights, play as another fighter, with that fighter's look and moves, instead of your created fighter: the fighter's `<ID>` from `fighter.xml` (the launcher lists them by name), `-1` off. Cutscenes, the crib and the shops still show your own fighter. Env `RECOMP_CHEAT_STORY_HERO`. |
 
 ## [display]
@@ -90,13 +92,25 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 | `msaa` | `off` | Multisample anti-aliasing of the 3D picture: `off`, `2x`, `4x` or `8x`. Smooths the jagged edges of fighters and the arena, as the console's own anti-aliasing did; combines with render scale. Lowered to what the graphics card supports (the log says which). Costs GPU time and memory, more at higher render scales. Restart. Env `RECOMP_MSAA` (a choice name). |
 | `texture_mips` | `false` | Use the smaller copies (mip levels) the game ships with each texture, and filter between them as the console does. Without it the port samples only the full-size copy, so distant floors, walls and crowds shimmer, most at render scale 1-2. Applies at once (textures already loaded keep their shape until next used). Env `RECOMP_TEXTURE_MIPS` (`1` on, `0` off). |
 | `anisotropy` | `off` | Anisotropic filtering: `off`, `2x`, `4x`, `8x` or `16x`. Keeps floors and walls seen at a low angle sharp. Applies to textures the game filters smoothly; cut-out sprites are left as they are. Works best with `texture_mips` on. Applies at once. Env `RECOMP_ANISOTROPY` (a choice name). |
-| `vsync` | `true` | Pace frames on the display. Used when the refresh rate is a multiple of 60 Hz; other displays use the game's own 60 fps timer, and on those (75, 100, 144, 165 Hz) motion can judder because each frame stays up for an uneven number of refreshes. The log's `[DISPLAY]` line names the refresh rate and which of the two paces the game. Env `RECOMP_PRESENT_VSYNC`. |
+| `frame_rate` | `60 FPS` | **Advanced → Display → Frame rate (Experimental)**. Choose `60 FPS`, `90 FPS`, `120 FPS` or `Uncapped`. Higher modes change the render limit after the startup movies and bypass the saved VSync preference. A Vulkan surface that only supports FIFO still synchronizes presentation. Restart the game to apply. |
+| `vsync` | `true` | Pace frames on the display at the default frame rate and during the startup movies. Used when the refresh rate is a multiple of 60 Hz. Other refresh rates use the game's 60 FPS timer, so motion can judder when frames display for uneven periods. Env `RECOMP_PRESENT_VSYNC`. |
 | `gamma` | `true` | Apply the game's own brightness curve, as the console does. Restart. Env `RECOMP_GAMMA`. |
 | `brightness` | `100` | Picture brightness, 50-200, on top of the game's curve: a power curve that moves the mid-tones and keeps black and white where they are. 100 is the console's picture; higher is brighter. Applies at once. Env `RECOMP_BRIGHTNESS`. |
 | `vignette` | `true` | The darkened screen edges that venues and some scenes draw (part of the game's post effects). `false` removes them. Applies at once. Env `RECOMP_VIGNETTE` (`1` on, `0` off). |
 | `vignette_strength` | `100` | How dark the vignette is, 0-100 percent of the game's own; 0 is the same as off. Applies at once. Env `RECOMP_VIGNETTE_STRENGTH`. [How both work](research/picture-options.md). |
 | `color_tint` | `100` | Strength of the colour tint venues and scenes put over the picture (the warm, sepia grade of most fights), 0-100 percent of the game's own; 0 shows the picture untinted. Applies at once. Env `RECOMP_COLOR_TINT`. |
 | `scratches` | `true` | The film scratches some scenes draw over the picture. `false` removes them. Applies at once. Env `RECOMP_SCRATCHES` (`1` on, `0` off). |
+
+## [audio]
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| output | Stereo | Windows only. In **Settings → Language & access → Sound**, choose **5.1** for discrete PCM on the default Windows output. The game uses stereo if the endpoint cannot open 5.1. Restart. Env: RECOMP_AUDIO_OUTPUT. |
+
+Configure the default Windows playback device for 5.1 and use its speaker test
+before starting the game. The F1 overlay shows the active output under
+**Language & access → Sound**. The game log records whether XAudio2 opened **5.1 PCM**
+or fell back to stereo. Dolby Digital bitstream output is outside this setting.
 
 ## [language]
 
@@ -112,9 +126,9 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 
 | Key | Default | Meaning |
 |---|---|---|
-| `restored` | `true` | Restored songs: music cut from the release whose audio is still on the disc ("Holler If Ya Hear Me", 2Pac) is in the Beatbox and the playlist like the other songs. The game reads a copy of its song list with the extra rows from `<data>/cache/songs` (built on a language mod's copy when one is on). Restart. Env `RECOMP_SONGS_RESTORED`. [Research](research/custom-songs.md). |
-| `custom` | `true` | Your own songs: MP3, FLAC, Ogg Vorbis and WAV files in `<data>/songs` (and its subfolders) and in `folders` are converted once into `<data>/cache/songs` and play in the Beatbox, the menus and fights like the game's songs, with their tags (or file name) in the song banner. The game holds 60 songs (27 of your own next to its 33); 35 can be on at once. Restart. Env `RECOMP_SONGS_CUSTOM`. [Custom songs](custom-songs.md). |
-| `folders` | *(empty)* | More folders of your own songs, separated by semicolons; `<data>/songs` is always read. Restart. Env `RECOMP_SONGS_FOLDERS`. |
+| `restored` | `true` | Restores 2Pac's "Holler If Ya Hear Me" in menus and Beatbox, including its original stage arrangement in the retail fight playlist. Restart. Env `RECOMP_SONGS_RESTORED`. [Research](research/custom-songs.md). |
+| `custom` | `true` | Enables all three custom music libraries. Use `<data>/songs` for menus and Beatbox, `<data>/stage-songs` for fights and `<data>/blazin-loops` for assignable custom cues. Restart. Env `RECOMP_SONGS_CUSTOM`. [Custom songs](custom-songs.md). |
+| `folders` | *(empty)* | Additional menu and Beatbox folders, separated by semicolons. Restart. Env `RECOMP_SONGS_FOLDERS`. |
 | `skip_pad` | `right_stick_click+dpad_right` | Pad buttons that skip to the next song, in the menus and in fights; a combination acts when its last button goes down (not while the left stick is also in: L3+R3 is the overlay's). The game sees the buttons too. Alternatives separated by commas; names as in `[gamepad]`; empty for none. Restart. [Custom songs](custom-songs.md#next-song-song-from-the-start). |
 | `restart_pad` | `right_stick_click+dpad_left` | Pad buttons that play the current song from its start. Restart. |
 | `skip_key` | `F8` | The key that skips to the next song (the game does not see it). Empty for none. Restart. |

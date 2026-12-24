@@ -70,13 +70,19 @@ extern "C" {
 #include "patches/photo_mode.h"
 #endif
 #include "patches/cheats.h"
+#include "patches/battle_cpu.h"
 #include "input_host.h"
 #include "input_map.h"
 }
 #include "pc_input.h"
 #include "pc_settings.h"
+#include "pc_settings_catalog.h"
 #include "pc_speech_subs.h"
 #include "pc_ui.h"
+
+#if defined(_WIN32) && !defined(DEFJAM_APP)
+extern "C" int xa2_output_channels(void);   // XboxRecomp Windows audio backend
+#endif
 #include "pc_ui_internal.h"
 #include "song_convert.h"
 #include "song_library.h"
@@ -224,13 +230,15 @@ static const char *friendly(const char *section, const char *key)
         {"language", "voice_subtitles", "Voice subtitles (intros, fights, shops)"},
         {"language", "subtitle_size", "Subtitle size"},
         {"language", "game", "Game language"},
+        {"audio", "output", "Audio output"},
         {"display", "fullscreen", "Full screen"},
         {"display", "window_width", "Window width"},
         {"display", "window_height", "Window height"},
         {"display", "aspect", "Aspect ratio"},
         {"display", "render_scale", "Render resolution"},
         {"display", "filter", "Image scaling"},
-        {"display", "vsync", "Vsync"},
+        {"display", "frame_rate", "Frame rate (Experimental)"},
+        {"display", "vsync", "VSync"},
         {"display", "gamma", "Original brightness curve"},
         {"display", "brightness", "Brightness"},
         {"display", "vignette", "Vignette"},
@@ -283,7 +291,7 @@ static const char *friendly(const char *section, const char *key)
         {"debug", "hang_seconds", "Bundle a hang after (s)"},
         {"debug", "keep_sessions", "Sessions kept whole"},
         {"debug", "record_guest_ram", "Crash bundles hold game memory"},
-        {"songs", "restored", "Restored song: Holler If Ya Hear Me - 2Pac"},
+        {"songs", "restored", "Restore Holler If Ya Hear Me - 2Pac (menu and stage)"},
         {"songs", "custom", "Your own songs"},
         {"songs", "folders", "More song folders"},
         {"songs", "skip_pad", "Next song (pad)"},
@@ -295,7 +303,10 @@ static const char *friendly(const char *section, const char *key)
         {"cheats", "no_regen", "No health regeneration"},
         {"cheats", "fighter_size", "Fighter size"},
         {"cheats", "instant_ko", "Instant KO shortcut"},
+        {"cheats", "battle_cpu_p1", "CPU controls Player 1 in Battle"},
         {"cheats", "story_hero", "Play Story fights as"},
+        {"cheats", "story_randomizer", "Story Randomizer (Experimental)"},
+        {"cheats", "story_randomizer_all", "Randomize Everything"},
     };
     for (const Label &l : labels)
         if (!strcmp(l.section, section) && !strcmp(l.key, key)) return l.text;
@@ -636,6 +647,13 @@ static void item_tooltip(const char *text)
     ImGui::PopFont();
 }
 
+static const char *const frame_rate_help[] = {
+    "60 FPS is the default. Uses your VSync setting and the original presentation pacing.",
+    "90 FPS targets a 90 Hz or variable-refresh display. Uses more GPU power than 60 FPS.",
+    "120 FPS targets a 120 Hz or faster display. Requires enough CPU and GPU headroom to hold the target.",
+    "Uncapped removes the game's presentation limit. Rendering may use more power or tear on a fixed-refresh display.",
+};
+
 // A bool, integer, choice or text setting as its natural control. Returns true when it changed.
 static bool setting_widget(RecompSetting *s, const char *label = nullptr, bool stacked = false)
 {
@@ -716,17 +734,25 @@ static bool setting_widget(RecompSetting *s, const char *label = nullptr, bool s
             changed = recomp_settings_set(s->section, s->key, v) > 0;
         break;
     }
-    case RECOMP_SETTING_ENUM:
+    case RECOMP_SETTING_ENUM: {
         if (!stacked)
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
+        const bool frame_rate = !strcmp(s->section, "display") && !strcmp(s->key, "frame_rate");
         if (ImGui::BeginCombo(control, s->choices[value]))
         {
-            for (int i = 0; s->choices[i]; i++)
+            for (int i = 0; s->choices[i]; i++) {
                 if (ImGui::Selectable(s->choices[i], i == value))
                     changed = recomp_settings_set(s->section, s->key, i) > 0;
+                if (frame_rate) {
+                    std::string choice_id = std::string("display.frame_rate.") + s->choices[i];
+                    ui_target(choice_id.c_str());
+                    item_tooltip(frame_rate_help[i]);
+                }
+            }
             ImGui::EndCombo();
         }
         break;
+    }
     case RECOMP_SETTING_STRING: {
         char buf[RECOMP_SETTING_TEXT_MAX];
         snprintf(buf, sizeof buf, "%s", locked ? s->value_text : s->stored_text);
@@ -845,10 +871,17 @@ static void page_display()
     experience_widget();
     ImGui::SeparatorText("Graphics and display");
     settings_group("display", {"fullscreen", "aspect", "render_scale", "brightness"});
+    ImGui::SeparatorText("Frame pacing");
+    settings_group("display", {"frame_rate", "vsync"});
+    int frame_rate = pc_display("frame_rate", PC_FRAME_RATE_60);
+    ImGui::TextWrapped("%s", frame_rate_help[frame_rate]);
+    if (frame_rate != PC_FRAME_RATE_60)
+        ImGui::TextWrapped("This mode bypasses the VSync setting after the startup movies. "
+                           "Some displays still require synchronized presentation.");
     bool quality = ImGui::CollapsingHeader("Image quality");
     ui_target("graphics.quality");                  // scripted tests open the sections by name
     if (quality)
-        settings_group("display", {"filter", "msaa", "texture_mips", "anisotropy", "vsync"});
+        settings_group("display", {"filter", "msaa", "texture_mips", "anisotropy"});
     bool effects = ImGui::CollapsingHeader("Original visual effects");
     ui_target("graphics.effects");
     if (effects)
@@ -1182,9 +1215,22 @@ static void page_fighters()
     if (!launcher) ImGui::TextWrapped("Return to the launcher to change fighter packs. The current roster stays fixed while playing.");
     static char archive[2048] = "";
     static bool was_busy = false;
+    static bool studio_open = false;
+    static bool studio_action = false;
+    static bool donor_fallback = false, standalone = false;
+    static char studio_folder[4096] = "", zip_folder[4096] = "";
     {   // A file dropped on the window, or chosen with Browse, only fills in the ZIP line; Install starts it.
         std::string arrived;
-        if (pcui::archive_take(arrived) && arrived.size() < sizeof archive) memcpy(archive, arrived.c_str(), arrived.size() + 1);
+        if (pcui::archive_take(arrived)) {
+            if (studio_open && arrived.size() < sizeof studio_folder) {
+                memcpy(studio_folder, arrived.c_str(), arrived.size() + 1);
+                studio_action = donor_fallback = standalone = false;
+            }
+            else if (!studio_open && arrived.size() < sizeof archive)
+                memcpy(archive, arrived.c_str(), arrived.size() + 1);
+        }
+        if (pcui::studio_output_take(arrived) && arrived.size() < sizeof zip_folder)
+            memcpy(zip_folder, arrived.c_str(), arrived.size() + 1);
     }
     const bool busy = pcui::mod_busy();
     ImGui::BeginDisabled(!launcher || busy);
@@ -1221,7 +1267,97 @@ static void page_fighters()
     ImGui::SameLine();
     if (ImGui::Button("Refresh Fighter packs")) pcui::mod_start("status");
     ui_target("mods.fighters.refresh");
+    if (ImGui::Button("Install FFNY-Studio fighter")) {
+        studio_open = true;
+        studio_action = donor_fallback = standalone = false;
+        ImGui::OpenPopup("Install FFNY-Studio fighter");
+    }
+    ui_target("mods.fighters.studio");
     ImGui::EndDisabled();
+    const auto space = ImGui::GetMainViewport()->WorkSize;
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(std::min(42 * em, space.x - 24), std::min(39 * em, space.y - 24)), ImGuiCond_Appearing);
+    if (ImGui::BeginPopupModal("Install FFNY-Studio fighter", &studio_open)) {
+        ImGui::BeginChild("Studio import", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()));
+        ImGui::TextWrapped("Drop a fighter folder here or browse to it.");
+        ImGui::BeginDisabled(busy);
+        ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Browse...").x - 2 * ImGui::GetStyle().FramePadding.x - ImGui::GetStyle().ItemSpacing.x);
+        if (ImGui::InputTextWithHint("##Fighter folder", "Fighter folder", studio_folder, sizeof studio_folder))
+            studio_action = donor_fallback = standalone = false;
+        ui_target("mods.fighters.studio.source");
+        ImGui::SameLine();
+        if (ImGui::Button("Browse...##studio-source")) pcui::studio_folder_choose(false);
+        ImGui::TextUnformatted("For Studio skins");
+        if (ImGui::RadioButton("Outfit on the original fighter", !standalone) && standalone) {
+            standalone = false;
+            studio_action = donor_fallback = false;
+        }
+        if (ImGui::RadioButton("Independent fighter", standalone) && !standalone) {
+            standalone = true;
+            studio_action = donor_fallback = false;
+        }
+        ImGui::TextWrapped("%s", standalone
+            ? "Adds a roster entry with its own progress. Keeps supported stats, styles, Blazins and voice."
+            : "Uses an outfit slot. Shares the original fighter's progress, stats, moves and voice.");
+        ImGui::BeginDisabled(!studio_folder[0]);
+        if (ImGui::Button("Check compatibility")) {
+            donor_fallback = false;
+            studio_action = true;
+            pcui::mod_start_studio(studio_folder, "", false, standalone, true);
+        }
+        ui_target("mods.fighters.studio.check");
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+
+        const std::string &result = pcui::mod_status();
+        const bool changes = studio_action && result.find("Can install with changes | ") == 0;
+        const bool blocked = studio_action && result.find("Cannot install | ") == 0;
+        if (studio_action) {
+            ImGui::Separator();
+            // Each row occupies its own wrapped paragraph, including narrow windows.
+            size_t start = 0;
+            while (start < result.size()) {
+                const auto end = result.find(" | ", start);
+                const auto row = result.substr(start, end - start);
+                if (!start && (changes || blocked))
+                    ImGui::PushStyleColor(ImGuiCol_Text, blocked ? ImVec4(1,.55f,.5f,1) : ImVec4(1,.8f,.42f,1));
+                ImGui::TextWrapped("%s", row.c_str());
+                if (!start && (changes || blocked)) ImGui::PopStyleColor();
+                if (end == std::string::npos) break;
+                start = end + 3;
+            }
+            ImGui::Separator();
+        }
+        ImGui::BeginDisabled(busy);
+        if (changes) ImGui::Checkbox("I accept the changes listed above", &donor_fallback);
+        ImGui::BeginDisabled(!studio_folder[0] || blocked || (changes && !donor_fallback));
+        if (ImGui::Button("Install fighter")) {
+            studio_action = true;
+            pcui::mod_start_studio(studio_folder, "", changes && donor_fallback, standalone, false);
+        }
+        ui_target("mods.fighters.studio.install");
+        ImGui::EndDisabled();
+        if (ImGui::CollapsingHeader("Export a native Fighter ZIP")) {
+            ImGui::InputText("ZIP output folder", zip_folder, sizeof zip_folder);
+            ui_target("mods.fighters.studio.output");
+            if (ImGui::Button("Browse...##studio-output")) pcui::studio_folder_choose(true);
+            ImGui::BeginDisabled(!studio_folder[0] || !zip_folder[0] || (changes && !donor_fallback));
+            if (ImGui::Button("Convert to native ZIP")) {
+                studio_action = true;
+                pcui::mod_start_studio(studio_folder, zip_folder, changes && donor_fallback, standalone, false);
+            }
+            ui_target("mods.fighters.studio.convert");
+            ImGui::EndDisabled();
+        }
+        ImGui::EndDisabled();
+        ImGui::EndChild();
+        if (busy && ImGui::Button("Cancel")) pcui::mod_cancel();
+        if (!busy && ImGui::Button("Done")) {
+            studio_open = false;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
     if (busy) {
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) pcui::mod_cancel();
@@ -1279,6 +1415,65 @@ static void page_fighters()
     mod_catalogue(2);
 }
 
+// Custom Story clothing packs (docs/custom-clothing.md): install from a ZIP, enable, remove.
+// Enabling or disabling compiles the enabled packs (setup/clothing_pack.py) before Play.
+static void page_clothing()
+{
+    const bool launcher = g_mode == UI_LAUNCHER;
+    ImGui::SeparatorText("Custom clothing for your Story fighter");
+    ImGui::TextWrapped("Enable one or more clothing packs. Wardrobe items are in your Wardrobe from the start; "
+                       "shop items are sold in the stores. Changes apply on Play. Saves stay readable without the pack: "
+                       "a custom item you wear is saved as the item it is based on.");
+    if (!launcher) ImGui::TextWrapped("Return to the launcher to change clothing packs.");
+    static char archive[2048] = "";
+    {
+        std::string arrived;
+        if (pcui::archive_take(arrived) && arrived.size() < sizeof archive) memcpy(archive, arrived.c_str(), arrived.size() + 1);
+    }
+    const bool busy = pcui::mod_busy();
+    ImGui::BeginDisabled(!launcher || busy);
+    ImGui::InputText("Clothing ZIP file", archive, sizeof archive);
+    ui_target("mods.clothing.archive");
+    if (ImGui::Button("Browse for ZIP...")) pcui::archive_choose();
+    ui_target("mods.clothing.browse");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!archive[0]);
+    if (ImGui::Button("Install or update from ZIP")) mod_job("install-local", archive);
+    ui_target("mods.clothing.import");
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
+    if (busy) {
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) pcui::mod_cancel();
+        ui_target("mods.cancel");
+        ImGui::TextWrapped("%s", pcui::mod_status().c_str());
+    } else if (!pcui::mod_status().empty()) {
+        const bool failed = pcui::mod_failed();
+        ImGui::PushStyleColor(ImGuiCol_Text, failed ? ImVec4(1.0f, 0.5f, 0.45f, 1.0f) : ImVec4(0.55f, 0.88f, 0.55f, 1.0f));
+        ImGui::TextWrapped("%s", pcui::mod_status().c_str());
+        ImGui::PopStyleColor();
+    }
+    bool any = false;
+    for (const auto &entry : pcui::mod_view().installed) {
+        const auto &pack = entry.second;
+        if (pack.category != "clothing") continue;
+        any = true;
+        ImGui::PushID(entry.first.c_str()); ImGui::Separator();
+        ImGui::BeginDisabled(!launcher || busy);
+        bool selected = pack.enabled;
+        if (ImGui::Checkbox(pack.name.c_str(), &selected)) mod_job(selected ? "clothing-enable" : "clothing-disable", entry.first);
+        ui_target(("mods.clothing.enable." + entry.first).c_str());
+        ImGui::Text("%u item%s", pack.fighters, pack.fighters == 1 ? "" : "s");
+        ImGui::BeginDisabled(pack.enabled);
+        if (ImGui::Button("Remove pack")) mod_job("remove", entry.first);
+        ui_target(("mods.clothing.remove." + entry.first).c_str());
+        ImGui::EndDisabled(); ImGui::EndDisabled();
+        if (pack.enabled) ImGui::TextWrapped("Disable this pack before removing it.");
+        ImGui::PopID();
+    }
+    if (!any) ImGui::TextWrapped("No Clothing packs installed. Install a Clothing pack ZIP above.");
+}
+
 static void page_mods()
 {
     static bool requested = false;
@@ -1293,6 +1488,9 @@ static void page_mods()
         selected = ImGui::BeginTabItem("Fighters");
         ui_target("mods.fighters.tab");
         if (selected) { page_fighters(); ImGui::EndTabItem(); }
+        selected = ImGui::BeginTabItem("Clothing");
+        ui_target("mods.clothing.tab");
+        if (selected) { page_clothing(); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
 }
@@ -1537,6 +1735,17 @@ static void page_general(UiMode mode)
                            "example left_stick_click+right_stick_click) is held for half a second. While it is open the game "
                            "sees no input and keeps running.");
     }
+#if defined(_WIN32)
+    ImGui::SeparatorText("Sound");
+    settings_group("audio", { "output" });
+#if !defined(DEFJAM_APP)
+    if (g_mode == UI_OVERLAY) {
+        const int channels = xa2_output_channels();
+        if (channels)
+            ImGui::Text("Current output: %s", channels == 6 ? "5.1 PCM" : "Stereo");
+    }
+#endif
+#endif
     ImGui::SeparatorText("Language and subtitles");
     settings_group("language", { "game", "story_subtitles", "voice_subtitles", "subtitle_size" });
     if (!get_text("language", "pack").empty())
@@ -1918,41 +2127,102 @@ struct SongRow
     SongEntry entry;
     SongTags tags;
 };
-static std::vector<SongRow> g_song_rows;
+static std::vector<SongRow> g_song_rows[3];
+static std::map<std::string, size_t> g_blazin_index;
 static bool g_songs_scanned = false;
 static std::string g_songs_status;
+static int g_song_scan_overflow[3];
+static int g_song_enable_rejected = -1;
+
+static int song_pool_scan_limit(SongPool pool)
+{
+    return pool == SONG_BLAZIN ? SONG_BLAZIN_MAX : SONG_LIBRARY_MAX;
+}
+
+static int song_pool_capacity(SongPool pool)
+{
+    return song_library_capacity(pool, recomp_settings_get("songs", "restored", 1));
+}
+
+static const char *song_pool_name(SongPool pool)
+{
+    static const char *const names[] = {"Menu and Beatbox", "Stage music", "Blazin’ cues"};
+    return names[pool];
+}
+
+static void song_limit_warnings(std::vector<std::string> &warnings, SongPool pool, int enabled, int overflow)
+{
+    const std::string name = song_pool_name(pool);
+    int room = song_pool_capacity(pool);
+    if (enabled > room)
+        warnings.push_back(name + " has " + std::to_string(enabled) + " tracks enabled. The game can load " +
+                           std::to_string(room) + " custom tracks. Turn off some tracks in Songs.");
+    if (overflow)
+        warnings.push_back("The " + name + " library exceeds the " + std::to_string(song_pool_scan_limit(pool)) +
+                           "-file scan limit. Move extra files out of its music folders and rescan.");
+}
+
+static std::vector<std::string> songs_check_before_play()
+{
+    std::vector<std::string> warnings;
+    if (!recomp_settings_get("songs", "custom", 1)) return warnings;
+    std::string data = pcui::folder_path(pcui::Folder::Data);
+    std::vector<SongEntry> found(SONG_BLAZIN_MAX);
+    for (SongPool pool : {SONG_MENU, SONG_STAGE, SONG_BLAZIN})
+    {
+        int overflow;
+        int n = song_library_scan(data.c_str(), pool, found.data(), song_pool_scan_limit(pool), &overflow);
+        int enabled = pool == SONG_BLAZIN ? 0 : (int)std::count_if(found.begin(), found.begin() + n,
+                                                [](const SongEntry &entry) { return entry.on != 0; });
+        song_limit_warnings(warnings, pool, enabled, overflow);
+    }
+    return warnings;
+}
 
 static void songs_scan()
 {
     std::string data = pcui::folder_path(pcui::Folder::Data);
-    std::vector<SongEntry> found(SONG_LIBRARY_MAX);
-    int n = song_library_scan(data.c_str(), found.data(), (int)found.size());
-    g_song_rows.clear();
-    for (int i = 0; i < n; i++)
+    std::vector<SongEntry> found(SONG_BLAZIN_MAX);
+    g_blazin_index.clear();
+    for (SongPool pool : {SONG_MENU, SONG_STAGE, SONG_BLAZIN})
     {
-        SongRow row;
-        row.entry = found[i];
-        if (!song_read_tags(found[i].path, &row.tags))
-            snprintf(row.tags.title, sizeof row.tags.title, "(cannot read)");
-        g_song_rows.push_back(row);
+        int n = song_library_scan(data.c_str(), pool, found.data(), song_pool_scan_limit(pool), &g_song_scan_overflow[pool]);
+        auto &rows = g_song_rows[pool];
+        rows.clear();
+        for (int i = 0; i < n; i++)
+        {
+            SongRow row{};
+            row.entry = found[i];
+            if (!song_read_tags(found[i].path, &row.tags))
+                snprintf(row.tags.title, sizeof row.tags.title, "(cannot read)");
+            if (pool == SONG_BLAZIN)
+                g_blazin_index.emplace(row.entry.id, rows.size());
+            rows.push_back(row);
+        }
     }
     g_songs_scanned = true;
 }
 
-static void songs_save()
+static int songs_enabled(SongPool pool)
+{
+    const auto &rows = g_song_rows[pool];
+    return (int)std::count_if(rows.begin(), rows.end(), [](const SongRow &row) { return row.entry.on != 0; });
+}
+
+static void songs_save(SongPool pool)
 {
     std::string data = pcui::folder_path(pcui::Folder::Data);
     std::vector<SongEntry> entries;
-    for (auto &row : g_song_rows)
+    for (auto &row : g_song_rows[pool])
         entries.push_back(row.entry);
-    g_songs_status = song_library_save(data.c_str(), entries.data(), (int)entries.size())
+    g_songs_status = song_library_save(data.c_str(), pool, entries.data(), (int)entries.size())
                          ? "Saved. The game uses it the next time it starts."
                          : "Could not save the song choices.";
 }
 
 // The Beatbox of a profile, from the state file the game writes when the profile loads
-// (<data>/song-state/<profile>.txt): every song with its state byte (bits 0-1: 0 never arranged,
-// 1 or 3 on, 2 off; bits 2-7 its place) and name. Saving adds a "launcher" line; the next load of
+// (<data>/song-state/<profile>.txt): every song with its packed state (bits 0-1: 0 never arranged,
+// 1 or 3 on, 2 off; the remaining bits give its place) and name. Saving adds a "launcher" line; the next load of
 // that profile follows the file over the save (src/patches/song_store.c).
 struct BeatboxSong
 {
@@ -1964,7 +2234,6 @@ static int g_bb_profile = 0;
 static std::vector<BeatboxSong> g_bb_songs;
 static std::string g_bb_retail, g_bb_status;
 static bool g_bb_loaded = false;
-static const int k_bb_on_limit = 35;
 
 static std::string bb_dir() { return pcui::folder_path(pcui::Folder::Data) + "/song-state"; }
 
@@ -1975,7 +2244,7 @@ static void bb_list_profiles()
     for (auto &e : std::filesystem::directory_iterator(std::filesystem::u8path(bb_dir()), ec))
     {
         std::string name = pcui::path_utf8(e.path().filename());
-        if (name.size() > 4 && name.compare(name.size() - 4, 4, ".txt") == 0 && name != "library.txt")
+        if (name.size() > 4 && name.compare(name.size() - 4, 4, ".txt") == 0 && name != "library.txt" && name != "stage-library.txt")
             g_bb_profiles.push_back(name.substr(0, name.size() - 4));
     }
     std::sort(g_bb_profiles.begin(), g_bb_profiles.end());
@@ -2004,7 +2273,8 @@ static void bb_load()
         char id[32] = "";
         unsigned state = 0;
         int used = 0;
-        if (sscanf(line.c_str(), "%31s %x %n", id, &state, &used) < 2)
+        if (sscanf(line.c_str(), "%31s %x %n", id, &state, &used) < 2 || state >= SONG_BEATBOX_MAX * 4u ||
+            g_bb_songs.size() >= SONG_BEATBOX_MAX)
             continue;
         BeatboxSong s{id, used > 0 && used < (int)line.size() ? line.substr(used) : std::string(id), (int)state};
         if (s.label.empty() || s.label == " - ")
@@ -2022,8 +2292,14 @@ static bool bb_on(const BeatboxSong &s) { return (s.state & 3) != 0 && (s.state 
 
 static void bb_save()
 {
-    std::string path = bb_dir() + "/" + g_bb_profiles[g_bb_profile] + ".txt";
-    std::ofstream f(std::filesystem::u8path(path), std::ios::trunc);
+    auto path = std::filesystem::u8path(bb_dir() + "/" + g_bb_profiles[g_bb_profile] + ".txt");
+    auto part = path;
+#if defined(_WIN32)
+    part += "." + std::to_string(GetCurrentProcessId()) + ".part";
+#else
+    part += "." + std::to_string(getpid()) + ".part";
+#endif
+    std::ofstream f(part, std::ios::trunc);
     f << "# The Beatbox of profile " << g_bb_profiles[g_bb_profile]
       << ", changed on the launcher's Songs page: the next load of the profile follows it.\n";
     if (!g_bb_retail.empty())
@@ -2031,13 +2307,20 @@ static void bb_save()
     f << "launcher 1\n";
     for (size_t k = 0; k < g_bb_songs.size(); k++)
     {
-        int state = (int)(std::min<size_t>(k, 62) << 2) | (bb_on(g_bb_songs[k]) ? 3 : 2);
+        unsigned state = (unsigned)(k << 2) | (bb_on(g_bb_songs[k]) ? 3u : 2u);
         g_bb_songs[k].state = state;
         char hex[8];
         snprintf(hex, sizeof hex, "%02X", state);
         f << g_bb_songs[k].id << " " << hex << " " << g_bb_songs[k].label << "\n";
     }
-    g_bb_status = f.good() ? "Saved. The game uses it the next time this profile loads." : "Could not save the Beatbox.";
+    f.close();
+    std::error_code ec;
+    if (f.good())
+        std::filesystem::rename(part, path, ec);
+    bool saved = f.good() && !ec;
+    if (!saved)
+        std::filesystem::remove(part, ec);
+    g_bb_status = saved ? "Saved. The game uses it the next time this profile loads." : "Could not save the Beatbox.";
 }
 
 static void page_beatbox()
@@ -2070,9 +2353,7 @@ static void page_beatbox()
     for (auto &s : g_bb_songs)
         on += bb_on(s);
     ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Text, on >= k_bb_on_limit ? ImVec4(1, 0.75f, 0.2f, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Text));
-    ImGui::Text("%d of %d songs on", on, k_bb_on_limit);
-    ImGui::PopStyleColor();
+    ImGui::Text("%d of %d songs on", on, (int)g_bb_songs.size());
     ImGui::TextDisabled("The songs this profile's Beatbox plays, in its order. Changes apply the next time the profile loads.");
     bool changed = false;
     int move_from = -1, move_to = -1;
@@ -2089,16 +2370,11 @@ static void page_beatbox()
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             bool v = bb_on(s);
-            bool can = v || on < k_bb_on_limit;
-            if (!can)
-                ImGui::BeginDisabled();
             if (ImGui::Checkbox("##on", &v))
             {
-                s.state = (s.state & 0xFC) | (v ? 3 : 2);
+                s.state = (s.state & ~3) | (v ? 3 : 2);
                 changed = true;
             }
-            if (!can)
-                ImGui::EndDisabled();
             ui_target(("songs.beatbox.on." + s.id).c_str());
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(s.label.c_str());
@@ -2129,24 +2405,150 @@ static void page_beatbox()
         ImGui::TextDisabled("%s", g_bb_status.c_str());
 }
 
+static bool choose_blazin_cue(SongEntry &entry)
+{
+    size_t count = 0;
+    const SongRetailCue *retail = song_retail_cues(&count);
+    std::string active = entry.cue[0] ? entry.cue : std::string("r:") + retail[0].id;
+    const char *selected = entry.cue[0] ? "Unavailable (using retail default)" : retail[0].label;
+    for (size_t i = 0; i < count; i++)
+        if (active == std::string("r:") + retail[i].id) selected = retail[i].label;
+    const auto &cues = g_song_rows[SONG_BLAZIN];
+    if (active.compare(0, 2, "c:") == 0)
+    {
+        auto it = g_blazin_index.find(active.substr(2));
+        if (it != g_blazin_index.end()) selected = cues[it->second].tags.title;
+    }
+    ImGui::SetNextItemWidth(-1);
+    bool changed = false;
+    if (ImGui::BeginCombo("##blazin", selected))
+    {
+        ImGui::SeparatorText("Retail cues");
+        for (size_t i = 0; i < count; i++)
+        {
+            std::string key = std::string("r:") + retail[i].id;
+            if (ImGui::Selectable(retail[i].label, key == active))
+            {
+                snprintf(entry.cue, sizeof entry.cue, "%s", key.c_str());
+                changed = true;
+            }
+        }
+        if (!cues.empty())
+        {
+            ImGui::SeparatorText("Your cues");
+            static ImGuiTextFilter filter;
+            if (ImGui::IsWindowAppearing()) filter.Clear();
+            filter.Draw("Filter", -55 * ImGui::GetStyle().FontScaleMain);
+            std::vector<size_t> matching;
+            if (filter.IsActive())
+            {
+                for (size_t i = 0; i < cues.size(); i++)
+                {
+                    std::string label = std::string(cues[i].tags.title) + " - " + cues[i].tags.artist;
+                    if (filter.PassFilter(label.c_str())) matching.push_back(i);
+                }
+            }
+            ImGuiListClipper clipper;
+            clipper.Begin((int)(filter.IsActive() ? matching.size() : cues.size()));
+            while (clipper.Step())
+            {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+                {
+                    const auto &row = cues[filter.IsActive() ? matching[i] : (size_t)i];
+                    std::string key = std::string("c:") + row.entry.id;
+                    std::string label = std::string(row.tags.title) + " - " + row.tags.artist + "##" + key;
+                    if (ImGui::Selectable(label.c_str(), key == active))
+                    {
+                        snprintf(entry.cue, sizeof entry.cue, "%s", key.c_str());
+                        changed = true;
+                    }
+                }
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ui_target(("songs.blazin." + std::string(entry.id)).c_str());
+    return changed;
+}
+
+static void song_pool_table(SongPool pool)
+{
+    auto &rows = g_song_rows[pool];
+    if (rows.empty())
+    {
+        ImGui::TextDisabled("No music files found.");
+        return;
+    }
+    const bool stage = pool == SONG_STAGE;
+    float scale = ImGui::GetStyle().FontScaleMain;
+    int room = song_pool_capacity(pool), enabled = songs_enabled(pool);
+    bool changed = false;
+    ImGui::PushID((int)pool);
+    if (ImGui::BeginTable("songs", stage ? 4 : 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH |
+                         ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp))
+    {
+        ImGui::TableSetupColumn("In game", ImGuiTableColumnFlags_WidthFixed, 70 * scale);
+        ImGui::TableSetupColumn("Song");
+        ImGui::TableSetupColumn("Artist");
+        if (stage) ImGui::TableSetupColumn("Blazin’ loop");
+        ImGui::TableHeadersRow();
+        int used = 0;
+        for (auto &row : rows)
+        {
+            ImGui::PushID(row.entry.id);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            bool in_game = row.entry.on != 0;
+            if (ImGui::Checkbox("##on", &in_game))
+            {
+                if (in_game && enabled >= room)
+                    g_song_enable_rejected = pool;
+                else
+                {
+                    enabled += in_game ? 1 : -1;
+                    row.entry.on = in_game;
+                    changed = true;
+                }
+            }
+            ui_target(("songs.on." + std::string(row.entry.id)).c_str());
+            used += row.entry.on;
+            ImGui::TableNextColumn();
+            if (row.entry.on && used > room) ImGui::TextDisabled("%s (no room)", row.tags.title);
+            else ImGui::TextUnformatted(row.tags.title);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s\\nAlbum: %s", row.entry.path, row.tags.album);
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(row.tags.artist);
+            if (stage)
+            {
+                ImGui::TableNextColumn();
+                changed |= choose_blazin_cue(row.entry);
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::PopID();
+    if (changed) songs_save(pool);
+}
+
 static void page_songs(UiMode mode)
 {
-    float scale = ImGui::GetStyle().FontScaleMain;
     ImGui::SeparatorText("Songs");
     settings_group("songs", {"restored", "custom"});
-    ImGui::TextWrapped("Your own music plays like the game's soundtrack: in the Beatbox, in the menus with the song "
-                       "banner, and in fights. Put MP3, FLAC, Ogg or WAV files in the songs folder (subfolders are "
-                       "fine), or add folders below. The first start after adding a song converts it, a few seconds a "
-                       "song.");
+    ImGui::TextWrapped("Add MP3, FLAC, Ogg or WAV files. The game converts them the first time it loads them.");
+    std::string data = pcui::folder_path(pcui::Folder::Data);
     char folder[SONG_LIBRARY_PATH];
-    song_library_folder(pcui::folder_path(pcui::Folder::Data).c_str(), folder, sizeof folder);
-    if (ImGui::Button("Open songs folder"))
-        pcui::open_path(folder);
+    song_library_folder(data.c_str(), SONG_MENU, folder, sizeof folder);
+    if (ImGui::Button("Open songs folder")) pcui::open_path(folder);
     ui_target("songs.open_folder");
     ImGui::SameLine();
-    if (ImGui::Button("Copy its path"))
-        pcui::copy_text(folder);
-    ui_target("songs.copy_folder");
+    song_library_folder(data.c_str(), SONG_STAGE, folder, sizeof folder);
+    if (ImGui::Button("Open stage-songs folder")) pcui::open_path(folder);
+    ui_target("songs.open_stage_folder");
+    song_library_folder(data.c_str(), SONG_BLAZIN, folder, sizeof folder);
+    if (ImGui::Button("Open blazin-loops folder")) pcui::open_path(folder);
+    ui_target("songs.open_blazin_folder");
     ImGui::SameLine();
     if (ImGui::Button("Look for songs again") || !g_songs_scanned)
     {
@@ -2154,89 +2556,85 @@ static void page_songs(UiMode mode)
         g_bb_loaded = false;
     }
     ui_target("songs.rescan");
-    settings_group("songs", {"folders"});
-    ImGui::SeparatorText("Shortcuts");
-    ImGui::TextWrapped("Skip to the next song, or play the current one from its start, in the menus and in fights. "
-                       "On a pad, hold the right stick in and press the D-pad (the game sees the D-pad press too).");
-    settings_group("songs", {"skip_pad", "restart_pad", "skip_key", "restart_key"});
-
-    int on = 0;
-    for (auto &row : g_song_rows)
-        on += row.entry.on;
-    ImGui::SeparatorText("Your songs");
-    {
-        // The two limits, where they cannot be missed.
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.2f, 1));
-        ImGui::BulletText("Up to 27 of your own songs in the game (next to its own 33).");
-        ImGui::BulletText("Up to 35 songs switched on in the Beatbox at once.");
-        ImGui::PopStyleColor();
-    }
-    ImGui::TextWrapped("Interactive (experimental) builds a song on a licensed song's arrangement: in fights it "
-                       "switches between the song and filtered versions of it as the fight goes.");
-    if (g_song_rows.empty())
-        ImGui::TextDisabled("No music files found yet.");
-    if (!g_song_rows.empty())
-    ImGui::Text("%d file(s) found, %d chosen for the game%s", (int)g_song_rows.size(), on,
-                on > SONG_LIBRARY_ROOM ? " (the first 27 are used)" : "");
     if (mode != UI_LAUNCHER)
         ImGui::TextDisabled("Changes apply the next time the game starts.");
-    bool changed = false;
-    if (!g_song_rows.empty() && ImGui::BeginTable("songs", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_Resizable |
-                                          ImGuiTableFlags_SizingStretchProp))
+
+    std::vector<std::string> warnings;
+    for (SongPool pool : {SONG_MENU, SONG_STAGE, SONG_BLAZIN})
+        song_limit_warnings(warnings, pool, pool == SONG_BLAZIN ? 0 : songs_enabled(pool), g_song_scan_overflow[pool]);
+    if (!warnings.empty())
     {
-        ImGui::TableSetupColumn("In game", ImGuiTableColumnFlags_WidthFixed, 70 * scale);
-        ImGui::TableSetupColumn("Song");
-        ImGui::TableSetupColumn("Artist");
-        ImGui::TableSetupColumn("Plays", ImGuiTableColumnFlags_WidthFixed, 190 * scale);
-        ImGui::TableHeadersRow();
-        int used = 0;
-        for (size_t i = 0; i < g_song_rows.size(); i++)
-        {
-            SongRow &row = g_song_rows[i];
-            ImGui::PushID((int)i);
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            bool in_game = row.entry.on != 0;
-            if (ImGui::Checkbox("##on", &in_game))
-            {
-                row.entry.on = in_game;
-                changed = true;
-            }
-            ui_target(("songs.on." + std::string(row.entry.id)).c_str());
-            if (row.entry.on)
-                used++;
-            ImGui::TableNextColumn();
-            if (row.entry.on && used > SONG_LIBRARY_ROOM)
-                ImGui::TextDisabled("%s (no room)", row.tags.title);
-            else
-                ImGui::TextUnformatted(row.tags.title);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s\nAlbum: %s", row.entry.path, row.tags.album);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(row.tags.artist);
-            ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-1);
-            int interactive = row.entry.interactive;
-            const char *modes[] = {"Straight", "Interactive (experimental)"};
-            if (ImGui::Combo("##mode", &interactive, modes, 2))
-            {
-                row.entry.interactive = interactive;
-                changed = true;
-            }
-            ui_target(("songs.mode." + std::string(row.entry.id)).c_str());
-            ImGui::PopID();
-        }
-        ImGui::EndTable();
+        ImGui::PushStyleColor(ImGuiCol_Text, pcui::gold());
+        for (const auto &warning : warnings) ImGui::TextWrapped("%s", warning.c_str());
+        ImGui::PopStyleColor();
     }
-    if (changed)
-        songs_save();
+
+    ImGui::SeparatorText("Menu and Beatbox");
+    settings_group("songs", {"folders"});
+    song_pool_table(SONG_MENU);
+    ImGui::SeparatorText("Stage music");
+    ImGui::TextWrapped("Stage songs play in fights. Choose a retail Blazin’ loop or add your own to blazin-loops. "
+                       "With an empty Stage library, fights use the retail soundtrack.");
+    song_pool_table(SONG_STAGE);
     if (!g_songs_status.empty())
         ImGui::TextDisabled("%s", g_songs_status.c_str());
+
+    ImGui::SeparatorText("Shortcuts");
+    ImGui::TextWrapped("The game also receives the pad buttons you press to skip or restart a song.");
+    settings_group("songs", {"skip_pad", "restart_pad", "skip_key", "restart_key"});
     page_beatbox();
 }
 
+#if !defined(DEFJAM_APP)
+static void battle_cpu_profile_picker(const BattleCpuProfiles &profiles)
+{
+    if (std::none_of(std::begin(profiles.names), std::end(profiles.names),
+                     [](const auto &name) { return name[0] != 0; })) {
+        ImGui::TextDisabled("No saved created fighters available.");
+        return;
+    }
+    for (unsigned slot = 1; slot < BATTLE_FIGHTERS; ++slot) {
+        int selected = profiles.choice[slot];
+        char label[32];
+        snprintf(label, sizeof label, "Player %u CPU fighter", slot + 1);
+        if (ImGui::BeginCombo(label, selected < 0 ? "Regular roster" : profiles.names[selected])) {
+            if (ImGui::Selectable("Regular roster", selected < 0))
+                battle_cpu_choose_profile(slot, -1);
+            for (int profile = 0; profile < BATTLE_PROFILES; ++profile) {
+                if (!profiles.names[profile][0])
+                    continue;
+                ImGui::PushID(profile);
+                if (ImGui::Selectable(profiles.names[profile], selected == profile))
+                    battle_cpu_choose_profile(slot, profile);
+                ui_target(("battle.cpu." + std::to_string(slot) + ".profile." + std::to_string(profile)).c_str());
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        ui_target(("battle.cpu." + std::to_string(slot)).c_str());
+    }
+}
+#endif
+
 static void page_cheats(UiMode mode)
 {
+    ImGui::SeparatorText("Battle CPU");
+    settings_group("cheats", {"battle_cpu_p1"});
+    ImGui::TextUnformatted("Created CPU opponents");
+    bool can_assign = false;
+#if !defined(DEFJAM_APP)
+    BattleCpuProfiles profiles;
+    can_assign = mode != UI_LAUNCHER && battle_cpu_profiles(&profiles);
+#endif
+    ImGui::TextWrapped(can_assign
+        ? "Assign a saved fighter to P2-P4, then select that slot's created-fighter tile on the character-select screen."
+        : "On the Battle ID screen, open Cheats in the overlay to assign a saved fighter to P2-P4. "
+          "Then select that slot's created-fighter tile on the character-select screen.");
+#if !defined(DEFJAM_APP)
+    if (can_assign)
+        battle_cpu_profile_picker(profiles);
+#endif
+
     ImGui::SeparatorText("Fights");
     settings_group("cheats", {"infinite_health", "max_blazin", "no_regen", "fighter_size", "instant_ko"});
     ImGui::TextWrapped("Fight cheats apply as you change them. Instant KO wins can advance Story progress. "
@@ -2246,6 +2644,18 @@ static void page_cheats(UiMode mode)
     hero_picker();
     ImGui::TextWrapped("Story fights are played as that fighter, with their look and moves. Cutscenes, the crib and "
                        "the shops still show your own fighter. Nothing is saved into your profile.");
+
+    if (mode == UI_LAUNCHER)
+    {
+        ImGui::SeparatorText("Story Randomizer");
+        setting_widget(find("cheats", "story_randomizer"));
+        ImGui::BeginDisabled(!recomp_settings_get("cheats", "story_randomizer", 0));
+        setting_widget(find("cheats", "story_randomizer_all"));
+        ImGui::EndDisabled();
+        ImGui::TextWrapped("Create a new User ID in Story to use the randomizer. The campaign keeps its seed, "
+                           "settings and enabled fighter roster. Randomize Everything includes major Story "
+                           "and girlfriend fights.");
+    }
 
     ImGui::SeparatorText("Story profile");
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.2f, 1));
@@ -2328,7 +2738,7 @@ static void page_cheats(UiMode mode)
 static int g_page = 0;
 static bool g_advanced = false, g_select_page = false, g_return_focus = false;
 static std::string g_home_return = "Settings";
-static const char *page_names[] = {"Graphics", "Controls", "Mods", "Songs", "Language & access", "Cheats", "App preferences", "Help"};
+static const char *page_names[] = {"Display", "Controls", "Mods", "Songs", "Language & access", "Cheats", "App preferences", "Help"};
 static const int k_pages = (int)(sizeof page_names / sizeof page_names[0]);
 static void controls_page()
 {
@@ -2479,6 +2889,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
                     ImGui::BeginTabItem(page_names[i], nullptr,
                                         g_select_page && requested == i ? ImGuiTabItemFlags_SetSelected : 0);
                 ui_target(page_names[i]);
+                if (i == 0) ui_target("Graphics"); // existing launcher scripts
                 if (active)
                 {
                     g_page = i;
@@ -2648,6 +3059,62 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
     if (mode == UI_LAUNCHER && pcui::mod_busy()) {
         result.play = false;
         ImGui::TextWrapped("%s", pcui::mod_status().c_str());
+    }
+    static SongPool rejected_pool = SONG_MENU;
+    if (g_song_enable_rejected >= 0)
+    {
+        rejected_pool = (SongPool)g_song_enable_rejected;
+        ImGui::OpenPopup("Song limit reached");
+        g_song_enable_rejected = -1;
+    }
+    if (ImGui::BeginPopupModal("Song limit reached", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+    {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
+        ImGui::TextWrapped("%s can use up to %d custom tracks. Turn one off before enabling another.",
+                           song_pool_name(rejected_pool), song_pool_capacity(rejected_pool));
+        ImGui::PopTextWrapPos();
+        if (ImGui::Button("OK")) ImGui::CloseCurrentPopup();
+        ui_target("songs.limit.ok");
+        ImGui::EndPopup();
+    }
+    if (mode == UI_LAUNCHER)
+    {
+        static std::vector<std::string> launch_song_warnings;
+        if (result.play)
+        {
+            launch_song_warnings = songs_check_before_play();
+            if (!launch_song_warnings.empty())
+            {
+                result.play = false;
+                ImGui::OpenPopup("Song limits exceeded");
+            }
+        }
+        if (ImGui::BeginPopupModal("Song limits exceeded", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::PushTextWrapPos(std::min(ImGui::GetFontSize() * 29, width - 64 * scale));
+            for (const auto &warning : launch_song_warnings) ImGui::TextWrapped("%s", warning.c_str());
+            ImGui::TextWrapped("If you play now, the game will skip excess files.");
+            ImGui::PopTextWrapPos();
+            if (ImGui::Button("Manage Songs"))
+            {
+                g_advanced = true;
+                g_page = 3;
+                g_select_page = true;
+                g_home_return = "Songs";
+                g_songs_scanned = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ui_target("songs.limit.manage");
+            ImGui::SetItemDefaultFocus();
+            ImGui::SameLine();
+            if (ImGui::Button("Play anyway"))
+            {
+                result.play = true;
+                ImGui::CloseCurrentPopup();
+            }
+            ui_target("songs.limit.continue");
+            ImGui::EndPopup();
+        }
     }
 #if defined(DEFJAM_APP)
     // The app runs setup itself (src/app/app_setup.cpp): no wizard to find and open.
@@ -2837,6 +3304,43 @@ void set_open(bool open)
 
 } // namespace
 
+static std::string story_result_names;
+static unsigned story_result_count;
+
+extern "C" void pc_ui_story_opponents(const char *names, unsigned count)
+{
+    ui_lock();
+    story_result_names = names ? names : "";
+    story_result_count = count;
+    ui_unlock();
+}
+
+static void draw_story_opponents()
+{
+    ImGuiIO &io = ImGui::GetIO();
+    ImDrawList *draw = ImGui::GetBackgroundDrawList();
+    ImFont *font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize();
+    const float pad = size * 0.65f;
+    const float wrap = io.DisplaySize.x * 0.22f - 2 * pad;
+    const float label_font = size * 0.85f;
+    const float gap = size * 0.2f;
+    const char *label = story_result_count == 1 ? "Opponent" : "Opponents";
+    ImVec2 label_size = font->CalcTextSizeA(label_font, FLT_MAX, 0, label);
+    ImVec2 names_size = font->CalcTextSizeA(size, FLT_MAX, wrap, story_result_names.c_str());
+    const float width = std::max(label_size.x, names_size.x) + 2 * pad;
+    const float height = label_size.y + gap + names_size.y + 2 * pad;
+    // The native player scorecard occupies the center of the screen.
+    const ImVec2 origin(io.DisplaySize.x * 0.75f, io.DisplaySize.y * 0.36f);
+    const ImVec2 bottom(origin.x + width, origin.y + height);
+    draw->AddRectFilled(origin, bottom, IM_COL32(23, 19, 14, 235), size * 0.16f);
+    draw->AddRect(origin, bottom, IM_COL32(202, 166, 103, 215), size * 0.16f);
+    draw->AddText(font, label_font, ImVec2(origin.x + pad, origin.y + pad),
+                  IM_COL32(240, 200, 127, 255), label);
+    draw->AddText(font, size, ImVec2(origin.x + pad, origin.y + pad + label_size.y + gap),
+                  IM_COL32(253, 244, 222, 255), story_result_names.c_str(), nullptr, wrap);
+}
+
 static void draw_speech_subtitle(const char *sub_text)
 {
     if (!sub_text || !*sub_text)
@@ -2954,7 +3458,8 @@ extern "C" void pc_ui_overlay(void *device, void *context, void *window_rtv, uns
     bool open = g_open.load();
     char sub_text[256] = "";
     bool has_sub = !photo_mode_active() && pc_speech_subs_current(sub_text, sizeof(sub_text)) != 0;
-    if (!open && !has_sub && !photo_mode_active()) { ui_unlock(); return; }
+    const bool has_story_result = !open && !story_result_names.empty();
+    if (!open && !has_sub && !has_story_result && !photo_mode_active()) { ui_unlock(); return; }
 
     ID3D11Device *dev = (ID3D11Device *)device;
     ID3D11DeviceContext *ctx = (ID3D11DeviceContext *)context;
@@ -2982,6 +3487,8 @@ extern "C" void pc_ui_overlay(void *device, void *context, void *window_rtv, uns
     photo_mode_ui();
     if (has_sub)
         draw_speech_subtitle(sub_text);
+    if (has_story_result)
+        draw_story_opponents();
 
     bool close_request = false;
     if (open) {
@@ -3151,8 +3658,9 @@ int overlay_active(void *)
     bool open = g_open.load();
     char sub_text[256] = "";
     bool has_sub = !photo_mode_active() && pc_speech_subs_current(sub_text, sizeof(sub_text)) != 0;
+    const bool has_story_result = !open && !story_result_names.empty();
     ui_unlock();
-    return (open || has_sub || photo_mode_active()) ? 1 : 0;
+    return (open || has_sub || has_story_result || photo_mode_active()) ? 1 : 0;
 }
 
 void overlay_init_backend(const D3D8VkOverlayFrame *f)
@@ -3178,7 +3686,8 @@ void overlay_draw(const D3D8VkOverlayFrame *f, void *)
     bool open = g_open.load();
     char sub_text[256] = "";
     bool has_sub = !photo_mode_active() && pc_speech_subs_current(sub_text, sizeof(sub_text)) != 0;
-    if (!open && !has_sub && !photo_mode_active()) { ui_unlock(); return; }
+    const bool has_story_result = !open && !story_result_names.empty();
+    if (!open && !has_sub && !has_story_result && !photo_mode_active()) { ui_unlock(); return; }
     if (g_ready && f->generation != g_vk_generation) {
         // The window's image has another format: the pipelines were built for the old pass.
         ImGui_ImplVulkan_Shutdown();
@@ -3208,6 +3717,8 @@ void overlay_draw(const D3D8VkOverlayFrame *f, void *)
     photo_mode_ui();
     if (has_sub)
         draw_speech_subtitle(sub_text);
+    if (has_story_result)
+        draw_story_opponents();
 
     bool close_request = false;
     if (open) {

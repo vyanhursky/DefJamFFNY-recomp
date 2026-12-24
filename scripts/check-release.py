@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a source release tag, version, notes and main ancestry. No game input."""
+"""Validate a source release tag, version, notes and branch ancestry. No game input."""
 import argparse
 import re
 import subprocess
@@ -34,8 +34,13 @@ def main():
     head = git('rev-parse', 'HEAD')
     if git('rev-parse', '--verify', 'refs/tags/' + args.tag + '^{commit}') != head:
         raise ValueError('Checkout must be the exact release tag commit')
-    subprocess.run(['git', 'merge-base', '--is-ancestor', head, 'origin/main'],
-                   cwd=repo, check=True)
+    version, beta, _ = args.tag.partition('-beta.')
+    branches = ['refs/remotes/origin/main']
+    if beta:
+        branches.append(f'refs/remotes/origin/release/{version}')
+    if not any(subprocess.run(['git', 'merge-base', '--is-ancestor', head, branch],
+                              cwd=repo, capture_output=True).returncode == 0 for branch in branches):
+        raise ValueError('Release commit must be reachable from ' + ' or '.join(branches))
     if git('status', '--porcelain', '--untracked-files=no'):
         raise ValueError('Release checkout has tracked changes')
     spec = importlib.util.spec_from_file_location('source_tree', repo / 'scripts/check-source-tree.py')
@@ -44,7 +49,7 @@ def main():
     count, problems = source_tree.check(repo)
     if problems:
         raise ValueError('Source policy failed: ' + ', '.join(name for name, _ in problems))
-    print(f'{args.tag}: {head}; {count} source files; version, notes, main ancestry and hygiene verified')
+    print(f'{args.tag}: {head}; {count} source files; version, notes, branch ancestry and hygiene verified')
     return 0
 
 
