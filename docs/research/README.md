@@ -30,6 +30,8 @@ confidence labels and disproved hypotheses remain distinct from measured facts.
 
 ## Fighter Mod Support
 
+- [Fight for NY moveset atlas](moveset-atlas/research.md) — Xbox fighter inputs, move and animation bindings, combo routes, Story style combinations, and hybrid donor comparisons.
+
 - [Fighter cache retention audit](fighter-cache-retention-audit.md) — active and prior reference boundaries, authenticated receipts and the Mac inventory for #247.
 
 - [Retail Story HD compositor](story-caf-hd-compositor.md) — source-layer identity, palette and injury composition, native material alpha, bounded host ownership and fail-closed native replay checks.

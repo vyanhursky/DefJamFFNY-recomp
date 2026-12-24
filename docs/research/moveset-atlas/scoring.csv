@@ -1,0 +1,124 @@
+﻿recipe,type,name,skills,points,momentum,events
+1,Basic strike,HUD_2HIT,"[54,57]",1000,3,Slot 54 → Slot 57
+2,Basic strike,HUD_2HIT,"[54,58]",1000,3,Slot 54 → Slot 58
+3,Basic strike,HUD_2HIT,"[55,74]",1000,3,Slot 55 → Slot 74
+4,Basic strike,HUD_2HIT,"[56,57]",1000,3,Slot 56 → Slot 57
+5,Basic strike,HUD_3HIT,"[54,57,59]",2000,5,Slot 54 → Slot 57 → Slot 59
+6,Basic strike,HUD_3HIT,"[54,57,60]",2000,5,Slot 54 → Slot 57 → Slot 60
+7,Basic strike,HUD_3HIT,"[54,58,61]",2000,5,Slot 54 → Slot 58 → Slot 61
+8,Basic strike,HUD_3HIT,"[54,58,62]",2000,5,Slot 54 → Slot 58 → Slot 62
+9,Basic strike,HUD_3HIT,"[55,74,78]",2000,5,Slot 55 → Slot 74 → Slot 78
+10,Basic strike,HUD_3HIT,"[55,57,60]",2000,5,Slot 55 → Slot 57 → Slot 60
+11,Basic strike,HUD_3HIT,"[55,58,61]",2000,5,Slot 55 → Slot 58 → Slot 61
+12,Basic strike,HUD_3HIT,"[55,58,62]",2000,5,Slot 55 → Slot 58 → Slot 62
+13,Basic strike,HUD_3HIT,"[56,57,76]",2000,5,Slot 56 → Slot 57 → Slot 76
+14,Basic strike,HUD_3HIT,"[56,57,60]",2000,5,Slot 56 → Slot 57 → Slot 60
+15,Basic strike,HUD_3HIT,"[56,58,61]",2000,5,Slot 56 → Slot 58 → Slot 61
+16,Basic strike,HUD_3HIT,"[56,58,62]",2000,5,Slot 56 → Slot 58 → Slot 62
+17,Basic strike,HUD_4HIT,"[54,57,59,63]",4000,7,Slot 54 → Slot 57 → Slot 59 → Slot 63
+18,Basic strike,HUD_4HIT,"[54,57,59,64]",4000,7,Slot 54 → Slot 57 → Slot 59 → Slot 64
+19,Basic strike,HUD_4HIT,"[54,57,60,65]",4000,7,Slot 54 → Slot 57 → Slot 60 → Slot 65
+20,Basic strike,HUD_4HIT,"[54,57,60,66]",4000,7,Slot 54 → Slot 57 → Slot 60 → Slot 66
+21,Basic strike,HUD_4HIT,"[54,58,61,67]",4000,7,Slot 54 → Slot 58 → Slot 61 → Slot 67
+22,Basic strike,HUD_4HIT,"[54,58,61,68]",4000,7,Slot 54 → Slot 58 → Slot 61 → Slot 68
+23,Basic strike,HUD_4HIT,"[54,58,62,69]",4000,7,Slot 54 → Slot 58 → Slot 62 → Slot 69
+24,Basic strike,HUD_4HIT,"[54,58,62,70]",4000,7,Slot 54 → Slot 58 → Slot 62 → Slot 70
+25,Basic strike,HUD_4HIT,"[55,74,78,86]",4000,7,Slot 55 → Slot 74 → Slot 78 → Slot 86
+26,Basic strike,HUD_4HIT,"[55,57,59,64]",4000,7,Slot 55 → Slot 57 → Slot 59 → Slot 64
+27,Basic strike,HUD_4HIT,"[55,57,60,65]",4000,7,Slot 55 → Slot 57 → Slot 60 → Slot 65
+28,Basic strike,HUD_4HIT,"[55,57,60,66]",4000,7,Slot 55 → Slot 57 → Slot 60 → Slot 66
+29,Basic strike,HUD_4HIT,"[55,58,61,67]",4000,7,Slot 55 → Slot 58 → Slot 61 → Slot 67
+30,Basic strike,HUD_4HIT,"[55,58,61,68]",4000,7,Slot 55 → Slot 58 → Slot 61 → Slot 68
+31,Basic strike,HUD_4HIT,"[55,58,62,69]",4000,7,Slot 55 → Slot 58 → Slot 62 → Slot 69
+32,Basic strike,HUD_4HIT,"[55,58,62,70]",4000,7,Slot 55 → Slot 58 → Slot 62 → Slot 70
+33,Basic strike,HUD_4HIT,"[56,57,76,84]",4000,7,Slot 56 → Slot 57 → Slot 76 → Slot 84
+34,Basic strike,HUD_4HIT,"[56,57,59,64]",4000,7,Slot 56 → Slot 57 → Slot 59 → Slot 64
+35,Basic strike,HUD_4HIT,"[56,57,60,65]",4000,7,Slot 56 → Slot 57 → Slot 60 → Slot 65
+36,Basic strike,HUD_4HIT,"[56,57,60,66]",4000,7,Slot 56 → Slot 57 → Slot 60 → Slot 66
+37,Basic strike,HUD_4HIT,"[56,58,61,67]",4000,7,Slot 56 → Slot 58 → Slot 61 → Slot 67
+38,Basic strike,HUD_4HIT,"[56,58,61,68]",4000,7,Slot 56 → Slot 58 → Slot 61 → Slot 68
+39,Basic strike,HUD_4HIT,"[56,58,62,69]",4000,7,Slot 56 → Slot 58 → Slot 62 → Slot 69
+40,Basic strike,HUD_4HIT,"[56,58,62,70]",4000,7,Slot 56 → Slot 58 → Slot 62 → Slot 70
+41,Basic strike,HUD_2HIT,"[71,75]",1000,3,Slot 71 → Slot 75
+42,Basic strike,HUD_2HIT,"[71,74]",1000,3,Slot 71 → Slot 74
+43,Basic strike,HUD_2HIT,"[72,58]",1000,3,Slot 72 → Slot 58
+44,Basic strike,HUD_2HIT,"[73,75]",1000,3,Slot 73 → Slot 75
+45,Basic strike,HUD_3HIT,"[71,75,79]",2000,5,Slot 71 → Slot 75 → Slot 79
+46,Basic strike,HUD_3HIT,"[71,74,76]",2000,5,Slot 71 → Slot 74 → Slot 76
+47,Basic strike,HUD_3HIT,"[71,74,77]",2000,5,Slot 71 → Slot 74 → Slot 77
+48,Basic strike,HUD_3HIT,"[71,75,78]",2000,5,Slot 71 → Slot 75 → Slot 78
+49,Basic strike,HUD_3HIT,"[72,58,60]",2000,5,Slot 72 → Slot 58 → Slot 60
+50,Basic strike,HUD_3HIT,"[72,74,76]",2000,5,Slot 72 → Slot 74 → Slot 76
+51,Basic strike,HUD_3HIT,"[72,74,77]",2000,5,Slot 72 → Slot 74 → Slot 77
+52,Basic strike,HUD_3HIT,"[72,75,78]",2000,5,Slot 72 → Slot 75 → Slot 78
+53,Basic strike,HUD_3HIT,"[73,75,62]",2000,5,Slot 73 → Slot 75 → Slot 62
+54,Basic strike,HUD_3HIT,"[73,74,76]",2000,5,Slot 73 → Slot 74 → Slot 76
+55,Basic strike,HUD_3HIT,"[73,74,77]",2000,5,Slot 73 → Slot 74 → Slot 77
+56,Basic strike,HUD_3HIT,"[73,75,78]",2000,5,Slot 73 → Slot 75 → Slot 78
+57,Basic strike,HUD_4HIT,"[71,75,79,87]",4000,7,Slot 71 → Slot 75 → Slot 79 → Slot 87
+58,Basic strike,HUD_4HIT,"[71,74,76,80]",4000,7,Slot 71 → Slot 74 → Slot 76 → Slot 80
+59,Basic strike,HUD_4HIT,"[71,74,76,81]",4000,7,Slot 71 → Slot 74 → Slot 76 → Slot 81
+60,Basic strike,HUD_4HIT,"[71,74,77,82]",4000,7,Slot 71 → Slot 74 → Slot 77 → Slot 82
+61,Basic strike,HUD_4HIT,"[71,74,77,83]",4000,7,Slot 71 → Slot 74 → Slot 77 → Slot 83
+62,Basic strike,HUD_4HIT,"[71,75,78,84]",4000,7,Slot 71 → Slot 75 → Slot 78 → Slot 84
+63,Basic strike,HUD_4HIT,"[71,75,78,85]",4000,7,Slot 71 → Slot 75 → Slot 78 → Slot 85
+64,Basic strike,HUD_4HIT,"[71,75,79,86]",4000,7,Slot 71 → Slot 75 → Slot 79 → Slot 86
+65,Basic strike,HUD_4HIT,"[72,58,60,64]",4000,7,Slot 72 → Slot 58 → Slot 60 → Slot 64
+66,Basic strike,HUD_4HIT,"[72,74,76,80]",4000,7,Slot 72 → Slot 74 → Slot 76 → Slot 80
+67,Basic strike,HUD_4HIT,"[72,74,76,81]",4000,7,Slot 72 → Slot 74 → Slot 76 → Slot 81
+68,Basic strike,HUD_4HIT,"[72,74,77,82]",4000,7,Slot 72 → Slot 74 → Slot 77 → Slot 82
+69,Basic strike,HUD_4HIT,"[72,74,77,83]",4000,7,Slot 72 → Slot 74 → Slot 77 → Slot 83
+70,Basic strike,HUD_4HIT,"[72,75,78,84]",4000,7,Slot 72 → Slot 75 → Slot 78 → Slot 84
+71,Basic strike,HUD_4HIT,"[72,75,78,85]",4000,7,Slot 72 → Slot 75 → Slot 78 → Slot 85
+72,Basic strike,HUD_4HIT,"[72,75,79,86]",4000,7,Slot 72 → Slot 75 → Slot 79 → Slot 86
+73,Basic strike,HUD_4HIT,"[73,75,62,66]",4000,7,Slot 73 → Slot 75 → Slot 62 → Slot 66
+74,Basic strike,HUD_4HIT,"[73,74,76,80]",4000,7,Slot 73 → Slot 74 → Slot 76 → Slot 80
+75,Basic strike,HUD_4HIT,"[73,74,76,81]",4000,7,Slot 73 → Slot 74 → Slot 76 → Slot 81
+76,Basic strike,HUD_4HIT,"[73,74,77,82]",4000,7,Slot 73 → Slot 74 → Slot 77 → Slot 82
+77,Basic strike,HUD_4HIT,"[73,74,77,83]",4000,7,Slot 73 → Slot 74 → Slot 77 → Slot 83
+78,Basic strike,HUD_4HIT,"[73,75,78,84]",4000,7,Slot 73 → Slot 75 → Slot 78 → Slot 84
+79,Basic strike,HUD_4HIT,"[73,75,78,85]",4000,7,Slot 73 → Slot 75 → Slot 78 → Slot 85
+80,Basic strike,HUD_4HIT,"[73,75,79,86]",4000,7,Slot 73 → Slot 75 → Slot 79 → Slot 86
+81,Common event,DROPPIN HEAT,"[1023,1024,1020]",3000,10,Shove → Sticky point interaction → Ground strike
+82,Common event,DROPPIN HEAT,"[1023,1012,1020]",3000,10,Shove → Ring corner grapple → Ground strike
+83,Common event,HIGH ROLLIN,"[1023,1010]",3000,10,Shove → Whip grapple
+84,Common event,BRICKCITY SMASH,"[1025,1020]",3000,10,Hotspot grapple → Ground strike
+85,Common event,NY NIGHTCAP,"[1029,1029]",3000,10,Weapon strike → Weapon strike
+86,Common event,PLAYER HATER,"[1016,1027,1020]",5000,15,Strong punch strike → Crowd double-team attack → Ground strike
+87,Common event,PLAYER HATER,"[1017,1027,1020]",5000,15,Strong kick strike → Crowd double-team attack → Ground strike
+88,Common event,SMASH N GRAB,"[1016,1011]",3000,10,Strong punch strike → Running grapple
+89,Common event,SMASH N GRAB,"[1017,1011]",3000,10,Strong kick strike → Running grapple
+90,Common event,HOLLA BACK,"[1030,1016]",3000,10,Counter strike → Strong punch strike
+91,Common event,HOLLA BACK,"[1030,1017]",3000,10,Counter strike → Strong kick strike
+92,Common event,PACKIN HEAT,"[1016,1012,1022]",7000,15,Strong punch strike → Ring corner grapple → Platform jumping attack
+93,Common event,PACKIN HEAT,"[1017,1012,1022]",7000,15,Strong kick strike → Ring corner grapple → Platform jumping attack
+94,Common event,PACKIN HEAT,"[1023,1012,1022]",7000,15,Shove → Ring corner grapple → Platform jumping attack
+95,Common event,MUDHOLE STOMP,"[1023,1019,1020]",7000,15,Shove → Whip strike → Ground strike
+96,Common event,MUDHOLE STOMP,"[1016,1019,1020]",7000,15,Strong punch strike → Whip strike → Ground strike
+97,Common event,MUDHOLE STOMP,"[1017,1019,1020]",7000,15,Strong kick strike → Whip strike → Ground strike
+98,Common event,CASH MONEY,"[1021,1018]",7000,15,Rising strike → Running strike
+99,Common event,CASH MONEY,"[1021,1011]",7000,15,Rising strike → Running grapple
+100,Common event,CASH MONEY,"[1021,1020]",7000,15,Rising strike → Ground strike
+101,Common event,DRAWER DROPPIN,"[119,1011]",7000,15,Martial arts rebound strike → Running grapple
+102,Common event,DRAWER DROPPIN,"[119,1018]",7000,15,Martial arts rebound strike → Running strike
+103,Common event,DRAWER DROPPIN,"[119,1020]",7000,15,Martial arts rebound strike → Ground strike
+104,Common event,BODY COUNT,"[118,1011]",5000,10,Rope rebound strike → Running grapple
+105,Common event,BODY COUNT,"[118,1018]",5000,10,Rope rebound strike → Running strike
+106,Common event,BODY COUNT,"[118,1020]",5000,10,Rope rebound strike → Ground strike
+107,Common event,LIGHTS OUT,"[1008,1020]",3000,10,Rear grapple → Ground strike
+108,Common event,ROPE A DOPE,"[1016,1018,1011]",5000,15,Strong punch strike → Running strike → Running grapple
+109,Common event,ROPE A DOPE,"[1017,1018,1011]",5000,15,Strong kick strike → Running strike → Running grapple
+110,Common event,ROPE A DOPE,"[1016,1018,1018]",5000,15,Strong punch strike → Running strike → Running strike
+111,Common event,ROPE A DOPE,"[1017,1018,1018]",5000,15,Strong kick strike → Running strike → Running strike
+112,Common event,BITCH PLEASE,"[1016,1026]",5000,15,Strong punch strike → Knockback interaction
+113,Common event,BITCH PLEASE,"[1017,1026]",5000,15,Strong kick strike → Knockback interaction
+114,Common event,BITCH PLEASE,"[1023,1026]",5000,10,Shove → Knockback interaction
+115,Common event,BIG PIMPIN,"[1030,1003,1020]",5000,20,Counter strike → Strong punch grapple → Ground strike
+116,Common event,BIG PIMPIN,"[1030,1004,1020]",5000,20,Counter strike → Strong kick grapple → Ground strike
+117,Common event,DIRTY SOUTH SPECIAL,"[1017,1003,1020]",5000,20,Strong kick strike → Strong punch grapple → Ground strike
+118,Common event,DIRTY SOUTH SPECIAL,"[1016,1004,1020]",5000,20,Strong punch strike → Strong kick grapple → Ground strike
+119,Common event,DIRTY SOUTH SPECIAL,"[1017,1004,1020]",5000,20,Strong kick strike → Strong kick grapple → Ground strike
+120,Common event,DIRTY SOUTH SPECIAL,"[1016,1003,1020]",5000,20,Strong punch strike → Strong punch grapple → Ground strike
+121,Common event,HIGH ROLLIN,"[1016,1010]",5000,10,Strong punch strike → Whip grapple
+122,Common event,HIGH ROLLIN,"[1017,1010]",5000,10,Strong kick strike → Whip grapple
+123,Common event,HIGH ROLLIN,"[1029,1010]",5000,10,Weapon strike → Whip grapple

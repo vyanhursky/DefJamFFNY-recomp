@@ -1,0 +1,83 @@
+﻿choice,name,sod_symbol,sod_animation_key,attacker_token,opponent_token,secondary_waza,display_key
+0,187,Blazing_Crow,blazin_00,N06L4_A,N06L4_B,142,0x6ab099fc
+1,Stand Up,Blazing_Ludacris,blazin_01,N06N9_A,N06N9_B,143,0x6ab09a1d
+2,The Prequel,Blazing_Blaze,blazin_02,N06N5_A,N06N5_B,144,0x6ab09a3e
+3,Man Up,Blazing_Sticky,blazin_03,N06M3_A,N06M3_B,145,0x6ab09a5f
+4,Balls to the Wall,Blazing_Doc,blazin_04,N06I6_A,N06I6_B,146,0x6ab09a80
+5,Call The Ambulance,Blazing_Magic,blazin_05,N06M4_A,N06M4_B,147,0x6ab09aa1
+6,Bombtrack,Blazing_Omar,blazin_06,N06L1_A,N06L1_B,148,0x6ab09ac2
+7,Front To Back,Blazing_Xzibit,blazin_07,N06K9_A,N06K9_B,149,0x6ab09ae3
+8,Hang Hang,Blazing_Nore,blazin_08,N06N1_A,N06N1_B,150,0x6ab09b04
+9,Iceberg,Blazing_Ice T,blazin_09,N06M9_A,N06M9_B,151,0x6ab09e1c
+10,Animal Instincts,blazing_Banner,blazin_10,N06F1_A,N06F1_B,152,0x6ab09e3d
+11,The Crack Attack,Blazing_Crack,blazin_11,N06M2_A,N06M2_B,153,0x6ab09e5e
+12,Pushover,Blazing_Capone,blazin_12,N06J3_A,N06J3_B,154,0x6ab09ea0
+13,Street Respect,Blazing_Sean Paul,blazin_13,N06L3_A,N06L3_B,155,0x6ab09ec1
+14,Swing Time,Blazing_Ghostface Killah,blazin_14,N06L6_A,N06L6_B,156,0x6ab09ee2
+15,The Fix,Blazing_Scarface,blazin_15,N06O2_A,N06O2_B,157,0x6ab09f03
+16,Readjustment,Blazing_Trejo,blazin_16,N06K8_A,N06K8_B,158,0x6ab09f24
+17,Westside Special,Blazing_WC,blazin_17,N06O7_A,N06O7_B,159,0x6ab09f45
+18,M.A.D.E,Blazing_Memphis Bleek,blazin_18,N06L5_A,N06L5_B,160,0x6ab0a25d
+19,Times Up,Blazing_Flava Flav,blazin_19,N06L7_A,N06L7_B,161,0x6ab0a27e
+20,North Philly,Blazing_Freeway,blazin_20,N06M5_A,N06M5_B,162,0x6ab0a29f
+21,Southern Hang,Blazing_BubbaSparxxx,blazin_21,N06O9_A,N06O9_B,163,0x6ab0a2c0
+22,The Show,Blazing_Slick Rick,blazin_22,N06N4_A,N06N4_B,164,0x6ab0a2e1
+23,Hell on Earth,Blazing_Prodigy,blazin_23,N06K7_A,N06K7_B,165,0x6ab0a344
+24,Hostility,Blazing_Havoc,blazin_24,N06N7_A,N06N7_B,166,0x6ab0a365
+25,Game Over,Blazing_Lil Flip,blazin_25,N06L9_A,N06L9_B,167,0x6ab0a386
+26,Rocksteady,Blazing_Crazy Legs,blazin_26,N06P3_A,N06P3_B,168,0x6ab0a69e
+27,Claw Buster,Blazing_Comp,blazin_27,N06O8_A,N06O8_B,169,0x6ab0a6bf
+28,Final Frontier,Blazing_Fam Lay,blazin_28,N06M6_A,N06M6_B,170,0x6ab0a6e0
+29,Good 2 Go,Blazing_Elephant Man,blazin_29,N06M7_A,N06M7_B,171,0x6ab0a701
+30,Spine Splitter,Blazing_Warren G,blazin_30,N06G1_A,N06G1_B,172,0x6ab0a764
+31,Double or Nothing,Blazing_Erick Sermon,blazin_31,N06E4_A,N06E4_B,173,0x6ab0a785
+32,Queen Bee,Blazing_Lil Kim,blazin_32,N06O4_A,N06O4_B,174,0x6ab0a7c7
+33,Twister,Blazing_Carmen Electra,blazin_33,N06L2_A,N06L2_B,175,0x6ab0aadf
+34,Let's Go,Blazing_Shawnna,blazin_34,N06K1_A,N06K1_B,176,0x6ab0ab21
+35,Underground,Blazing_Cindy,blazin_35,N06K5_A,N06K5_B,177,0x6ab0ab42
+36,Lap Dance,Blazing_Shaniqua,blazin_36,N06K2_A,N06K2_B,178,0x6ab0ab63
+37,Repeat Offender,Blazing_D-Mob,blazin_37,N06I4_A,N06I4_B,179,0x6ab0aba5
+38,Skull Fracture,Blazing_Manny,blazin_38,N06J8_A,N06J8_B,180,0x6ab0abc6
+39,Speedbag,Blazing_Nyne,blazin_39,N06G3_A,N06G3_B,181,0x6ab0abe7
+40,Pop Your Collar,Blazing_Bo,blazin_40,N06E9_A,N06E9_B,182,0x6ab0af20
+41,Rough Night,Blazing_Rome,blazin_41,N06H5_A,N06H5_B,183,0x6ab0afe6
+42,Air Patrol,Blazing_Starks,blazin_42,N0607_A,N0607_B,184,0x6ab0b3e5
+43,Throw Dem Bows,Blazing_Teck,blazin_43,N06I9_A,N06I9_B,185,0x6ab0b406
+44,Latin Twist,Blazing_Skull,blazin_44,N06F4_A,N06F4_B,186,0x6ab0b427
+45,2.13.61,Blazing_Rollins,blazin_45,N06H3_A,N06H3_B,187,0x6ab0b448
+46,Filipino Pride,Blazing_Santos,blazin_46,N06J0_A,N06J0_B,188,0x6ab0b469
+47,Street Sweeper,Blazing_Hero Street Fighting,blazin_47,N06N3_A,N06N3_B,189,0x6ab0b48a
+48,Art of Pain,Blazing_Hero Martial Arts,blazin_48,N06M1_A,N06M1_B,190,0x6ab0b7a2
+49,Snap N' Crackle,Blazing_Hero Submissions,blazin_49,N06O3_A,N06O3_B,191,0x6ab0b7c3
+50,Springboard,Blazing_Hero Wrestling,blazin_50,N06P2_A,N06P2_B,192,0x6ab0b7e4
+51,Foot For Breakfast,Blazing_Hero Kickboxer,blazin_51,N06P1_A,N06P1_B,193,0x6ab0b805
+52,Twist N' Slam,Blazing_CP W FRONT,blazin_52,N0683_A,N0683_B,194,0x6ab0bceb
+53,Over And Out,Blazing_CP WBK FRONT,blazin_53,N06G4_A,N06G4_B,195,0x6ab0bca9
+54,Swan Dive,Blazing_CP WBS FRONT,blazin_54,N06H2_A,N06H2_B,196,0x6ab0bc25
+55,Upsy Daisy,Blazing_CP WBM FRONT,blazin_55,N06I0_A,N06I0_B,197,0x6ab0bc67
+56,Darkness Falls,Blazing_Shadowy Figure,blazin_56,N06J1_A,N06J1_B,198,0x6ab0b826
+57,Never Scared,Blazing_Bonecrusher,blazin_57,N07K9_A,N07K9_B,199,0x6ab09e7f
+58,West Threat,Blazing_Mack 10,blazin_58,N07K8_A,N07K8_B,200,0x6ab0a302
+59,Pop Off,Blazing_Joe Budden,blazin_59,N07J7_A,N07J7_B,201,0x6ab0a323
+60,Platinumberg,Blazing_Bless,blazin_60,N07K7_A,N07K7_B,202,0x6ab0a722
+61,Violator,Blazing_BabyChris,blazin_61,N07I7_A,N07I7_B,203,0x6ab0a743
+62,The World Is Mine,Blazing_Jacob,blazin_62,N07J3_A,N07J3_B,204,0x6ab0a7a6
+63,Phat Special,Blazing_Kimora Lee,blazin_63,N07K3_A,N07K3_B,205,0x6ab0ab00
+64,No Foreplay,Blazing_Lauren,blazin_64,N07K6_A,N07K6_B,206,0x6ab0ab84
+65,Kidney Stones,Blazing_Trick,blazin_65,N07G3_A,N07G3_B,207,0x6ab0ac08
+66,Break Beats,Blazing_Dan G,blazin_66,N07G9_A,N07G9_B,208,0x6ab0af41
+67,Old School Beat,Blazing_Baxter,blazin_67,N07H5_A,N07H5_B,209,0x6ab0af62
+68,Face Adjustment,Blazing_Stingray,blazin_68,N07I5_A,N07I5_B,210,0x6ab0af83
+69,Flatline,Blazing_Cruz,blazin_69,N07I4_A,N07I4_B,211,0x6ab0afa4
+70,Don't Come Back,Blazing_Meca,blazin_70,N07J1_A,N07J1_B,212,0x6ab0afc5
+71,No Way Out,Blazing_Solo,blazin_71,N07H0_A,N07H0_B,213,0x6ab0b007
+72,House Call,Blazing_House,blazin_72,N07I1_A,N07I1_B,214,0x6ab0b028
+73,Air Pocket,Blazing_Pockets,blazin_73,N07H9_A,N07H9_B,215,0x6ab0b049
+74,Snowjob,Blazing_Snowman,blazin_74,N07I0_A,N07I0_B,216,0x6ab0b361
+75,Back Attack,Blazing_Chaing,blazin_75,N07I8_A,N07I8_B,217,0x6ab0b382
+76,Chiropractor,Blazing_Masa,blazin_76,N07G1_A,N07G1_B,218,0x6ab0b3a3
+77,Perfect Crime,Blazing_Jervis,blazin_77,N07J5_A,N07J5_B,219,0x6ab0b3c4
+78,Backdrop,Blazing_CP W REAR,blazin_78,N07E2_A,N07E2_B,220,0x6ab0bcca
+79,Let's Dance,Blazing_CP WBK REAR,blazin_79,N07G6_A,N07G6_B,221,0x6ab0bc88
+80,Pogo Stick,Blazing_CP WBS REAR,blazin_80,N07H4_A,N07H4_B,222,0x6ab0bc04
+81,Over Hard,Blazing_CP WBM REAR,blazin_81,N07H7_A,N07H7_B,223,0x6ab0bc46
