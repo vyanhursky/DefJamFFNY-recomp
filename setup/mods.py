@@ -10,6 +10,7 @@ import configparser
 from contextlib import contextmanager
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -49,7 +50,12 @@ STOREFRONT_REQUIRED = ('manifest.json', 'README.md', 'icon.png')
 # The Mods page links a mod to its Thunderstore listing. The link is rebuilt from
 # a strictly matched download URL, never taken from the catalogue as text.
 COMMUNITY = 'https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/'
+STORE_FEED = COMMUNITY + 'api/v1/package/'
+STORE_ICONS = 'https://ccdn.thunderstore.io/live/repository/icons/'
+THUMBNAIL_SIDE = 128  # Fixed RGBA format consumed by pc_mods.cpp.
+THUMBNAIL_BYTES = THUMBNAIL_SIDE ** 2 * 4
 STORE_DOWNLOAD = re.compile(r'https://thunderstore\.io/package/download/([A-Za-z0-9_]{1,128})/([A-Za-z0-9_]{1,128})/\d+\.\d+\.\d+/')
+STORE_VERSION = re.compile(r'[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}')
 
 
 def store_page(mod, preferred=None):
@@ -297,6 +303,14 @@ def validate_language(folder):
 
 
 def validate_pack(folder):
+    if (folder / 'clothing.json').exists():
+        check(not any((folder / name).exists() for name in ('fighters.json', 'language.ini', 'manifest.ini')),
+              'Clothing packs cannot also be fighter, texture or language packages')
+        from clothing_pack import ClothingError, receipt
+        try:
+            return receipt(folder)
+        except ClothingError as error:
+            raise ModError(str(error)) from error
     if (folder / 'fighters.json').exists():
         check(not (folder / 'language.ini').exists() and not (folder / 'manifest.ini').exists(),
               'Fighter packages cannot also be texture or language packages')
@@ -476,6 +490,19 @@ def fetch_small(url, limit, timeout=20):
         return data
 
 
+def fetch_thumbnail(url, timeout):
+    from PIL import Image
+
+    raw = fetch_small(url, STOREFRONT_FILES['icon.png'], timeout)
+    try:
+        with Image.open(io.BytesIO(raw), formats=['PNG']) as image:
+            if image.size == (256, 256):
+                return image.convert('RGBA').resize((THUMBNAIL_SIDE, THUMBNAIL_SIDE), Image.Resampling.LANCZOS).tobytes()
+    except Image.DecompressionBombError:
+        pass
+    return None
+
+
 def semver(value):
     match = contract.version(value.removeprefix('v'))
     pre = match[4]
@@ -531,6 +558,7 @@ class Manager:
         self.game = trusted_root(game or Path.cwd() / 'game')  # The verified dump may use the normal game junction.
         self.language = None          # Language pack folder the fighter manifest is composed for.
         self.fighters_changed = False  # A command changed what the fighter manifest describes.
+        self.clothing_changed = False  # A command changed an installed or enabled clothing pack.
 
     def input_path(self, path):
         # The launcher and file picker can use the original spelling of the
@@ -571,14 +599,81 @@ class Manager:
     def refresh(self, url=CATALOGUE_URL, timeout=20):
         check(self.keys, 'Catalogue signing key has not been provisioned; local mods still work')
         self.progress('Checking project catalogue')
-        raw = fetch_small(url, MAX_INDEX, timeout)
-        signature = fetch_small(url + '.sig', 64, timeout)
+        try:
+            raw = fetch_small(url, MAX_INDEX, timeout)
+            signature = fetch_small(url + '.sig', 64, timeout)
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise ModError('Could not reach the catalogue. Check your connection and try again.') from error
         previous = read_json(self.root / 'catalogue.json', {})
         index = verify_index(raw, signature, self.keys, previous.get('revision', 0), previous.get('sha256'), fresh=True)
         atomic_json(self.root / 'catalogue.json', dict(raw=base64.b64encode(raw).decode(),
                     signature=base64.b64encode(signature).decode(), revision=index['revision'],
                     sha256=hashlib.sha256(raw).hexdigest(), fetched=dt.datetime.now(dt.timezone.utc).isoformat()))
         self.progress('Catalogue verified and refreshed')
+        return index
+
+    def cached_storefront(self):
+        try:
+            saved = read_json(self.root / 'thunderstore.json', {})
+            if isinstance(saved, dict):
+                return {key: row for key, row in saved.items() if isinstance(row, dict)}
+        except (ValueError, OSError):
+            pass
+        return {}
+
+    def refresh_storefront(self, index):
+        """Cache public listing artwork and copy for packages in the verified catalogue."""
+        pages = {mod['id']: store_page(mod) for mod in index['mods']}
+        pages = {identifier: page for identifier, page in pages.items() if page}
+        if not pages:
+            return
+        try:
+            feed = json.loads(fetch_small(STORE_FEED, MAX_INDEX, CHECK_TIMEOUT))
+            if not isinstance(feed, list):
+                return
+            wanted = set(pages.values())
+            packages = {row['package_url']: row for row in feed if isinstance(row, dict)
+                        and isinstance(row.get('package_url'), str) and row['package_url'] in wanted}
+            thumbnails = safe_dir(self.root / 'thunderstore-thumbnails')
+            cached = self.cached_storefront()
+            current = {}
+            deadline = time.monotonic() + 8
+            for identifier, page in pages.items():
+                self.cancelled()
+                versions = packages.get(page, {}).get('versions')
+                if not isinstance(versions, list):
+                    continue
+                versions = [version for version in versions if isinstance(version, dict)
+                            and isinstance(version.get('version_number'), str)
+                            and STORE_VERSION.fullmatch(version['version_number'])]
+                if not versions:
+                    continue
+                latest = max(versions, key=lambda version: tuple(map(int, version['version_number'].split('.'))))
+                description = latest.get('description')
+                row = {'page': page, 'description': description[:250] if isinstance(description, str) else ''}
+                previous = cached.get(identifier, {})
+                target = thumbnails / (identifier + '.rgba')
+                if (previous.get('page') == page and isinstance(previous.get('thumbnail'), str)
+                        and STORE_VERSION.fullmatch(previous['thumbnail'])
+                        and not linked(target) and target.is_file() and target.stat().st_size == THUMBNAIL_BYTES):
+                    row['thumbnail'] = previous['thumbnail']
+                version = latest['version_number']
+                package = page.removeprefix(COMMUNITY + 'p/').rstrip('/').replace('/', '-')
+                icon = f'{STORE_ICONS}{package}-{version}.png'
+                remaining = deadline - time.monotonic()
+                if latest.get('icon') == icon and row.get('thumbnail') != version and remaining > 0:
+                    try:
+                        pixels = fetch_thumbnail(icon, min(CHECK_TIMEOUT, remaining))
+                        if pixels is not None:
+                            atomic_bytes(target, pixels)
+                            row['thumbnail'] = version
+                    except (ValueError, OSError, ImportError, SyntaxError):
+                        pass
+                current[identifier] = row
+            atomic_json(self.root / 'thunderstore.json', current)
+        except (ValueError, OSError):
+            # A stale or unavailable listing never affects the verified catalogue.
+            pass
 
     def catalogue_age(self):
         """Seconds since the cached catalogue was fetched, or None when that is unknown."""
@@ -701,6 +796,10 @@ class Manager:
             state['installed'].pop(journal['id'], None)
         else:
             raise ModError('Interrupted mod install needs recovery; files differ, preserved for inspection')
+        if journal['id'] in state.get('clothing', []):
+            self.clothing_changed = True
+            if state['installed'].get(journal['id'], {}).get('category') != 'clothing':
+                state['clothing'].remove(journal['id'])
         atomic_json(self.root / 'state.json', state)
         path.unlink()
         sync_directory(self.root)
@@ -716,6 +815,10 @@ class Manager:
                 from fighter_packages import candidate
                 candidate(self, state, mod_id, stage, new)
                 self.fighters_changed = True
+            if mod_id in state.get('clothing', []):
+                self.clothing_changed = True
+                if (new or {}).get('category') != 'clothing':
+                    state['clothing'].remove(mod_id)
             target, backup = self.mods / mod_id, self.backups / mod_id
             if old:
                 check(self.unchanged(target, old), 'Managed mod has local edits/missing files; preserve them before replacing')
@@ -782,27 +885,31 @@ class Manager:
         self.commit(mod_id, None, None)
         self.progress('Removed managed mod; local folders were preserved')
 
-    def install_local(self, archive):
-        """Offline Fighter ZIP import uses the same verified install transaction."""
-        check('fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
+    def install_local(self, archive, *, studio_receipt=None):
+        """Offline Fighter or Clothing ZIP import uses the same verified install transaction."""
         archive = self.input_path(archive)
-        check(archive.is_file() and archive.stat().st_size <= MAX_ARCHIVE, 'Missing or oversized Fighter ZIP')
+        check(archive.is_file() and archive.stat().st_size <= MAX_ARCHIVE, 'Missing or oversized ZIP')
         with zipfile.ZipFile(archive) as bundle:
             entries = bundle.infolist()
-            check(0 < len(entries) <= MAX_FILES * 2, 'Fighter ZIP entry budget exceeded')
+            check(0 < len(entries) <= MAX_FILES * 2, 'ZIP entry budget exceeded')
             # A Thunderstore download has storefront files beside the pack folder.
             storefront = any(row.filename in STOREFRONT_FILES for row in entries)
             payload = [row for row in entries if not (storefront and row.filename in STOREFRONT_FILES)]
             roots = {safe_relative(row.filename.rstrip('/'))[0] for row in payload}
-            check(len(roots) == 1, 'Fighter ZIP needs one pack-id root folder')
+            check(len(roots) == 1, 'ZIP needs one pack-id root folder')
             root = roots.pop(); contract.slug(root)
-            check(root + '/fighters.json' in bundle.namelist(), 'Fighter ZIP is missing fighters.json')
+            clothing = root + '/clothing.json' in bundle.namelist()
+            check(clothing or root + '/fighters.json' in bundle.namelist(),
+                  'The ZIP has neither fighters.json (a Fighter pack) nor clothing.json (a Clothing pack)')
+            check(clothing or 'fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
+            check(not clothing or 'clothing-v1' in self.capabilities, 'This runtime does not support Clothing packs')
             files = [row for row in payload if not row.is_dir()]
             descriptor = dict(root=root, size=archive.stat().st_size, sha256=sha(archive),
                               file_count=len(files), unpacked_size=sum(row.file_size for row in files))
         stage = self.staging / uuid.uuid4().hex
         try:
-            self.progress('Checking the Fighter ZIP')
+            kind = 'Clothing' if clothing else 'Fighter'
+            self.progress(f'Checking the {kind} ZIP')
             last = [0.0]
 
             def copying(done, total):
@@ -810,18 +917,76 @@ class Manager:
                 now = time.monotonic()
                 if done >= total or now - last[0] >= 0.1:
                     last[0] = now
-                    self.progress('Unpacking the Fighter ZIP', done, total)
+                    self.progress(f'Unpacking the {kind} ZIP', done, total)
             receipt = unpack_archive(archive, descriptor, stage, self.cancelled, storefront=storefront, progress=copying)
             self.progress('Checking the pack and saving it')
-            check(receipt.get('category') == 'fighters', 'Expected a Fighter package')
-            receipt.update(id=root, folder=root, version=receipt['fighter_version'], name=root,
+            check(receipt.get('category') == ('clothing' if clothing else 'fighters'), f'Expected a {kind} package')
+            version = descriptor['sha256'][:12] if clothing else receipt['fighter_version']
+            receipt.update(id=root, folder=root, version=version, name=root,
                            archive_sha256=descriptor['sha256'], conflicts=[], origin='local')
             self.cancelled()
+            if studio_receipt is not None:
+                check(studio_receipt['pack'] == root and studio_receipt['manifest_sha256'] == sha(stage / 'fighters.json'),
+                      'Studio import changed before installation')
+                receipt['studio'] = studio_receipt
             self.commit(root, stage, receipt)
-            self.progress('Fighter package installed. Enable the whole pack in Fighters; applies on Play.')
+            self.progress('Clothing pack installed. Enable it in Clothing; applies on Play.' if clothing else
+                          'Fighter package installed. Enable the whole pack in Fighters; applies on Play.')
         finally:
             if stage.exists():
                 shutil.rmtree(stage)
+
+    def import_studio(self, source, output=None, *, donor_fallback=False, standalone=False, preview=False):
+        from fighter_packages import build
+        from fighter_studio_import import stage_fighter, write_zip
+        check('fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
+        with tempfile.TemporaryDirectory(prefix='studio-', dir=self.staging) as temporary:
+            work = Path(temporary)
+            summary, provenance = [], {}
+            try:
+                folder, warnings = stage_fighter(source, work, self.game, donor_fallback=preview or donor_fallback,
+                                                 standalone=standalone, describe=summary.append, provenance=provenance,
+                                                 progress=self.progress, cancel=self.cancelled)
+                if preview:
+                    from fighter_packages import enabled
+                    state = self.state()
+                    ids = sorted(set(enabled(state)) | {folder.name})
+                    _, report, _, _ = build(self, state, ids=ids, replacements={folder.name: folder}, language=self.language)
+                    budget = report.get('appearance_budget')
+                    if budget:
+                        summary.append(f"Appearance set uses {budget['compiled'] / 2**20:.1f} MiB, "
+                                       f"{budget['remaining'] / 2**20:.1f} MiB remaining. ")
+                    outcome = ('Can install with changes' if warnings else 'Ready to install without changes')
+                    # Keep the manager projection on one INI line. The launcher wraps each row separately.
+                    self.progress(' | '.join([outcome, *summary, 'Checked against enabled packs.']))
+                    return
+            except ValueError as error:
+                if not preview:
+                    raise
+                hint = ' Try independent fighter.' if 'three outfits' in str(error) else ''
+                raise ModError('Cannot install | ' + str(error) + hint) from error
+            note = ' Retail donor fallback: ' + ', '.join(warnings) + '.' if warnings else ''
+            archive = work / (folder.name + '.zip')
+            if output is None:
+                write_zip(folder, archive)
+                self.install_local(archive, studio_receipt=provenance)
+                if note:
+                    self.progress(self.message + note)
+                return
+            output = ordinary_path(output)
+            check(output.is_dir(), 'Choose an existing folder for the exported Fighter ZIP')
+            destination = ordinary_path(output / archive.name)
+            check(not destination.exists(), f'Export already exists: {destination}')
+            build(self, self.state(), ids=[folder.name], replacements={folder.name: folder}, language=self.language)
+            self.cancelled()
+            with destination.open('xb') as stream:
+                try:
+                    write_zip(folder, stream)
+                except BaseException:
+                    stream.close()
+                    destination.unlink()
+                    raise
+            self.progress(f'Exported {destination}.' + note)
 
     def activate_fighter(self, identifier, selected):
         from fighter_packages import build, enabled
@@ -864,6 +1029,59 @@ class Manager:
             self.fighters_changed = False
             self.progress('Fighter packs ready' + ('; your saves were moved back into the save folder' if backup else ''))
 
+    def clothing_packs(self, state):
+        """Folders of the enabled, installed clothing packs."""
+        return [self.mods / item for item in state.get('clothing', []) if item in state['installed']]
+
+    def build_clothing(self, state):
+        """Compile the enabled clothing packs into <data>/cache/clothing; none enabled, no cache.
+
+        The game reads only that cache (src/patches/clothing.c), so it is rebuilt whenever a
+        clothing pack is enabled or disabled, and when an enabled one is updated or removed."""
+        from clothing_pack import ClothingError, compile_packs
+        cache = self.data / 'cache' / 'clothing'
+        packs = self.clothing_packs(state)
+        if not packs:
+            if cache.exists():
+                shutil.rmtree(cache)
+            return None
+        stage = self.data / 'cache' / ('clothing-' + uuid.uuid4().hex)
+        try:
+            built = compile_packs(self.game, packs, stage)
+            if cache.exists():
+                shutil.rmtree(cache)
+            durable_rename(stage, cache)
+            return built
+        except ClothingError as error:
+            raise ModError(str(error)) from error
+        finally:
+            if stage.exists():
+                shutil.rmtree(stage)
+
+    def activate_clothing(self, identifier, selected):
+        contract.slug(identifier)
+        with file_lock(self.root / 'runtime.lock'):
+            self.recover()
+            state = self.state()
+            check(not selected or identifier in state['installed'], 'Install this Clothing pack before enabling it')
+            check(not selected or state['installed'][identifier].get('category') == 'clothing',
+                  'That pack is not a Clothing pack')
+            current = state.get('clothing', [])
+            chosen = sorted(set(current) | {identifier}) if selected else [item for item in current if item != identifier]
+            proposed = {**state, 'clothing': chosen}
+            self.progress('Compiling the enabled clothing packs')
+            built = self.build_clothing(proposed)
+            atomic_json(self.root / 'state.json', proposed)
+            self.clothing_changed = False
+            count = len(built['items']) if built else 0
+            self.progress(f'Clothing selection saved: {count} custom item(s). Applies on Play.')
+
+    def refresh_clothing(self):
+        with file_lock(self.root / 'runtime.lock'):
+            self.progress('Updating the enabled clothing packs')
+            self.build_clothing(self.state())
+            self.clothing_changed = False
+
     def refresh_fighters(self):
         import fighter_manifest
         from fighter_packages import enabled
@@ -891,6 +1109,7 @@ class Manager:
 
     def view(self):
         state = self.state()
+        storefront = self.cached_storefront()
         rows, info = [], 'Catalogue has not been published yet; local mods remain available'
         try:
             index = self.trusted()
@@ -903,15 +1122,24 @@ class Manager:
                            and semver(v['min_recomp']) <= semver(self.runtime) and set(v['capabilities']) <= self.capabilities]
                 latest = max(choices, key=lambda v: semver(v['version'])) if choices else None
                 revoked = installed.get('version') in mod['revoked_versions']
-                rows.append(dict(id=mod['id'], name=mod['name'], authors=', '.join(mod['authors']), description=mod['description'],
+                page = store_page(mod, latest)
+                listing = storefront.get(mod['id'], {})
+                if listing.get('page') != page:
+                    listing = {}
+                description = listing.get('description')
+                thumbnail = listing.get('thumbnail')
+                rows.append(dict(id=mod['id'], name=mod['name'], authors=', '.join(mod['authors']),
+                    description=(description if isinstance(description, str) and description.strip() else mod['description']),
+                    thumbnail=(thumbnail if isinstance(thumbnail, str) and STORE_VERSION.fullmatch(thumbnail) else ''),
                     category='fighters' if 'fighters-v1' in (latest or mod['versions'][-1])['capabilities'] else
+                             'clothing' if 'clothing-v1' in (latest or mod['versions'][-1])['capabilities'] else
                              'language' if 'language-v1' in (latest or mod['versions'][-1])['capabilities'] else 'textures',
                     installed=installed.get('version', ''), latest=latest['version'] if latest else '',
                     bytes=latest['archive']['size'] if latest else 0,
                     channel=latest['channel'] if latest else '', compatible=int(bool(latest) and not stale),
                     revoked=int(revoked), update=int(bool(latest) and bool(installed) and
                         semver(latest['version']) > semver(installed['version'])),
-                    load_after=','.join(latest['load_after']) if latest else '', page=store_page(mod, latest)))
+                    load_after=','.join(latest['load_after']) if latest else '', page=page))
         except (ValueError, OSError, ImportError) as error:
             info = str(error)
         lines = ['[manager]', 'message=' + self.message, 'catalogue=' + info]
@@ -926,13 +1154,16 @@ class Manager:
             section('installed.' + mod_id, dict(id=mod_id, folder=receipt['folder'], name=receipt['name'],
                     version=receipt['version'], rollback=int(bool(receipt.get('previous'))),
                     category=receipt.get('category', 'language' if 'language-v1' in receipt['capabilities'] else 'textures'),
-                    enabled=int(mod_id in state.get('fighters', [])), fighters=receipt.get('fighter_count', 0)))
+                    enabled=int(mod_id in state.get('fighters', []) or mod_id in state.get('clothing', [])),
+                    fighters=receipt.get('fighter_count', receipt.get('clothing_count', 0))))
         atomic_bytes(self.root / 'view.ini', ('\n'.join(lines) + '\n').encode())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('status', 'refresh', 'check-updates', 'install', 'remove', 'rollback', 'recover', 'install-local', 'fighter-enable', 'fighter-disable', 'fighter-prepare', 'fighter-digest'))
+    parser.add_argument('command', choices=('status', 'refresh', 'check-updates', 'install', 'remove', 'rollback', 'recover', 'install-local', 'fighter-enable', 'fighter-disable', 'fighter-prepare', 'fighter-digest',
+                                                'install-studio', 'convert-studio', 'preview-studio',
+                                                'clothing-enable', 'clothing-disable', 'clothing-prepare', 'clothing-digest'))
     parser.add_argument('--data-dir', type=Path, required=True)
     parser.add_argument('--runtime', default='0.0.0')
     parser.add_argument('--capability', action='append', default=['textures-v1'])
@@ -942,6 +1173,10 @@ def main():
     parser.add_argument('--cancel-file')
     parser.add_argument('--archive', type=Path)
     parser.add_argument('--game-dir', type=Path)
+    parser.add_argument('--studio-standalone', action='store_true')
+    parser.add_argument('--studio-folder', type=Path)
+    parser.add_argument('--zip-output-folder', type=Path)
+    parser.add_argument('--studio-donor-fallback', action='store_true')
     parser.add_argument('--language-pack', type=Path)
     args = parser.parse_args()
     manager = None
@@ -959,6 +1194,14 @@ def main():
             digest, packs = set_digest(manager, enabled(manager.state()))
             print(json.dumps(dict(event='digest', schema=DIGEST_SCHEMA, digest=digest, packs=packs)), flush=True)
             return 0
+        if args.command == 'clothing-digest':
+            # The clothing-set-1 digest of the enabled packs; changes nothing (like fighter-digest).
+            from clothing_pack import DIGEST_SCHEMA, set_digest
+            state = manager.state()
+            packs = manager.clothing_packs(state)
+            print(json.dumps(dict(event='digest', schema=DIGEST_SCHEMA, digest=set_digest(packs) if packs else '',
+                                  packs=[p.name for p in packs])), flush=True)
+            return 0
         with file_lock(manager.root / 'writer.lock'):
             if args.command == 'check-updates':
                 # The start-up check is only a notice. It never recovers an interrupted install (the launcher
@@ -972,7 +1215,8 @@ def main():
                     with file_lock(manager.root / 'runtime.lock'):
                         manager.recover()
                 if args.command == 'refresh':
-                    manager.refresh()
+                    manager.refresh_storefront(manager.refresh())
+                    manager.cancelled()
                 elif args.command == 'install':
                     manager.install(args.id, args.version, args.prerelease)
                 elif args.command == 'remove':
@@ -980,14 +1224,27 @@ def main():
                 elif args.command == 'rollback':
                     manager.rollback(args.id)
                 elif args.command == 'install-local':
-                    check(args.archive is not None, 'Choose a Fighter ZIP file')
+                    check(args.archive is not None, 'Choose a Fighter or Clothing ZIP file')
                     manager.install_local(args.archive)
+                elif args.command in ('install-studio', 'convert-studio', 'preview-studio'):
+                    check(args.studio_folder is not None, 'Choose a FFNY-Studio fighter folder')
+                    exporting = args.command == 'convert-studio'
+                    check(not exporting or args.zip_output_folder is not None, 'Choose a ZIP output folder')
+                    manager.import_studio(args.studio_folder, args.zip_output_folder if exporting else None,
+                                          donor_fallback=args.studio_donor_fallback,
+                                          standalone=args.studio_standalone, preview=args.command == 'preview-studio')
                 elif args.command in ('fighter-enable', 'fighter-disable'):
                     manager.activate_fighter(args.id, args.command == 'fighter-enable')
                 elif args.command == 'fighter-prepare':
                     manager.prepare_fighters()
+                elif args.command in ('clothing-enable', 'clothing-disable'):
+                    manager.activate_clothing(args.id, args.command == 'clothing-enable')
+                elif args.command == 'clothing-prepare':
+                    manager.clothing_changed = True
                 if manager.fighters_changed:
                     manager.refresh_fighters()
+                if manager.clothing_changed:
+                    manager.refresh_clothing()
                 manager.view()
             except (ValueError, OSError, ImportError, KeyError, TypeError, configparser.Error, zipfile.BadZipFile) as error:
                 manager.progress(str(error))

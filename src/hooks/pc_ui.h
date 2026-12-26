@@ -13,6 +13,9 @@
 extern "C" {
 #endif
 
+/* Names of the CPU fighters in the completed randomized Story bout. */
+void pc_ui_story_opponents(const char *names, unsigned count);
+
 /* ---- settings and the decision to show the launcher (pc_ui_settings.c) ------ */
 
 /* Fill `out` with the [launcher], [debug] and [ui] settings. Returns the count. */

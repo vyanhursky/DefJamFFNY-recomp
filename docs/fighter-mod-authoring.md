@@ -44,6 +44,58 @@ feature can ship.
 
 ## Package shape and identity
 
+### Import an installed FFNY-Studio fighter
+
+In **Mods > Fighters**, open **Install FFNY-Studio fighter** and drop the
+fighter's folder or browse for it. Choose **Install fighter** to use the
+ordinary managed install, then enable the pack as usual. To keep a ZIP, select
+an output folder and choose **Convert to native ZIP**. Each path uses the local
+retail dump to reconstruct the source deltas and runs native package validation.
+The converter reports the specific member or schema that prevented import.
+
+Standalone fighters keep battle stats, CAF combinations and all four retail
+Blazin choices. Reimport an older conversion to recover discarded choices.
+Native authors can set the same optional fighter component in fighters.json.
+
+```json
+"combat": {"styles": ["K", "B", "W"], "blazins": [17, 9, 11, 5]}
+```
+
+Use one to three distinct styles. The first is primary. B is Street Fighting,
+K Kickboxing, S Submissions, W Wrestling and M Martial Arts. Omit styles to
+use the inherited retail moveset. Supply exactly four retail move IDs (0–81,
+duplicates allowed) in Studio input order or omit blazins to keep donor moves.
+Supply at least one field. The participant window (FWR5) requires an updated
+runtime. The independent fighter keeps its voice and presentation donor.
+CAF recipe fighters and authored motion, AI, cinematic or Blazin resources
+use their own behavior adapters and cannot also use this component.
+
+Choose **Check compatibility** to see what will change before installing or exporting.
+Accept any substitutions explicitly. For each voice category, the importer
+keeps the first clips in pack order up to the original fighter's verified
+capacity. The preview reports how many clips fit in each affected category.
+A missing category has zero slots. Other categories can still use custom clips.
+When the original voice bank cannot be verified, the fighter keeps the
+original audio settings. For a Studio fighter with a verified custom voice
+and inherited gameplay, the launcher binds audio to the roster entry and
+keeps the original combat ID. This allows a custom fighter and its original
+fighter to share moves while using separate voices. The FVA4 voice table
+requires a matching runtime. Rebuild the fighter cache with the updated launcher.
+Invalid assets and failed native verification still prevent export or install.
+
+Headless equivalents are `setup/mods.py install-studio` and
+`setup/mods.py convert-studio` with `--studio-folder`, `--data-dir`,
+`--game-dir` and `--capability fighters-v1`. Conversion additionally accepts
+`--zip-output-folder`. Use `--studio-donor-fallback` to make the same fallback
+choice as in the launcher.
+
+Ordinary custom fighters may declare a `battle_stats` inline component.
+Its `values` map contains `upper`, `lower`, `speed`, `toughness`, `health`,
+`grapple` and `charisma` on the raw match scale of 1–15, with zero allowed for
+Grapple. Its `bars` map contains the other six values on the 0–50 menu scale.
+The compiler binds the combat values to the participant and verifies them
+separately from the displayed bars.
+
 The development helper (after Beta 1) reuses a locally verified composition when the enabled pack
 bytes, original game inputs, compiler policy, language and identity ledger are
 unchanged. This includes the composed menu artwork. The first preparation after
@@ -473,3 +525,55 @@ role and **Import PNG**. Save the project, export with a runtime advertising the
 capability, install the ZIP and use Play. Existing projects without explicit Team
 roles preserve their current artwork. Transparent margins remain meaningful;
 prepare a tightly framed PNG when the card should fill its native rectangle.
+
+### Import receipts and budgets
+
+The local manager keeps Studio attribution, version, recipe and native manifest
+digests, source and destination modes, donor, declared triplet size and fallback
+choices in the installed receipt. The recipe digest covers normalized local
+metadata, operation and entries. The manifest binds converted resources by hash.
+Attribution is supplied by the source folder and is not authenticated.
+Exporting a ZIP does not install a local receipt.
+
+The preview reports combined compiled appearance bytes and remaining space.
+The 256 MiB ceiling still applies. Each helper process reuses at most one
+verified retail appearance catalog and compares the actual asset bytes and
+pins on every lookup. Existing final package checks still run.
+
+### Previewing Studio imports
+
+Use **Check compatibility with enabled packs** to compile a candidate with the
+current selection. This writes disposable staging files and validated caches
+without installing or enabling the pack. Recheck after changing the selection.
+Installation and ZIP export still validate the individual package. Enabling it
+checks all selected packs again.
+
+An outfit shares its parent's combat and voice and counts toward three looks
+including stock costumes. Choose **Independent fighter** to give a skin
+its own roster and progress entry and keep supported stats, styles, Blazins
+and custom voice. This option has no effect on standalone packs. Donor
+fallback must be selected explicitly when outfits would lose gameplay
+or when the original voice bank cannot represent all the supplied clips. Preview before
+accepting these changes. Malformed assets and unsupported geometry still fail.
+
+### Studio cloth geometry
+
+The Studio importer accepts a narrow retail-derived layout with one cloth
+group followed by an optional Direction helper. The inspector can read packed
+pointer sites and donor exports outside the active lists. The installer rebuilds
+only active ordered groups, using a verified donor for the root, render programs
+and state. It emits aligned relocations, separately named textures, typed vertex
+buffers, index strips and skin palettes. The resulting studio-cloth-1 appearance
+is parsed strictly and rebuilt again when composing the enabled set.
+
+Unknown render programs, unsupported donor layouts, absent texture bindings,
+incompatible skeletons and malformed streams remain errors. Ordinary appearance
+admission still requires complete group coverage. Older compilers will refuse
+studio-cloth-1. Check compatibility on the target version before distributing
+a pack.
+
+For a local regression test, point DEFJAM_TEST_STUDIO_CLOTH at an installed
+cloth fighter folder and DEFJAM_TEST_GAME at the verified game dump. Run
+python -m pytest tests/unit/test_fighter_studio_compile.py to check active
+streams, strips, palettes, texture references and rejection of a changed lookup.
+No original assets or captures belong in the repository.

@@ -28,8 +28,9 @@ import subprocess
 import sys
 
 REPO = Path(__file__).resolve().parents[1]
-# The second custom tile with unlock-everything on; pass --pick for another fighter.
-DEFAULT_PICK = 'getscreeninfo(battle/choosef2=down@10+1.2x12;right@26+1.2x5;a@35;a@40'
+# The last custom tile in the unlock-all replay fixture is immediately before
+# Random. Use --pick for a different roster or cursor position.
+DEFAULT_PICK = 'getscreeninfo(battle/choosef2=down@10+1.2x12;right@26+1.2x5;left@33;a@35;a@40'
 DEFAULT_CPU = 'controllersetup(0=right@4;a@7'
 DEFAULT_VENUE = 'getscreeninfo(battle/chsvenue=a@8+4x4'
 

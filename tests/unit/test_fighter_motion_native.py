@@ -29,11 +29,15 @@ int g_fp_top, enabled=1;
 static uint32_t parameters_calls, move_calls, scale_calls, log_calls;
 static uint32_t decoded_source, logged_format;
 static uint32_t audio_calls;
+static int hero_bound;
 #define SOURCE 0x500000u
 #define STACK 0xB00000u
 #define OUTPUT 0x10000u
 #define CONTEXT 0x14000u
 int defjam_fighter_research_active(void) { return enabled; }
+int defjam_fighter_voice_matches(uint32_t participant, uint32_t core) {
+    return hero_bound && participant == 0 && core == 141;
+}
 static void entry(void) {
     g_esp=STACK; g_eax=101; g_ecx=102; g_edx=103;
     g_ebx=104; g_esi=105; g_edi=106; g_ebp=107; g_fp_top=3;
@@ -69,7 +73,8 @@ void sub_0003E170_gen(void) {
     uint32_t input=MEM32(g_esp+4);
     assert(input==STACK-0x90 && MEM32(input)==0xA5A5A5A5 && MEM8(input+0x81)==0xA5);
     for (uint32_t slot=0;slot<4;++slot) {
-        uint32_t expected=(uint32_t[]){5,3,UINT32_MAX,5}[slot];
+        uint32_t expected=hero_bound ? (uint32_t[]){100,3,UINT32_MAX,141}[slot]
+                                     : (uint32_t[]){5,3,UINT32_MAX,5}[slot];
         assert(MEM32(input+0x20+slot*0x18)==expected);
     }
     audio_calls++; g_eax=0xA5000001; g_esp+=4; g_ebx=g_esi=g_edi=g_ebp=0xBAD;
@@ -84,6 +89,15 @@ static void environment(const char *key,const char *value) {
 int main(int argc,char **argv) {
     if (argc!=5) return 2;
     const char *mode=argv[4];
+    if (!strcmp(mode,"hero-audio")) {
+        memset(XBOX_PTR(0x2000),0xA5,0x84);
+        for (uint32_t i=0;i<4;++i) MEM32(0x2020+i*0x18)=(uint32_t[]){141,3,UINT32_MAX,141}[i];
+        entry(); assert(!defjam_fighter_motion_audio(0x2000) && audio_calls==0);
+        hero_bound=1;
+        entry(); assert(defjam_fighter_motion_audio(0x2000)); preserved();
+        assert(audio_calls==1 && MEM32(0x2020)==141 && MEM32(0x2068)==141);
+        return 0;
+    }
     environment("RECOMP_FIGHTER_MOTION",argv[1]);
     environment("RECOMP_FIGHTER_MOTION_BINDINGS",argv[2]);
     environment("RECOMP_FIGHTER_MOTION_SHA256",argv[3]);
@@ -97,7 +111,7 @@ int main(int argc,char **argv) {
         defjam_fighter_motion_ai_profiles(0x4000,0x3000);
         assert(!strcmp((char *)XBOX_PTR(0x4024),"char0001"));
         MEM32(0x3200)=0; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
-        assert(!strcmp((char *)XBOX_PTR(0x4024),"char0087"));
+        assert(!strcmp((char *)XBOX_PTR(0x4024),"char0001"));
         return 0;
     }
     if (!strcmp(mode,"selected")) {
@@ -128,8 +142,8 @@ int main(int argc,char **argv) {
     MEM32(0x3200)=257; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
     assert(!strcmp((char *)XBOX_PTR(0x4024),"char0005") && MEM32(0x3200)==257);
     MEM32(0x3000)=2; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
-    assert(!strcmp((char *)XBOX_PTR(0x4024),"cha00005"));
-    assert(!strcmp((char *)XBOX_PTR(0x4084),"char0005")); /* V0 ignores mode2. */
+    assert(!strcmp((char *)XBOX_PTR(0x4024),"char0005")); /* No unvaried cha00005 exists in Story. */
+    assert(!strcmp((char *)XBOX_PTR(0x4084),"char0005"));
     MEM32(0x3200)=1257; MEM8(0x4024)='X'; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
     assert(MEM8(0x4024)=='X' && MEM32(0x3200)==1257); /* Preserve unadapted variants. */
     MEM32(0x3200)=0; defjam_fighter_motion_ai_profiles(0x4000,0x3000);
@@ -306,7 +320,7 @@ def files(tmp_path):
     return path, bindings, report['sha256']
 
 
-@pytest.mark.parametrize('mode', ['good', 'inactive', 'blazin', 'reload'])
+@pytest.mark.parametrize('mode', ['good', 'inactive', 'blazin', 'reload', 'hero-audio'])
 def test_owned_core_abi_branches_and_full_width_identity(tool, files, mode):
     result = subprocess.run([tool, *files, mode], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
@@ -323,7 +337,7 @@ def test_invalid_motion_access_fails_before_native_indexing(tool, files, mode, m
     assert result.returncode == 1 and message in result.stderr, result.stdout + result.stderr
 
 
-def test_ai_created_donor_range_applies_only_to_nonzero_identity(tool, files):
+def test_ai_created_donor_uses_the_default_profile_with_either_identity(tool, files):
     path, bindings, _ = files
     data = path.read_bytes()
     original = data[:MotionIndex(data).core_spans[141] - 8]

@@ -24,6 +24,12 @@ NOTICES = ('tools/llvm-mingw/LICENSE.TXT',
 REQUIRED = NOTICES + tuple('tools/llvm-mingw/bin/' + name for name in sorted(LLVM_BIN)) + (
     'tools/llvm-mingw/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a',
     'tools/cmake/bin/cmake.exe', 'tools/ninja/ninja.exe', 'source/cmake/llvm-mingw-x64.cmake')
+CCACHE_VERSION = '4.14.4'
+# Older app updaters validate the new payload with their existing compiler-tool
+# allowlist. Keep this optional launcher with the engine outside that inventory.
+CCACHE_EXE = 'engine/ccache/ccache.exe'
+CCACHE_SOURCE = f'engine/ccache/ccache-{CCACHE_VERSION}.tar.xz'
+CCACHE_FILES = (CCACHE_EXE, CCACHE_SOURCE, 'engine/ccache/LICENSE.md', 'engine/ccache/GPL-3.0.txt')
 
 
 def allowed(name):
@@ -59,6 +65,9 @@ def validate(manifest):
     missing = set(REQUIRED) - set(manifest['files'])
     if missing:
         raise ValueError('Windows bundled toolchain inventory missing: ' + ', '.join(sorted(missing)))
+    cache = set(CCACHE_FILES)
+    if cache.intersection(manifest['files']) and not cache.issubset(manifest['files']):
+        raise ValueError('Incomplete Windows compiler cache bundle')
     for name in manifest['files']:
         if name.startswith('tools/') and not allowed(name):
             raise ValueError('Unexpected Windows bundled tool: ' + name)

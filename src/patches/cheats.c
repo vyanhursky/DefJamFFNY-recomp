@@ -57,6 +57,7 @@
 #include "hooks/test_observations.h"
 #include "input_host.h"
 #include "cheats.h"
+#include "battle_cpu.h"
 #include "fighter_caf.h"
 
 #define MANAGERS       0x002FB148u
@@ -110,11 +111,13 @@ static const char *const k_targets[] = { "off", "player 1", "every player", "eve
 static const char *const k_sizes[] = { "normal", "giant", "tiny", NULL };
 
 static volatile int s_blazin, s_no_regen, s_size, s_hero = -1;
-static volatile LONG s_health, s_instant_ko;
+static volatile LONG s_health, s_instant_ko, s_battle_cpu_p1;
 static int s_log = -1, s_probe = -1, s_verbose;
 static volatile int s_in_story;
+static int s_in_battle, s_p1_cpu_slot = -1;
 
 int cheats_in_story(void) { return s_in_story != 0; }
+int cheats_in_battle(void) { return s_in_battle; }
 static long long s_steps, s_fighting;     /* simulation steps since the match started; of them, fighting */
 
 static volatile int s_request, s_req_main, s_req_h1, s_req_h2;
@@ -134,6 +137,7 @@ void cheats_apply_settings(void)
     int health = recomp_settings_get("cheats", "infinite_health", 0);
     InterlockedExchange(&s_health, health);
     InterlockedExchange(&s_instant_ko, recomp_settings_get("cheats", "instant_ko", 0));
+    InterlockedExchange(&s_battle_cpu_p1, recomp_settings_get("cheats", "battle_cpu_p1", 0));
     s_blazin = recomp_settings_get("cheats", "max_blazin", 0);
     s_no_regen = recomp_settings_get("cheats", "no_regen", 0);
     s_size = recomp_settings_get("cheats", "fighter_size", 0);
@@ -151,6 +155,30 @@ void cheats_apply_settings(void)
 static uint32_t record(int slot) { return ACTORS + (uint32_t)slot * STRIDE; }
 static int active(int slot) { return MEM32(record(slot) + F_SLOT) != 0xFFFFFFFFu; }
 static int is_cpu(int slot) { return (MEM8(record(slot) + F_CONTROL) & 1) != 0; }
+
+static void update_battle_p1_control(void)
+{
+    if (!s_in_battle || MEM32(G_PHASE) != 1)
+        return;
+
+    /* Keep the match's controller assignments for pause, results and rematches.
+     * The simulation reads the actor's CPU bit when choosing its fight input. */
+    if (InterlockedCompareExchange(&s_battle_cpu_p1, 0, 0)) {
+        if (s_p1_cpu_slot < 0) {
+            for (int slot = 0; slot < SLOTS; ++slot)
+                if (active(slot) && !is_cpu(slot)) {
+                    s_p1_cpu_slot = slot;
+                    break;
+                }
+        }
+        if (s_p1_cpu_slot >= 0 && active(s_p1_cpu_slot))
+            MEM8(record(s_p1_cpu_slot) + F_CONTROL) |= 1;
+    } else if (s_p1_cpu_slot >= 0) {
+        if (active(s_p1_cpu_slot))
+            MEM8(record(s_p1_cpu_slot) + F_CONTROL) &= (uint8_t)~1u;
+        s_p1_cpu_slot = -1;
+    }
+}
 
 static float getf(uint32_t va)
 {
@@ -446,6 +474,7 @@ void cheats_fight_step(void)
     s_steps++;
     if (MEM32(G_PHASE) == 1)
         s_fighting++;
+    update_battle_p1_control();
     for (slot = 0; slot < SLOTS; slot++) {
         uint32_t r = record(slot);
         if (targets(health, slot) && getf(r + F_HEALTH) > 0.0f) {
@@ -617,7 +646,11 @@ static void story_apply(void)
         probe_story("applied");
 }
 
-void cheats_game_tick(void) { story_apply(); }
+void cheats_game_tick(void)
+{
+    story_apply();
+    battle_cpu_tick();
+}
 
 /* RECOMP_CHEAT_STORY_TEST=cash,devpts,styles=M/H1/H2: the overlay's Story buttons, pressed by a test at
  * the first crib screen (styles by number, 255 for an empty hybrid). A test control; off unless set. */
@@ -650,10 +683,16 @@ void cheats_on_funccall(const char *text)
     static int was_story = -1;
     /* Story runs from Game.StartStoryMode until the front end is back at its own menus (intMain/...).
      * Its map is a battle/ screen and its fights keep no screen, so the screen name alone cannot tell. */
-    if (strncmp(text, "Game.StartStoryMode", 19) == 0)
-        s_in_story = 1;
-    else if (strncmp(text, "Control.GetScreenInfo(intMain/", 30) == 0 || strncmp(text, "Game.StartMainMenu", 18) == 0)
+    if (strcmp(text, "Game.StartBattleMode()") == 0) {
+        s_in_battle = 1;
         s_in_story = 0;
+    } else if (strncmp(text, "Game.StartStoryMode", 19) == 0) {
+        s_in_story = 1;
+        s_in_battle = 0;
+    } else if (strncmp(text, "Control.GetScreenInfo(intMain/", 30) == 0 || strncmp(text, "Game.StartMainMenu", 18) == 0) {
+        s_in_story = 0;
+        s_in_battle = 0;
+    }
     if (log_enabled() && s_in_story != was_story) {
         fprintf(stderr, "[CHEAT] %s Story (%s)\n", s_in_story ? "in" : "out of", text);
         was_story = s_in_story;
@@ -670,6 +709,7 @@ void cheats_match_start(void)
     cheats_instant_ko_cancel();
     s_ko.knocked_out = 0;
     s_steps = s_fighting = 0;
+    s_p1_cpu_slot = -1;
     if (!log_enabled())
         return;
     fprintf(stderr, "[CHEAT] match start, story %d:", s_in_story);
@@ -781,8 +821,9 @@ void cheats_start_game(uint32_t gd)
         const HeroEntry *e = &s_entries[hero];
         uint32_t pool, model, shadow, other = 0;
         int i;
-        if (MEM8(gd + 0x1E8u + (uint32_t)slot) != (uint8_t)(slot + 1))
-            continue;
+        if (MEM8(gd + 0x1E8u + (uint32_t)slot) != (uint8_t)(slot + 1) ||
+            MEM32(gd + 0x178u + (uint32_t)slot * 4u))
+            continue;  /* A randomizer opponent can also be a custom CAF. */
         /* The loaded fighter.xml strings: search around another slot's model name, which points into them. */
         for (i = 0; i < SLOTS && !other; i++)
             if (i != slot && guest_ptr(MEM32(gd + 0x208u + (uint32_t)i * 4u)))

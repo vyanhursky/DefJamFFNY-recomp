@@ -39,7 +39,7 @@ def require(condition, message):
 
 def appearance_source(source):
     painted=type(source) is dict and source.get('format')=='eagl-appearance-png-1'
-    version2=type(source) is dict and (source.get('format')=='eagl-appearance-2' or painted and 'shape_names' in source)
+    version2=type(source) is dict and (source.get('format') in ('eagl-appearance-2', 'studio-cloth-1') or painted and 'shape_names' in source)
     require(isinstance(source, dict) and set(source) == {'format', 'donor', *PARTS}|({'shape_names'} if version2 else set())|({'images'} if painted else set()),
             'Appearance source needs format, donor, model, textures and face')
     require(source['format'] == APPEARANCE_FORMAT or version2 or painted, 'Unsupported appearance source format')

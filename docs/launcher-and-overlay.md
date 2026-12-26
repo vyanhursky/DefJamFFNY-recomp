@@ -25,7 +25,7 @@ remains in Interface. Display DPI and the existing text/control size setting sti
 - Test runs (`RECOMP_SETTINGS=none`) and headless runs (`RECOMP_HEADLESS=1`) do not show the launcher.
 - On macOS the Metal launcher closes before the game window opens. Its red close button/Cmd+Q quits.
 
-Save import is in **Help → Saves → Import saves…** before Play. Choose an Xbox
+Save import is in **Logs + Fix → Saves → Import saves…** before Play. Choose an Xbox
 or PS2 save export/folder, check the preview, then import. Existing profiles are
 kept by default; replacements are backed up. See [Import Xbox and PS2 saves](importing-saves.md)
 for PCSX2 export instructions, Options and backup recovery. Added in v1.2.3.
@@ -40,9 +40,9 @@ for PCSX2 export instructions, Options and backup recovery. Added in v1.2.3.
 | Controls | Players/devices and live stick/button feedback, rumble test, keyboard player, startup controller count/backend, dead zones, thresholds, rumble and pointer behavior; expand Gamepad button mapping or Keyboard and mouse bindings for Detect/Add/Clear/Default |
 | Mods | Installed local/project packs, enablement and overlap winners; shared Load Order window; verified project catalogue downloads/updates, rollback and removal; Refresh local mods, Open Mods Folder, Memory and manual pack list. Home reads "Mods (Updates Available)" when an installed catalogue mod has a newer version (a background check at launch; [mod-manager.md](mod-manager.md)) |
 | Interface | Launcher skip, startup movies, overlay key/pad chord, text/control size |
-| Cheats | Fight cheats (infinite health, max Blazin', no health regeneration, giant/tiny fighters, Instant KO), the Story fighter swap and, in-game, the Story profile one-shots (cash, development points, fighting styles) |
+| Cheats | Experimental Story Randomizer, fight cheats (infinite health, max Blazin', no health regeneration, giant/tiny fighters, Instant KO), the Story fighter swap and, in-game, the Story profile one-shots (cash, development points, fighting styles) |
 | Diagnostics | Recorder/capture/retention settings, texture authoring, save-affecting unlock tools and, in-game, Story scenes and EA's developer menu |
-| Help | Import Xbox or PS2 saves (launcher only); data/save/mod/install/settings/play-log paths with Open and Copy path; setup selection, reset settings, version and licenses |
+| Logs + Fix | Import Xbox or PS2 saves (launcher only); data/save/mod/install/settings/play-log paths with Open and Copy path; setup selection, reset settings, version and licenses |
 
 New settings default to **Windowed, 1920×1080, Widescreen (Auto), 2× render scale**, with VSync on. Existing saved choices are preserved. Auto follows the monitor's shape, so a 16:10 monitor can show bars inside a 16:9 window. The Render scale tooltip explains internal heights: 2× is 960p, 3× is 1440p; window size is separate.
 
@@ -84,7 +84,7 @@ for helper behavior, see [mod management](mod-manager.md).
 ### Folders, logs and setup
 
 Open Folder offers Data, Saves, Mods, Installation and Settings file. Open Logs uses the installed
-wrapper's play-log location; a developer checkout uses `logs`. Help shows the resolved paths and
+wrapper's play-log location; a developer checkout uses `logs`. Logs + Fix shows the resolved paths and
 has Copy path, useful in Steam Gaming Mode when a file manager cannot open.
 
 Update / Repair opens a dialog. Choose a locally available **Def Jam Setup** application, or use
@@ -96,7 +96,7 @@ This is only a tool path; gameplay settings remain in `settings.ini`.
 **Open Setup** destroys the launcher window, opens the setup wizard and exits the
 game process. Setup does not inherit the play lock. No installation starts automatically: choose the
 release and operation in the wizard. New installed wrappers supply installation/data/log context, so
-setup is prefilled. In the overlay, Help directs you to close the game and return to the launcher
+setup is prefilled. In the overlay, Logs + Fix directs you to close the game and return to the launcher
 before updating. A missing or moved setup can be selected again.
 
 ### Cheats
@@ -110,12 +110,30 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by
 - **Instant KO shortcut** lets Player 1 hold **R3 + R1 + R2** for one second to knock out opposing CPUs in
   supported duels, Four Way Free For All and 2v2 Team Match. A Story win and its rewards can be saved as usual.
   [Controller shortcuts](10-input.md#instant-ko)
+- **Story Randomizer (Experimental)** assigns CPU fighters to venue matches when you create a
+  new User ID in Story. It includes locked built-in fighters and enabled Fighter packs. The same fight
+  keeps its assignments on retries and after a restart. Enable **Randomize Everything** to include
+  major Story and girlfriend fights, such as Trejo's Subway fight or Sticky Fingaz at Red Hook.
+  The map's opponent cards show the assigned fighter's portrait and stats, and the loading card
+  shows the fighters entering the bout. Results and retry screens list the CPU opponents from
+  the completed fight. Tournament cards and venue unlocks follow the campaign.
+  The scripted tutorial, story scenes and challenge text still use the original cast. If a fighter
+  pack is missing, its assignments use the original opponents until the pack is enabled again.
+  Profile backups and imports carry the seed with the profile folder.
+- Under **Battle CPU**, **CPU controls Player 1 in Battle** gives the CPU control of your fighter after
+  the match begins. Start a Battle against CPU opponents to watch them fight each other. Player 1 can
+  still pause and navigate menus.
+  Change the checkbox in the overlay to hand control back during the match.
+- To set up **Created CPU opponents**, open the overlay on the Battle ID screen and pick a saved created
+  fighter for P2, P3, or P4 under **Cheats → Battle CPU**. On the next screen, highlight
+  the created-fighter tile for that CPU slot and confirm it. Your own created fighter is available as
+  usual when you sign in with its Battle ID.
 - **Play Story fights as** swaps your created fighter for another fighter, with their look and moves, in
   Story fights only. Cutscenes, the crib and the shops still show your own fighter, and nothing is saved.
 - **Story profile** one-shots, in the overlay while you play Story: **Max cash** ($999,999), **Max
   development points** (99,999) and **Change fighting styles** (a main style and up to two hybrids). These
   write into the Story profile, and the game saves it: the change is permanent. Each asks first; copy your
-  save folder (Help, Saves) before using them.
+  save folder (Logs + Fix → Saves) before using them.
 
 ### Developer options
 

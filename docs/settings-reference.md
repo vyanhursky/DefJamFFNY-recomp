@@ -72,6 +72,8 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 | `no_regen` | `false` | No fighter gets health back by itself during a fight. Env `RECOMP_CHEAT_NO_REGEN`. |
 | `fighter_size` | `normal` | `giant` or `tiny` fighters. Only the picture changes: reach and collision stay the same. Env `RECOMP_CHEAT_FIGHTER_SIZE`. |
 | `instant_ko` | `false` | Let Player 1 hold R3 + R1 + R2 for one second to knock out opposing CPUs in supported duels, Four Way Free For All and 2v2 Team Match. Env `RECOMP_CHEAT_INSTANT_KO`. |
+| `story_randomizer` | `off` | Assign CPU fighters from the full roster, including enabled fighter packs, in regular venue matches when starting Story with a new User ID. The campaign retains its seed, selection of fighters and mode. Env `RECOMP_STORY_RANDOMIZER`. |
+| `story_randomizer_all` | `off` | Also randomize major Story and girlfriend fights when starting a new randomized campaign. Env `RECOMP_STORY_RANDOMIZER_ALL`. |
 | `story_hero` | `-1` | In Story fights, play as another fighter, with that fighter's look and moves, instead of your created fighter: the fighter's `<ID>` from `fighter.xml` (the launcher lists them by name), `-1` off. Cutscenes, the crib and the shops still show your own fighter. Env `RECOMP_CHEAT_STORY_HERO`. |
 
 ## [display]
@@ -98,6 +100,17 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 | `color_tint` | `100` | Strength of the colour tint venues and scenes put over the picture (the warm, sepia grade of most fights), 0-100 percent of the game's own; 0 shows the picture untinted. Applies at once. Env `RECOMP_COLOR_TINT`. |
 | `scratches` | `true` | The film scratches some scenes draw over the picture. `false` removes them. Applies at once. Env `RECOMP_SCRATCHES` (`1` on, `0` off). |
 
+## [audio]
+
+| Key | Default | Effect |
+| --- | --- | --- |
+| output | Stereo | Windows only. In **Settings → Language & access → Sound**, choose **5.1** for discrete PCM on the default Windows output. The game uses stereo if the endpoint cannot open 5.1. Restart. Env: RECOMP_AUDIO_OUTPUT. |
+
+Configure the default Windows playback device for 5.1 and use its speaker test
+before starting the game. The F1 overlay shows the active output under
+**Language & access → Sound**. The game log records whether XAudio2 opened **5.1 PCM**
+or fell back to stereo. Dolby Digital bitstream output is outside this setting.
+
 ## [language]
 
 | Key | Default | Meaning |
@@ -112,9 +125,9 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 
 | Key | Default | Meaning |
 |---|---|---|
-| `restored` | `true` | Restored songs: music cut from the release whose audio is still on the disc ("Holler If Ya Hear Me", 2Pac) is in the Beatbox and the playlist like the other songs. The game reads a copy of its song list with the extra rows from `<data>/cache/songs` (built on a language mod's copy when one is on). Restart. Env `RECOMP_SONGS_RESTORED`. [Research](research/custom-songs.md). |
-| `custom` | `true` | Your own songs: MP3, FLAC, Ogg Vorbis and WAV files in `<data>/songs` (and its subfolders) and in `folders` are converted once into `<data>/cache/songs` and play in the Beatbox, the menus and fights like the game's songs, with their tags (or file name) in the song banner. The game holds 60 songs (27 of your own next to its 33); 35 can be on at once. Restart. Env `RECOMP_SONGS_CUSTOM`. [Custom songs](custom-songs.md). |
-| `folders` | *(empty)* | More folders of your own songs, separated by semicolons; `<data>/songs` is always read. Restart. Env `RECOMP_SONGS_FOLDERS`. |
+| `restored` | `true` | Restores 2Pac's "Holler If Ya Hear Me" in menus and Beatbox, including its original stage arrangement in the retail fight playlist. Restart. Env `RECOMP_SONGS_RESTORED`. [Research](research/custom-songs.md). |
+| `custom` | `true` | Enables all three custom music libraries. Use `<data>/songs` for menus and Beatbox, `<data>/stage-songs` for fights and `<data>/blazin-loops` for assignable custom cues. Restart. Env `RECOMP_SONGS_CUSTOM`. [Custom songs](custom-songs.md). |
+| `folders` | *(empty)* | Additional menu and Beatbox folders, separated by semicolons. Restart. Env `RECOMP_SONGS_FOLDERS`. |
 | `skip_pad` | `right_stick_click+dpad_right` | Pad buttons that skip to the next song, in the menus and in fights; a combination acts when its last button goes down (not while the left stick is also in: L3+R3 is the overlay's). The game sees the buttons too. Alternatives separated by commas; names as in `[gamepad]`; empty for none. Restart. [Custom songs](custom-songs.md#next-song-song-from-the-start). |
 | `restart_pad` | `right_stick_click+dpad_left` | Pad buttons that play the current song from its start. Restart. |
 | `skip_key` | `F8` | The key that skips to the next song (the game does not see it). Empty for none. Restart. |

@@ -70,6 +70,21 @@ def retail_catalog(path, *, pin_path=None):
     return RetailCatalog(data, pin['sha256'])
 
 
+def retail_blazins(game, pin_path=None):
+    """Return verified donor moves in Studio input order, keyed by retail core."""
+    from fighter_motion import MotionIndex
+    from fighter_motion_records import PackedRecord
+    with fighter_base.path(game, 'motion/main_all.dat').open('rb') as stream:
+        raw = stream.read(MAX_ARCHIVE + 1)
+    if len(raw) > MAX_ARCHIVE or hashlib.sha256(raw).hexdigest() != fighter_base.pins(pin_path)['motion_sha256']:
+        raise ValueError('Unverified retail motion data for inherited Blazin choices')
+    defaults = {}
+    for i, at in enumerate(MotionIndex(raw).core_spans[:86]):
+        moves = PackedRecord.decode('core', raw[at:at+64]).values[88:92]
+        defaults[i+1] = [moves[k] for k in (2, 0, 3, 1)]
+    return defaults
+
+
 def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=None, game=None, **options):
     """Resolve whole packs, validate their data, then compose native resources.
 
@@ -121,7 +136,7 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
     if sourced:
         pin = fighter_base.pins(pin_path)
     if appearance_sources:
-        from fighter_appearance import Appearance, AppearanceBaseline, MAX_APPEARANCE_BYTES
+        from fighter_appearance import Appearance, verified_catalog, MAX_APPEARANCE_BYTES
         from fighter_resource_files import read_appearance
         originals = {}
         for key, name in [('models', 'v2ip.viv'), ('shared', 'blingfx.viv'), ('entities', 'entity.xml'),
@@ -130,7 +145,7 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
                 originals[key] = stream.read(MAX_ARCHIVE + 1)
             if len(originals[key]) > MAX_ARCHIVE:
                 raise ValueError('Original appearance archive exceeds budget')
-        baseline = AppearanceBaseline(originals, pin)
+        baseline = verified_catalog(originals, pin)
         remaining = MAX_APPEARANCE_BYTES
         for name, resource in sorted(appearance_sources.items()):
             source = resource['source']
@@ -174,7 +189,12 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
         behavior = BehaviorPlan(catalog, snapshot, roots, game, pin, appearances, resources,caf=caf,ledger=ledger)
         resources.update(behavior.files)
         appearance_files = {path: hashlib.sha256(resources[path]).hexdigest() for path in appearance_files}
+    # A CAF archetype would otherwise take its finishers from a player profile.
+    # Preserve the retail moves when the author supplied only a style list.
+    choices = (row['components'].get('combat', {}) for row in snapshot['fighters'].values())
+    defaults = retail_blazins(game, pin_path) if any('styles' in c and 'blazins' not in c for c in choices) else {}
     data, report = catalog.compile(packs, ledger, appearances=appearances, portraits=portraits,
+                                   retail_finishers=defaults,
                                    behavior=behavior, caf=caf, **options)
     if caf:
         for key, item in caf.items():
@@ -196,10 +216,15 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
         report['caf_fighters'] = {key: {'core':item['core'],'audio_core':item['audio_core'],'recipe_sha256':item['sha256']} for key,item in caf.items()}
     if appearance_files:
         report['appearance_files'] = appearance_files
+        report['appearance_budget'] = dict(limit=MAX_APPEARANCE_BYTES, remaining=remaining,
+                                           compiled=MAX_APPEARANCE_BYTES - remaining,
+                                           resources={k: v.byte_count for k, v in appearances.items()})
     if portrait_files:
         report['portrait_files'] = portrait_files
-    from fighter_ui_hd import compile_hd
-    hd_files,hd_hashes=compile_hd({**appearances,**portraits})
+    from fighter_ui_hd import compile_hd, read_sources
+    texture_sets = (read_sources(path.parent, pack['hd_textures']) for path, pack in zip(paths, packs)
+                    if 'hd_textures' in pack)
+    hd_files,hd_hashes=compile_hd({**appearances,**portraits}, texture_sets)
     if hd_files:
         resources.update(hd_files);report['portrait_hd_files']=hd_hashes
     if resources:

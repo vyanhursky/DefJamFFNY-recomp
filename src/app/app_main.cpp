@@ -649,7 +649,7 @@ bool load_install(std::string *why)
     os::set_env("DEFJAM_INSTALL_DIR", in.root.string());
 #if defined(_WIN32)
     // The game's run logs are in the logs folder under its folder (see where the game is started); the launcher's
-    // Help page opens them next to the app's own play logs.
+    // Logs + Fix opens them next to the app's own play logs.
     os::set_env("DEFJAM_GAME_LOG_DIR", (in.source / "logs").string());
 #endif
     // The same settings file as the game, with the same catalogue.

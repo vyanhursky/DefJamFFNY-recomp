@@ -34,7 +34,17 @@ static const char *const k_ws_cutscenes[] = { "authored", "fill", NULL };
 static const char *const k_ws_fill[] = { "blur", "black", NULL };
 static const char *const k_performance_report[] = { "Off", "Timings", "Detailed", NULL };
 
+#if defined(_WIN32)
+static const char *const k_audio_output[] = { "Stereo", "5.1", NULL };
+#endif
+
 static RecompSetting g_display_settings[] = {
+#if defined(_WIN32)
+    { "audio", "output", RECOMP_SETTING_ENUM, 0, 0, 0, k_audio_output, "RECOMP_AUDIO_OUTPUT",
+      RECOMP_SETTING_RESTART,
+      "5.1 uses separate speaker channels when the default Windows output supports them. "
+      "The game falls back to stereo if that output cannot play 5.1." },
+#endif
     { "textures", "enabled", RECOMP_SETTING_BOOL, 0, 0, 0, NULL, NULL, RECOMP_SETTING_RESTART,
       "Use texture packs from the data folder's mods directory." },
     { "textures", "packs", RECOMP_SETTING_STRING, 0, 0, 0, NULL, "RECOMP_TEXTURE_PACKS", RECOMP_SETTING_RESTART,
@@ -151,7 +161,7 @@ size_t pc_settings_catalog(RecompSetting *out, size_t max)
     n += pc_debug_settings(out + n, 16);
     n += pc_language_settings(out + n, 8);
     n += pc_songs_settings(out + n, 8);
-    n += cheats_settings(out + n, 8);
+    n += cheats_settings(out + n, 9);
     return n;
 }
 

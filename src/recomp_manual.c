@@ -42,15 +42,19 @@
 #include "hooks/scene_launcher.h"
 #include "hooks/dev_module.h"
 #include "hooks/pc_speech_subs.h"
+#include "hooks/pc_songs.h"
 #include "hooks/pc_restart_match.h"
 #include "hooks/pc_startup_trace.h"
 #include "patches/picture.h"
 #include "patches/cheats.h"
+#include "patches/battle_cpu.h"
 #include "patches/song_store.h"
+#include "patches/clothing.h"
 #include "patches/song_cursor.h"
 #include "patches/options_volume.h"
 #include "patches/menu_geometry.h"
 #include "patches/fighter_runtime.h"
+#include "patches/story_randomizer.h"
 #include "patches/fighter_ui.h"
 #include "patches/fighter_motion.h"
 #include "patches/fighter_voice.h"
@@ -427,8 +431,11 @@ void sub_001B2C60(void) {
 extern void sub_001A8180_gen(void);
 extern void defjam_fighter_caf_finishers(void);
 void sub_001A8180(void) {
+    FighterCombatMoves moves = {0};
     defjam_fighter_caf_finishers();
+    defjam_fighter_combat_moves(&moves, 0);
     if (!defjam_fighter_motion_blazin_mask()) sub_001A8180_gen();
+    defjam_fighter_combat_moves(&moves, 1);
 }
 
 /* Preserve native normalization math while avoiding its fixed model-ID table
@@ -456,6 +463,7 @@ void sub_00045180(void)
     uint32_t key = MEM32(g_esp + 4), self = g_ecx;
     sub_00045180_gen();
     g_eax = defjam_fighter_localized(key, g_eax, self);
+    g_eax = clothing_localized(key, g_eax);   /* custom clothing names, src/patches/clothing.c */
 }
 
 /* The front-end initializer installs the Character SOD owner at 0x00341540.
@@ -477,13 +485,18 @@ void sub_000BE870(void)
 extern void sub_000BE760_gen(void);
 void sub_000BE760(void)
 {
-    uint32_t argument = g_esp + 8, handle = MEM32(argument), output = MEM32(g_esp + 4);
+    uint32_t argument = g_esp + 8, original = MEM32(argument), output = MEM32(g_esp + 4);
+    uint32_t handle = original, caller = MEM32(g_esp);
+    /* The two GetNextMatch Character lookups feed the full and compact
+     * opponent cards. The Match identifier and progression stay authored. */
+    if (caller == 0x00061782u || caller == 0x00060E44u)
+        handle = defjam_story_randomizer_preview(g_esi, g_ecx, original);
     if (defjam_fighter_native_record(g_ecx, output, handle)) {
         g_eax = output; g_esp += 16; return; /* Original typed result and ret 12. */
     }
     MEM32(argument) = defjam_fighter_native_handle(handle);
     sub_000BE760_gen();
-    MEM32(argument) = handle;
+    MEM32(argument) = original;
 }
 
 /* Native menu producers keep their original filtering and retail context
@@ -513,7 +526,9 @@ extern void sub_0001E410_gen(void);
 void sub_0001E410(void)
 {
     uint32_t context;
-    if (defjam_fighter_caf_context(g_ecx, MEM32(g_esp + 4), &context)) {
+    uint32_t participant = MEM32(g_esp + 4);
+    if (defjam_fighter_caf_context(g_ecx, participant, &context) ||
+        battle_cpu_model_context(g_ecx, participant, &context)) {
         g_eax = context; g_esp += 8; return; /* Original ret4. */
     }
     sub_0001E410_gen();
@@ -536,9 +551,51 @@ extern void sub_00020270_gen(void);
 void sub_00020270(void)
 {
     uint32_t self = g_ecx, handle = MEM32(g_esp + 4), fighters = MEM32(g_esp + 12);
+    uint32_t original[4], changed = 0, variants = 0, original_variants = 0;
+    /* C1240 holds the Story run module in ESI at this call. The Battle
+     * builder is a different caller and never enters the randomizer. */
+    if (MEM32(g_esp) == 0x000C18FCu) {
+        changed = defjam_story_randomizer_apply(self, g_esi, fighters, MEM32(g_esp + 16), original);
+        if (changed) {
+            /* A Story outfit number belongs to the authored fighter. Passing
+             * it on would also select a different native AI identity. */
+            variants = MEM32(g_esp + 28);
+            original_variants = MEM32(variants);
+            for (unsigned slot = 0; slot < 4; ++slot)
+                if (changed & (1u << slot))
+                    MEM8(variants + slot) = 0;
+        }
+    }
+    BattleCpuBindings bindings;
+    int cpu_profiles = MEM32(g_esp) == 0x000472CAu && battle_cpu_bind_profiles(self, &bindings);
     sub_00020270_gen();
+    if (cpu_profiles)
+        battle_cpu_restore_profiles(self, &bindings);
     defjam_fighter_materialized(self, handle);
     defjam_fighter_match_setup(self, fighters);
+    if (changed) {
+        MEM32(variants) = original_variants;
+        for (unsigned slot = 0; slot < 4; ++slot)
+            if (changed & (1u << slot))
+                MEM32(fighters + 4 * slot) = original[slot];
+    }
+}
+
+extern void sub_0001E8F0_gen(void);
+void sub_0001E8F0(void)
+{
+    uint32_t site = MEM32(g_esp);
+    /* Native voice and model construction also look up the created fighter.
+     * Keep the CPU profile out of the lookup used to award Battle progression. */
+    if (site == 0x0003E261u || site == 0x0008B8B4u) {
+        int profile = battle_cpu_match_profile(g_ecx, MEM8(g_esp + 4));
+        if (profile >= 0) {
+            g_eax = (g_eax & ~0xFFu) | (uint32_t)profile;
+            g_esp += 8;
+            return;
+        }
+    }
+    sub_0001E8F0_gen();
 }
 
 extern void sub_000462C0_gen(void);
@@ -556,6 +613,58 @@ void sub_000144B0(void) {
     sub_000144B0_gen();
     defjam_fighter_settings_bound(self);
 }
+/* Custom Story clothing (src/patches/clothing.c). The clothing state set is filled from the
+ * database: added rows stay out of it. Its methods answer for the added rows' keys here (the
+ * game's own methods would read and write past the save's fixed state block). */
+extern void sub_000151C0_gen(void);
+void sub_000151C0(void) { uint32_t set = g_ecx; sub_000151C0_gen(); clothing_after_build(set); }
+extern void sub_00017260_gen(void);
+void sub_00017260(void) {
+    uint32_t r;
+    if (clothing_set_call(CLOTHING_GET, g_ecx, MEM32(g_esp + 4), 0, 0, &r)) { g_eax = r; g_esp += 8; return; }
+    sub_00017260_gen();
+}
+extern void sub_000173A0_gen(void);
+void sub_000173A0(void) {
+    uint32_t r;
+    if (clothing_set_call(CLOTHING_SET, g_ecx, MEM32(g_esp + 4), MEM8(g_esp + 8), 0, &r)) { g_esp += 12; return; }
+    sub_000173A0_gen();
+}
+extern void sub_00017410_gen(void);
+void sub_00017410(void) {
+    uint32_t r;
+    if (clothing_set_call(CLOTHING_OR_ALL, g_ecx, MEM32(g_esp + 4), MEM32(g_esp + 8), MEM8(g_esp + 12), &r)) { g_esp += 16; return; }
+    sub_00017410_gen();
+}
+extern void sub_00017310_gen(void);
+void sub_00017310(void) {
+    uint32_t r;
+    if (clothing_set_call(CLOTHING_ANY, g_ecx, MEM32(g_esp + 4), 0, 0, &r)) { g_eax = r; g_esp += 8; return; }
+    sub_00017310_gen();
+}
+extern void sub_00017480_gen(void);
+void sub_00017480(void) {
+    uint32_t r;
+    if (clothing_set_call(CLOTHING_OR, g_ecx, MEM32(g_esp + 4), MEM8(g_esp + 8), 0, &r)) { g_esp += 12; return; }
+    sub_00017480_gen();
+}
+extern void sub_000174D0_gen(void);
+void sub_000174D0(void) {
+    uint32_t r;
+    if (clothing_set_call(CLOTHING_CLEAR, g_ecx, MEM32(g_esp + 4), MEM8(g_esp + 8), 0, &r)) { g_esp += 12; return; }
+    sub_000174D0_gen();
+}
+extern void sub_000168E0_gen(void);
+void sub_000168E0(void) { uint32_t set = g_ecx, state = MEM8(g_esp + 4); sub_000168E0_gen(); clothing_set_all(set, state); }
+/* A profile row is copied into a save (cdecl (name, row); the copy is made before it returns)
+ * and copied in from one: saves keep only retail clothing (src/patches/clothing.c). */
+extern void sub_000D23B0_gen(void);
+void sub_000D23B0(void) { clothing_before_save(MEM32(g_esp + 8)); sub_000D23B0_gen(); clothing_after_save(); }
+extern void sub_000156D0_gen(void);
+void sub_000156D0(void) { clothing_before_row_load(); sub_000156D0_gen(); clothing_after_row_load(); }
+/* Sets up a profile slot (this = slot + 0x177C), for a load and for a new hero (sub_00016240). */
+extern void sub_000148B0_gen(void);
+void sub_000148B0(void) { clothing_slot_init(g_ecx); sub_000148B0_gen(); }
 extern void sub_00016810_gen(void);
 void sub_00016810(void) {
     defjam_fighter_unlock_inserting(g_ecx);
@@ -626,6 +735,7 @@ void sub_000558E0(void) {
 extern void sub_00055A20(void);
 static void team_select_wrap(void) {
     uint32_t stack = g_esp, arguments = MEM32(stack + 4);
+    battle_cpu_team_selection(arguments);
     uint32_t value = defjam_fighter_team_selection(arguments);
     if (value == UINT32_MAX) { sub_00055A20(); return; }
     g_esp -= 64;
@@ -647,8 +757,10 @@ void sub_0005F810(void) {
     uint32_t stack = g_esp, value = MEM32(stack + 8), adapted = value;
     if (MEM32(stack) == 0x00065653u && MEM32(stack + 4) == 0x00298C70u)
         adapted = defjam_fighter_result_identity(g_ebx, value);
-    else if (MEM32(stack) == 0x00046DA9u)
-        adapted = defjam_fighter_loading_identity(value);
+    else if (MEM32(stack) == 0x00046DA9u) {
+        uint32_t story = defjam_story_randomizer_loading_identity(MEM32(stack + 4));
+        adapted = story == UINT32_MAX ? defjam_fighter_loading_identity(value) : story;
+    }
     if (adapted == value) { sub_0005F810_gen(); return; }
     g_esp -= 16;
     MEM32(g_esp) = MEM32(stack); MEM32(g_esp + 4) = MEM32(stack + 4); MEM32(g_esp + 8) = adapted;
@@ -870,7 +982,7 @@ void sub_00267B3D(void)
     POP32(g_esp, ebp);                               /* leave */
     g_esp += 4;                                      /* ret */
 }
-void sub_001A4D90_enter(void) { photo_mode_clear(); defjam_test_match_start(); defjam_crowd_match_start(); cheats_match_start(); song_cursor_match_start(); pc_speech_subs_clear_match(); }
+void sub_001A4D90_enter(void) { defjam_fighter_combat_start(); photo_mode_clear(); defjam_test_match_start(); defjam_crowd_match_start(); cheats_match_start(); song_cursor_match_start(); pc_speech_subs_clear_match(); }
 /* sub_0001D2C0 is the engine's internal sound/speech channel halt/reset function.
  * When called with argument 0 (channel 0), active speech audio is halted, so we
  * reset the active voice subtitle state to match. */
@@ -885,8 +997,40 @@ void sub_0001D2C0_enter(void)
  * stack argument. */
 void ws_apt_load_begin(uint32_t name);
 void ws_apt_load_done(uint32_t apt);
-void sub_001810B0_enter(void) { ws_apt_load_begin(MEM32(g_esp + 8)); }
-void sub_00056F50_enter(void) { ws_apt_load_done(MEM32(g_esp + 8)); }
+void defjam_fighter_random_art_archive(uint32_t archive, uint32_t name);
+void sub_001810B0_enter(void)
+{
+    uint32_t name = MEM32(g_esp + 8);
+    ws_apt_load_begin(name);
+    defjam_fighter_random_art_archive(MEM32(g_esp + 4), name);
+}
+void defjam_fighter_random_menu(uint32_t apt, uint32_t constants, uint32_t record);
+void sub_00056F50_enter(void)
+{
+    uint32_t apt = MEM32(g_esp + 8);
+    ws_apt_load_done(apt);
+    /* This call site supplies the raw archive's APT, constants and live
+     * loader record. The unrelated copy/assignment call does not. */
+    if (MEM32(g_esp) == 0x0018201Au)
+        defjam_fighter_random_menu(apt, MEM32(g_esp + 16), MEM32(g_esp + 20));
+}
+
+/* APT allocates its text records and deferred resource releases from this
+ * descriptor. A full Beatbox builds two text fields per song in addition to
+ * the front end's labels. In the stock 256-slot pool the last rows ran out of
+ * records in sub_001801A0. Size both arrays before APT allocates them. */
+void sub_00182950_enter(void)
+{
+    enum { STOCK_SLOTS = 256, EXPANDED_SLOTS = 320, OTHER_LABELS = 32 };
+    if (pc_songs_rows() * 2 + OTHER_LABELS <= STOCK_SLOTS) return;
+    uint32_t config = MEM32(g_esp + 0x14);
+    if (MEM32(g_esp) != 0x00069FD8u || config != 0x002EAB78u ||
+        MEM32(config + 4) != STOCK_SLOTS || MEM32(config + 8) != STOCK_SLOTS) return;
+    MEM32(config + 4) = EXPANDED_SLOTS;
+    MEM32(config + 8) = EXPANDED_SLOTS;
+    if (getenv("RECOMP_SONGS_TRACE"))
+        fprintf(stderr, "[SONGS] APT text and release arrays expanded to %u slots\n", (unsigned)EXPANDED_SLOTS);
+}
 /* DynamicLoader's ELF parser: the input descriptor's +0x10 is the raw header,
  * still before section fixup, relocation and vertex-buffer upload. */
 void sub_00109F80_enter(void) {
@@ -1018,6 +1162,7 @@ void sub_00014540(void)
     song_store_before_load(manager);
     sub_00014540_gen();
     song_store_after_load(manager);
+    clothing_after_load(manager);          /* src/patches/clothing.c: custom Story clothing */
     options_volume_after_load(manager);    /* src/patches/options_volume.c: saved volumes to the mixer */
 }
 extern void sub_00020C40_gen(void);
@@ -1027,14 +1172,44 @@ void sub_00020C40(void) { song_store_build_playlist(sub_00020C40_gen, 0); }
  * segment and after every jump). */
 void sub_00131080_enter(void) { song_cursor_map_load(); }
 void sub_001350E0_enter(void) { song_cursor_play_node(MEM32(g_esp + 4)); }
+extern void sub_0001CBE0_gen(void);
+void sub_0001CBE0(void)
+{
+    uint32_t path = MEM32(g_esp + 4);
+    sub_0001CBE0_gen();
+    song_cursor_stream_loaded((g_eax & 0xFF) ? path : 0);
+}
+extern void sub_0001D000_gen(void);
+void sub_0001D000(void)
+{
+    /* Both synchronous and asynchronous loading attach the bank before dispatching event 12.
+     * The callers expect a successful cdecl return. Leave the bank and ready state intact. */
+    if (MEM32(g_esp + 4) == 12) {
+        g_eax = (g_eax & ~0xFFu) | 1u;
+        g_esp += 4;
+        return;
+    }
+    song_cursor_music_event(sub_0001D000_gen);
+}
+extern void sub_00131E90_gen(void);
+void sub_00131E90(void)
+{
+    uint32_t source = MEM32(g_esp + 4);
+    sub_00131E90_gen();
+    song_cursor_effect_copy(source, g_eax);
+}
 extern void sub_00020D70_gen(void);
-/* With songs added, the shuffled list is the ordered one shuffled on the host: the game's own
- * shuffle keeps 36 songs in a stack array. */
-void sub_00020D70(void) { song_store_build_playlist(song_store_active() ? sub_00020C40_gen : sub_00020D70_gen, 1); }
+void sub_00020D70(void) { song_store_build_playlist(sub_00020D70_gen, 1); }
 extern void sub_0004FD80_gen(void);
 void sub_0004FD80(void) { song_jukebox_build(sub_0004FD80_gen); }
 extern void sub_00050E00_gen(void);
-void sub_00050E00(void) { song_jukebox_enable(sub_00050E00_gen); }
+void sub_00050E00(void) { song_jukebox_edit(sub_00050E00_gen, SONG_JUKEBOX_ENABLE); }
+extern void sub_00051140_gen(void);
+void sub_00051140(void) { song_jukebox_edit(sub_00051140_gen, SONG_JUKEBOX_DISABLE); }
+extern void sub_00050A00_gen(void);
+void sub_00050A00(void) { song_jukebox_edit(sub_00050A00_gen, SONG_JUKEBOX_UP); }
+extern void sub_000505C0_gen(void);
+void sub_000505C0(void) { song_jukebox_edit(sub_000505C0_gen, SONG_JUKEBOX_DOWN); }
 extern void sub_0004EEC0_gen(void);
 void sub_0004EEC0(void) { song_jukebox_play(sub_0004EEC0_gen); }
 /* The music engine's song names: 36 fixed slots in the game, room for every song here
@@ -1049,6 +1224,10 @@ void sub_0003CFF0(void)
     song_store_set_playlist(sub_0003CFF0_gen);
     song_store_playlist_built();
 }
+void sub_0003D060_enter(void) { song_playlist_tick(); }
+void sub_0003CF70_enter(void) { song_playlist_frontend_start(); }
+extern void sub_00049310_gen(void);
+void sub_00049310(void) { song_playlist_frontend_stop(sub_00049310_gen); }
 extern void sub_000D7BF0_gen(void);
 void sub_000D7BF0(void)
 {
@@ -1657,9 +1836,14 @@ extern void sub_00068BA0(void);
 /* FuncCall's native bridge copies the dispatcher's borrowed result through its
  * own allocator. Keep that original allocation/ownership path intact. */
 extern void sub_000457D0_gen(void);
+int defjam_fighter_random_ui_command(uint32_t command);
 void sub_000457D0(void)
 {
-    if (!defjam_fighter_ui_command(MEM32(g_esp + 4))) { sub_000457D0_gen(); return; }
+    uint32_t command = MEM32(g_esp + 4);
+    if (!defjam_fighter_random_ui_command(command) && !defjam_fighter_ui_command(command)) {
+        sub_000457D0_gen();
+        return;
+    }
     g_eax = 0; /* The original bridge normalizes NULL to its own empty string. */
     g_esp += 4; /* Original cdecl ret; caller owns the argument. */
 }
@@ -1697,8 +1881,12 @@ static void funccall_hook(void)
     defjam_unlock_all_on_funccall(text);   /* RECOMP_UNLOCK_ALL, src/patches/dev_unlock.c */
     defjam_fighter_menu_event(text);
     cheats_on_funccall(text);              /* Story tracking and Story cheats, src/patches/cheats.c */
+    battle_cpu_on_funccall(text);
     song_store_on_funccall(text);          /* songs: the save's copy before MemCard.*, src/patches/song_store.c */
+    clothing_on_funccall(text);            /* custom clothing: the save's copy before MemCard.*, src/patches/clothing.c */
+    defjam_story_randomizer_before_call(text);
     sub_00068BA0();
+    defjam_story_randomizer_after_call(text);
     /* RECOMP_FE_INJECT: commands of a test's own, after a chosen call (src/hooks/fe_inject.c). */
     fe_inject_after_call(text);
     dev_module_after_call(text);
@@ -2001,6 +2189,9 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
     if (xbox_va == 0x00068BA0u)
         return funccall_hook;
     if (xbox_va == 0x00055A20u) return team_select_wrap;
+    if (xbox_va == 0x000557C0u) return battle_cpu_controller_return;
+    if (xbox_va == 0x0004A3D0u) return battle_cpu_created_attributes;
+    if (xbox_va == 0x0004C060u) return battle_cpu_result_thumb;
     if (xbox_va == 0x00046E40u) {   /* Game.StartGame, src/patches/dev_unlock.c */
         extern recomp_func_t defjam_start_game_hook(void);
         recomp_func_t w = defjam_start_game_hook();

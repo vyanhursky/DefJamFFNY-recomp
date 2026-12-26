@@ -21,6 +21,16 @@
 static uint16_t s_voices[VOICE_CORE_LIMIT+CAF_BEHAVIOR_MAX];
 static CafBehaviorBinding s_caf_bindings[CAF_BEHAVIOR_MAX];
 static uint32_t s_caf_count;
+static int s_logical;
+static uint32_t s_identity[4], s_core[4];
+int defjam_fighter_voice_matches(uint32_t slot, uint32_t core) {
+    return slot < 4 && s_identity[slot] && core && core == s_core[slot];
+}
+void defjam_fighter_voice_participant(uint32_t slot, uint32_t selection, uint32_t core) {
+    if (slot >= 4) return;
+    s_identity[slot] = selection;
+    s_core[slot] = core;
+}
 /* 0..7 is an owned category mask; FF means native/unrelated voice. */
 static uint8_t s_masks[65536];
 static uint32_t s_selected[4], s_count, s_observed;
@@ -55,7 +65,8 @@ int defjam_fighter_voice_start(void) {
     int valid = !ferror(file) && size >= 48 && size <= VOICE_TABLE_LIMIT;
     if (fclose(file)) valid = 0;
     uint32_t count = valid ? voice_word(table + 8) : 0;
-    int caf_version=valid && !memcmp(table,"FVA3",4) && voice_word(table+4)==3;
+    s_logical = valid && !memcmp(table, "FVA4", 4) && voice_word(table+4)==4;
+    int caf_version=s_logical || (valid && !memcmp(table,"FVA3",4) && voice_word(table+4)==3);
     uint32_t stride = caf_version || (valid && !memcmp(table, "FVA2", 4)) ? 12u : 8u;
     char encoded[65];
     if (valid) {
@@ -109,6 +120,16 @@ void defjam_fighter_voice_select(uint32_t input) {
     for (uint32_t slot = 0; slot < 4; ++slot) {
         uint32_t core = MEM32(input + 0x20 + slot * 0x18);
         uint32_t binding=caf_behavior_index(s_caf_bindings,s_caf_count,slot);
+        if (s_logical && binding == UINT32_MAX && defjam_fighter_voice_matches(slot, core)) {
+            uint32_t lo = 0, hi = s_caf_count;
+            while (lo < hi) {
+                uint32_t mid = lo + (hi - lo) / 2;
+                if (s_caf_bindings[mid].selection < s_identity[slot]) lo = mid + 1;
+                else hi = mid;
+            }
+            if (lo < s_caf_count && s_caf_bindings[lo].selection == s_identity[slot])
+                binding = s_caf_bindings[lo].index;
+        }
         if(binding==UINT32_MAX && core && core<=VOICE_CORE_LIMIT)binding=core-1;
         s_selected[slot] = binding<VOICE_CORE_LIMIT+CAF_BEHAVIOR_MAX && s_voices[binding]!=UINT16_MAX?s_voices[binding]:UINT32_MAX;
         fprintf(stderr, "[FIGHTERS] voice selection refreshed slot=%u core_id=%u custom_voice=%u\n",
@@ -205,7 +226,7 @@ void defjam_fighter_voice_observe(uint32_t family, uint32_t voice, uint32_t resu
     /* The native lookup accepts WORD keys; callers may leave high register
      * bits dirty when forwarding those arguments. Row zero is a valid hit. */
     family &= UINT16_MAX; voice &= UINT16_MAX;
-    if (!s_count || voice < 600 || s_observed >= 64) return;
+    if (!s_count || (voice < 600 && !s_logical) || s_observed >= 64) return;
     ++s_observed;
     fprintf(stderr, "[FIGHTERS] voice request family=%u voice=%u bank_row=%u\n", family, voice, result & 65535);
 }
