@@ -802,11 +802,13 @@ class Engine:
     def bundled_overrides(self):
         """Everything from the payload, nothing from the computer: Zig's clang for glibc 2.31, static SDL3 and
         shaderc, the Vulkan headers, and a stub loader to link against. The game names libvulkan.so.1 and has
-        no run path, so the computer's own loader is the one it opens."""
+        no run path, so the computer's own loader is the one it opens. Pass
+        the bundled interpreter explicitly for build-time code generation."""
         tools, deps = self.bundled_toolchain()
         return [f'-DCMAKE_C_COMPILER={tools}/bin/zig-cc', f'-DCMAKE_CXX_COMPILER={tools}/bin/zig-c++',
                 f'-DCMAKE_AR={tools}/bin/zig-ar', f'-DCMAKE_RANLIB={tools}/bin/zig-ranlib',
                 f'-DCMAKE_MAKE_PROGRAM={tools}/bin/ninja', f'-DCMAKE_PREFIX_PATH={deps}',
+                f'-DPython3_EXECUTABLE={self.python}',
                 '-DCMAKE_FIND_USE_CMAKE_SYSTEM_PATH=OFF', '-DCMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH=OFF',
                 f'-DVulkan_LIBRARY={deps}/link/libvulkan.so', f'-DVulkan_INCLUDE_DIR={deps}/include',
                 f'-DSHADERC_LIBRARY={deps}/lib/libshaderc_combined.a', f'-DSHADERC_INCLUDE_DIR={deps}/include',
