@@ -38,6 +38,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <string>
 #include <vector>
@@ -53,6 +54,7 @@
 #include "pc_launcher_home.h"
 
 #include "imgui.h"
+#include "imgui_internal.h" // ImGui renderer-managed thumbnails on SDL, D3D11 and Vulkan.
 #if defined(PCUI_WIN32)
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
@@ -551,6 +553,13 @@ static float display_scale(UiWindow window)
 
 static float g_scale_applied;
 
+struct ModThumbnail {
+    ImTextureData texture;
+    std::string version;
+    bool ready = false;
+};
+static std::map<std::string, ModThumbnail> g_mod_thumbnails;
+
 void ui_apply_scale(UiWindow window)
 {
     float s = display_scale(window);
@@ -597,6 +606,10 @@ void ui_context_begin(UiWindow window)
 
 void ui_context_end()
 {
+    // The renderer has already shut down and released the GPU copies.
+    for (auto &entry : g_mod_thumbnails)
+        if (entry.second.texture.RefCount) ImGui::UnregisterUserTexture(&entry.second.texture);
+    g_mod_thumbnails.clear();
     ImGui::DestroyContext();
     g_capture.kind = Capture::NONE;
     g_start_values.clear();         // what was changed in the launcher has been applied: the overlay starts afresh
@@ -919,54 +932,129 @@ static void save_packs()
     g_pack_conflicts = pcui::pack_conflicts(std::filesystem::u8path(g_pack_path),g_packs);
     g_pack_status = g_save_failed ? "Could not save mod selections. Retry save below." : "Selections saved for next launch. Higher priority overrides lower priority.";
 }
+static void draw_mod_thumbnail(const pcui::ModRow &mod, float side)
+{
+    const ImVec2 size(side, side);
+    if (!ImGui::IsRectVisible(size)) {
+        ImGui::Dummy(size);
+        return;
+    }
+    if (!mod.thumbnail.empty() && (ImGui::GetIO().BackendFlags & ImGuiBackendFlags_RendererHasTextures)) {
+        auto &thumbnail = g_mod_thumbnails[mod.id];
+        if (thumbnail.version != mod.thumbnail) {
+            constexpr int pixels_wide = pcui::mod_thumbnail_side;
+            std::array<unsigned char, pixels_wide * pixels_wide * 4> pixels;
+            thumbnail.version = mod.thumbnail;
+            thumbnail.ready = pcui::mod_thumbnail_pixels(mod, pixels.data());
+            if (thumbnail.ready) {
+                if (!thumbnail.texture.RefCount) {
+                    thumbnail.texture.Create(ImTextureFormat_RGBA32, pixels_wide, pixels_wide);
+                    ImGui::RegisterUserTexture(&thumbnail.texture);
+                }
+                memcpy(thumbnail.texture.GetPixels(), pixels.data(), pixels.size());
+                ImTextureDataQueueUpload(&thumbnail.texture, 0, 0, pixels_wide, pixels_wide);
+            }
+        }
+        if (thumbnail.ready) {
+            ImGui::Image(thumbnail.texture.GetTexRef(), size);
+            return;
+        }
+    }
+    ImVec2 corner = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddRectFilled(corner, ImVec2(corner.x + side, corner.y + side),
+                                             ImGui::GetColorU32(ImGuiCol_WindowBg), 4);
+    ImGui::Dummy(size);
+}
+
+static void mod_catalogue_card(const pcui::ModRow &mod, bool launcher)
+{
+    const float scale = ImGui::GetStyle().FontScaleMain;
+    const float side = std::min(96 * scale, ImGui::GetContentRegionAvail().x * .22f);
+    ImGui::PushID(mod.id.c_str());
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(12 * scale, 10 * scale));
+    if (ImGui::BeginTable("card", 2, ImGuiTableFlags_BordersOuter | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("thumbnail", ImGuiTableColumnFlags_WidthFixed, side);
+        ImGui::TableSetupColumn("details", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableNextRow();
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_FrameBg));
+        ImGui::TableNextColumn();
+        draw_mod_thumbnail(mod, side);
+        ImGui::TableNextColumn();
+        ImGui::PushFont(nullptr, 21);
+        ImGui::TextWrapped("%s", mod.name.c_str());
+        ImGui::PopFont();
+        if (!mod.authors.empty()) ImGui::TextWrapped("By %s", mod.authors.c_str());
+        if (!mod.description.empty()) {
+            ImGui::Spacing();
+            ImGui::TextWrapped("%s", mod.description.c_str());
+        }
+        ImGui::Spacing();
+        if (mod.revoked) ImGui::TextWrapped("Installed version withdrawn from the catalogue. Disable it or choose a reviewed replacement.");
+        if (mod.update && mod.compatible) ImGui::TextColored(pcui::gold(), "Update available");
+        if (!mod.installed.empty()) ImGui::TextWrapped("Installed v%s", mod.installed.c_str());
+        if (!mod.latest.empty()) ImGui::TextWrapped("Available v%s  /  %.1f MB", mod.latest.c_str(), mod.bytes / 1000000.0);
+        else ImGui::TextWrapped("No compatible version for this runtime and selected channel.");
+        if (mod.channel == "prerelease") ImGui::TextWrapped("Testing version: please report problems before the final release.");
+        ImGui::BeginDisabled(!launcher || pcui::mod_busy() || !mod.compatible || (!mod.installed.empty() && !mod.update));
+        const char *action = mod.installed.empty() ? "Install and enable" : mod.update ? "Update" : "Installed";
+        float remaining = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(action).x -
+                          ImGui::GetStyle().FramePadding.x * 4 - ImGui::GetStyle().ItemSpacing.x;
+        if (ImGui::Button(action)) mod_job(mod.installed.empty() ? "install-enable" : "install", mod.id);
+        ui_target(("mod.install." + mod.id).c_str());
+        ImGui::EndDisabled();
+        if (!mod.page.empty()) {
+            const char *store_button = "View on Thunderstore";
+            if (remaining >= ImGui::CalcTextSize(store_button).x) ImGui::SameLine();
+            if (ImGui::Button(store_button)) pcui::open_path(mod.page);
+            ui_target(("mod.page." + mod.id).c_str());
+        }
+        if (!mod.load_after.empty() && ImGui::TreeNode("Load order suggestion")) {
+            ImGui::TextWrapped("Load after %s", mod.load_after.c_str());
+            ImGui::TreePop();
+        }
+        ImGui::EndTable();
+    }
+    ImGui::PopStyleVar();
+    ImGui::Spacing();
+    ImGui::PopID();
+}
+
 static void mod_catalogue(int category)
 {
     const bool launcher = g_mode == UI_LAUNCHER;
-    ImGui::SeparatorText("Browse mods");
+    if (category == 2) ImGui::SeparatorText("Browse mods");
     if (!launcher) ImGui::TextWrapped("Return to the launcher to download, update or remove mods. Current packs stay in use during this game.");
     ImGui::BeginDisabled(!launcher || pcui::mod_busy());
-    bool testing_versions = pcui::mod_prerelease();
-    if (ImGui::CollapsingHeader("Advanced catalogue options")) {
-    if (ImGui::Checkbox("Show testing versions (release candidates)", &testing_versions)) {
-        pcui::mod_set_prerelease(testing_versions); pcui::mod_start("status");
-    }
-    ui_target("mods.testing-versions");
-    }
     if (ImGui::Button("Refresh catalogue")) pcui::mod_start("refresh");
     ui_target("mods.catalogue-refresh");
+    if (ImGui::GetContentRegionAvail().x >= ImGui::CalcTextSize("Refresh catalogue  Catalogue options  Cancel").x +
+        ImGui::GetStyle().FramePadding.x * 6) ImGui::SameLine();
+    if (ImGui::Button("Catalogue options")) ImGui::OpenPopup("Catalogue options");
+    ui_target("mods.catalogue-options");
+    if (ImGui::BeginPopup("Catalogue options")) {
+        bool testing_versions = pcui::mod_prerelease();
+        if (ImGui::Checkbox("Show testing versions", &testing_versions)) {
+            pcui::mod_set_prerelease(testing_versions);
+            pcui::mod_start("status");
+            ImGui::CloseCurrentPopup();
+        }
+        ui_target("mods.testing-versions");
+        ImGui::EndPopup();
+    }
     ImGui::EndDisabled();
     if (pcui::mod_busy() && category != 2) {   // the Fighters page has its own progress bar and Cancel
         ImGui::SameLine();
         if (ImGui::Button("Cancel")) pcui::mod_cancel();
         ui_target("mods.cancel");
     }
-    if (category != 2 && !pcui::mod_status().empty()) ImGui::TextWrapped("%s", pcui::mod_status().c_str());   // the Fighters page shows its own, by the Install button
+    const bool show_status = pcui::mod_busy() || pcui::mod_failed() || pcui::mod_command() != "refresh";
+    if (category != 2 && show_status && !pcui::mod_status().empty()) ImGui::TextWrapped("%s", pcui::mod_status().c_str());
     if (!pcui::mod_view().catalogue.empty()) ImGui::TextWrapped("%s",pcui::mod_view().catalogue.c_str());
     bool category_available = false;
     for (const auto &mod : pcui::mod_view().catalogue_mods) {
         if ((category == 2) != (mod.category == "fighters") || (category == 1) != (mod.category == "language")) continue;
         category_available = true;
-        ImGui::PushID(mod.id.c_str());
-        ImGui::Separator();
-        ImGui::TextUnformatted(mod.name.c_str());
-        if(!mod.authors.empty()) ImGui::TextWrapped("By %s",mod.authors.c_str());
-        ImGui::TextWrapped("%s",mod.description.c_str());
-        if (mod.revoked) ImGui::TextWrapped("Installed version withdrawn from the catalogue. Disable it or choose a reviewed replacement.");
-        if (!mod.installed.empty()) ImGui::Text("Installed: %s",mod.installed.c_str());
-        if (!mod.latest.empty()) ImGui::Text("Available: %s / %.1f MB",mod.latest.c_str(),mod.bytes/1000000.0);
-        else ImGui::TextWrapped("No compatible version for this runtime and selected channel.");
-        if (mod.channel == "prerelease") ImGui::TextWrapped("Testing version: please report problems before the final release.");
-        if (!mod.load_after.empty()) ImGui::TextWrapped("Suggested after: %s",mod.load_after.c_str());
-        ImGui::BeginDisabled(!launcher || pcui::mod_busy() || !mod.compatible || (!mod.installed.empty() && !mod.update));
-        if (ImGui::Button(mod.installed.empty() ? "Install and enable" : "Update")) mod_job(mod.installed.empty() ? "install-enable" : "install",mod.id);
-        ui_target(("mod.install."+mod.id).c_str());
-        ImGui::EndDisabled();
-        if (!mod.page.empty()) {
-            ImGui::SameLine();
-            if (ImGui::Button("View on Thunderstore")) pcui::open_path(mod.page);
-            ui_target(("mod.page."+mod.id).c_str());
-        }
-        ImGui::PopID();
+        mod_catalogue_card(mod, launcher);
     }
     if (!category_available && !pcui::mod_busy())
         ImGui::TextWrapped("No catalogue entries available for this category. Select Refresh catalogue to check again.");
@@ -1001,7 +1089,7 @@ static void page_textures(int category)
     if (browse && launcher && !browse_requested && !pcui::mod_busy()) {
         browse_requested = pcui::mod_start("refresh");
     }
-    if (!pcui::mod_status().empty()) ImGui::TextWrapped("%s", pcui::mod_status().c_str());
+    if (!browse && !pcui::mod_status().empty()) ImGui::TextWrapped("%s", pcui::mod_status().c_str());
     if (!browse) {
     ImGui::SeparatorText("Installed mods");
 #if defined(DEFJAM_APP)
@@ -1858,7 +1946,7 @@ static void page_maintenance(UiMode mode)
                 ui_target("save_import.open");
                 ImGui::EndDisabled();
                 save_import_dialog();
-            } else ImGui::TextWrapped("Import Xbox or PS2 saves from Help in the launcher, before starting the game.");
+            } else ImGui::TextWrapped("Import Xbox or PS2 saves from Logs + Fix in the launcher, before starting the game.");
         }
         ImGui::TextWrapped("%s", path.empty() ? "Not available for this run" : path.c_str());
         if (ImGui::Button("Open"))
@@ -1931,7 +2019,7 @@ static void page_performance(UiMode mode)
     (void)mode;
 #endif
 
-    ImGui::TextWrapped("Restart the game after changing this setting. After a slowdown, open Help in the in-game "
+    ImGui::TextWrapped("Restart the game after changing this setting. After a slowdown, open Logs + Fix in the in-game "
                        "settings and choose Save marked report. Detailed includes up to 30 seconds of frame data.");
     ImGui::TextWrapped("Your reports stay on this device. Review the JSON file before attaching it to an issue.");
 }
@@ -2636,7 +2724,7 @@ static void page_cheats(UiMode mode)
     ImGui::SeparatorText("Story profile");
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.2f, 1));
     ImGui::TextWrapped("These change the Story profile you are playing. Once the game saves, the change is permanent "
-                       "and cannot be undone. Copy your save folder first (Help, Saves).");
+                       "and cannot be undone. Copy your save folder first (Logs + Fix, Saves).");
     ImGui::PopStyleColor();
     if (mode == UI_LAUNCHER)
     {
@@ -2714,7 +2802,7 @@ static void page_cheats(UiMode mode)
 static int g_page = 0;
 static bool g_advanced = false, g_select_page = false, g_return_focus = false;
 static std::string g_home_return = "Settings";
-static const char *page_names[] = {"Graphics", "Controls", "Mods", "Songs", "Language & access", "Cheats", "App preferences", "Help"};
+static const char *page_names[] = {"Graphics", "Controls", "Mods", "Songs", "Language & access", "Cheats", "App preferences", "Logs + Fix"};
 static const int k_pages = (int)(sizeof page_names / sizeof page_names[0]);
 static void controls_page()
 {
@@ -2731,7 +2819,11 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
     g_help.clear();
     pcui::setup_poll();
     pcui::save_import_poll();
-    if (pcui::mod_poll()) refresh_packs(true);
+    if (pcui::mod_poll()) {
+        refresh_packs(true);
+        for (auto &entry : g_mod_thumbnails)
+            if (!entry.second.ready) entry.second.version.clear();
+    }
     static bool recovery_attempted = false;
     if (mode == UI_LAUNCHER && pcui::mod_recovery_needed() && !pcui::mod_busy() && !recovery_attempted) {
         recovery_attempted = true; pcui::mod_start("recover");
@@ -2778,7 +2870,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
     if (mode == UI_LAUNCHER) {
         if (ImGui::Button("Check for updates")) pcui::open_path("https://github.com/vyanhursky/DefJamFFNY-recomp/releases/latest");
         ui_target("updates.check");
-        ImGui::TextWrapped("Opens the latest release in your browser. Help provides setup and repair.");
+        ImGui::TextWrapped("Opens the latest release in your browser. Logs + Fix provides setup and repair.");
         ImGui::Separator();
     }
 #endif
@@ -2789,19 +2881,20 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
                                      g_return_focus ? g_home_return.c_str() : nullptr);
         g_return_focus = false;
         result.play = home.play && !pcui::save_import_busy() && !pcui::mod_busy() && !pcui::mod_recovery_needed();
-        if (home.route >= 1 && home.route <= 3)
+        if (home.route != UiHomeRoute::None)
         {
             g_advanced = true;
             ImGui::SetScrollY(0);
-            g_page = home.route == 2 ? 1 : home.route == 3 ? 2 : g_page;
             g_select_page = true;
-            g_home_return = home.route == 2 ? "Configure" : home.route == 3 ? "Mods" : "Settings";
-        }
-        if (home.route == 4) {
-            g_advanced = true; g_page = 7; g_select_page = true; g_home_return = "Help";
-        }
-        if (home.route == 5) {
-            g_advanced = true; ImGui::SetScrollY(0); g_page = 3; g_select_page = true; g_home_return = "Songs";
+            g_home_return = home.target;
+            switch (home.route) {
+            case UiHomeRoute::Controls: g_page = 1; break;
+            case UiHomeRoute::Mods: g_page = 2; break;
+            case UiHomeRoute::Songs: g_page = 3; break;
+            case UiHomeRoute::Cheats: g_page = 5; break;
+            case UiHomeRoute::Logs: g_page = 7; break;
+            default: break;
+            }
         }
     }
     else
@@ -2865,6 +2958,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
                     ImGui::BeginTabItem(page_names[i], nullptr,
                                         g_select_page && requested == i ? ImGuiTabItemFlags_SetSelected : 0);
                 ui_target(page_names[i]);
+                if (i == 7) ui_target("Help");
                 if (active)
                 {
                     g_page = i;
@@ -2920,7 +3014,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
             ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(width - 24, height - 24));
             if (ImGui::BeginPopupModal("Permanent unlocks", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
                 ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::min(420 * scale, width - 80));
-                ImGui::TextWrapped("This can permanently save unlocks to your Story profile. Turning it off will not restore your previous progress. Back up your saves in Help first.");
+                ImGui::TextWrapped("This can permanently save unlocks to your Story profile. Turning it off will not restore your previous progress. Back up your saves in Logs + Fix first.");
                 ImGui::PopTextWrapPos();
                 if (ImGui::Button("Enable permanent unlocks")) { recomp_settings_set("debug", "unlock_all", 1); commit(); ImGui::CloseCurrentPopup(); }
                 ui_target("cheats.unlock_all.confirm");
