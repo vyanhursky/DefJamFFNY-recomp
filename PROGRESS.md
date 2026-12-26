@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.4.0-beta.1: published [prerelease](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1) at `7498d683` with toolkit `446b9ef`. [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates all 16 queued PRs. Windows passed 17/17 regression checks, eight live feature probes and the packaged install, update and Repair. macOS, Linux and player playtests precede stable promotion.
+- v1.4.0-beta.1: published [prerelease](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1) at `7498d683` with toolkit `446b9ef`. [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates the original 16 queued PRs, launcher follow-up #401 and the Hero compatibility fix. Windows passed 17/17 regression checks, eight live feature probes and the packaged install, update and Repair on the beta tree. The integrated candidate passed the full Mac regression 21/21. Linux and player playtests precede stable promotion.
 
 - v1.3.4: [stable/Latest](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.3.4) at `8c6033b5` with toolkit `e9ae7ec`. [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 and fixes the Windows startup movie stalls. D543–D547.
 
@@ -757,6 +757,8 @@ Run-log citations from retired status/planning prose remain protected by
 | D582 | 2026-12-22 | Pin the v1.4.0 toolkit to `446b9ef`. | The two #349 audio commits sit on top of the released v1.3.4 Windows NV2A startup fix. All 12 native Windows audio fixtures passed. |
 | D583 | 2026-12-22 | Preserve the Windows regression evidence across the bundled Python fix in `7498d683`. | The fixed generator compiled an identical header with the installed app's Python. The focused generator checks and real packaged install, Clean Update and Repair replayed the affected path. |
 | D584 | 2026-12-22 | Publish `v1.4.0-beta.1` for playtesting. | The tag built all three app packages. GitHub canceled the tagged macOS runtime job twice before it ran. Release PR CI passed that job on the identical source tree and toolkit. All nine published assets matched GitHub's SHA-256 digests and the app provenance. |
+| D585 | 2026-12-25 | Preserve the restored E3 Hero's native core when another pack enables behavior composition. | The other pack used selection-bound voice and sent Hero through the ordinary cinematic clone path. Hero has no standard cinematic mapping. The fix retains core 141 and speech bank 536 for the shared Battle stats package. |
+| D586 | 2026-12-25 | Include the owner-approved launcher follow-up #401 in v1.4.0 after its checks pass. | The Mac setup CI retry completed all 39 checks. Keep Thunderstore listing metadata in an offline cache. The signed catalogue continues to determine eligible versions and verify downloads. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -845,9 +847,6 @@ Upstream PR submissions still need the owner's separate approval.
 
 > Recent entries only; older entries remain unchanged in the local `docs/worklog/` archive.
 
-- 2026-12-16 15:02 — D534: integrated #365 at `5feb5bc`: Release the Story CAF association after a hero swap. The release PR links to the feature's original checks and records the combined candidate results.
-- 2026-12-16 15:02 — D535: integrated #366 at `f7d504d`: Audit Fighter cache references before retention cleanup. The release PR links to the feature's original checks and records the combined candidate results.
-- 2026-12-16 15:02 — D536: integrated #367 at `dde0deb`: Name the Fighter resource redirect for managed Play. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D537: integrated #368 at `7cb1c76`: Remove the unused port-side PTIMER reader. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D538, D539: integrated #370 at `df33169`: Fix created-fighter portraits and generate 3x Story snapshots. The release PR links to the feature's original checks and records the combined candidate results.
 - 2026-12-16 15:02 — D523–D539: combined all 14 open v1.3.3 PRs from beta.1; D524 pin `05b7e6d`, ten CTest checks in seven toolkit fixtures passed. Initial vblank configure used an incorrect directory name; the `vblank_ack` fixture passed in `toolkit-vblank_ack.log`. The native candidate build and full regression follow.
@@ -861,42 +860,54 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-22 — Windows stock regression passed 17/17 in 49 minutes with four platform skips (`regress-20261222-170054.txt`). The approved Story visual matched (`regress-20261222-170522.txt`). The bundled Python generator fix produced a byte-identical header. Fresh Install, Clean Update from v1.3.4 and warm Repair passed. The latter two operations preserved seven protected files and Repair hit the compiler cache 425/427 times.
 - 2026-12-22 — All eight Windows live probes passed with byte-identical save restoration (`rc-functional-live.json`). Studio fighters bound to their match slots through native selection calls. Direct3D 11 overlay opened and closed through a virtual SDL pad. A populated cache played the expanded Stage library after the initial cold conversion exceeded the smoke test's time budget. The Windows endpoint used stereo fallback while the six-channel capture passed.
 - 2026-12-22 — Published `v1.4.0-beta.1` at 2026-12-23T00:45:32Z. Candidate CI passed 39/39. The tag workflow passed 38 jobs and built all three app packages. Verified all nine release assets against GitHub before publication.
+- 2026-12-25 22:26 — Mac M1 Pro v1.4.0 regression at `8fdbb733` and toolkit `446b9ef` finished 20/21 in 46 minutes. The focused M2 retry brought coverage to 21/21. The first M2 run hit the pre-existing indirect call to `0x81000344` from guest `0x0027EC6E`. Reports `regress-20261225-222611.txt` and `regress-20261225-222623.txt`.
+- 2026-12-25 23:26 — Mac qualification found and fixed E3 Hero activation alongside authored fighters (D585, `ce6b876`). The three-pack cold compile passed on bundled Python. Live matches verified shared-core voice separation and Hero's original speech bank. Integrated #401 at `3f8ef90` (D586). 3,191 unit tests and four affected UI regressions passed. Beta Fresh Install, Clean Update and Repair passed. Update, beta Repair and #401 CI app Repair each preserved 19 files. Local receipts in `logs/macos-rc140/`.
+- 2026-12-26 00:36 — Integrated Mac candidate `3f8ef90` passed 21/21 in 47 minutes (`regress-20261226-002029.txt`), 3,192 unit tests including the slow branding check, and 39/39 hosted jobs. The exact Mac CI app `1ab6407` matched the source tree and passed Fresh Install, Clean Update from v1.3.4 and Repair to Press Start. Update and Repair each preserved 19 files. The native 2v2 Team screen rendered the Studio icon and portrait.
 
 ## 7. Hand-off
 
 ### v1.4.0 candidate
 
-The [release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates 16 milestone PRs on v1.3.4 with toolkit `446b9ef`. Windows passed the full `win-x64-release` regression at `8f993bec` using bundled LLVM-MinGW and ccache. The beta tag points to `7498d683`, which adds an isolated-Python import fix and generates the same Random fighter header. The Windows CI game-free app from that tree passed Fresh Install, Clean Update and Warm Repair. Both installed versions reached Press Start.
+[Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) remains the release train.
+The published beta points to `7498d683`. The integrated tree `3f8ef90` with toolkit `446b9ef`
+passed the full Mac `posix-release` regression 21/21 in 47 minutes on an M1 Pro (macOS 27.2.1,
+arm64), with a disposable Story save fixture. Combat passed 28/28 and Versus 27/27. The replay
+matched all 80 records over 1,800 steps. The four-minute Terrordome check held 60 fps, all three
+boots passed and both 20 ms input modes passed. French menus and English subtitles were reviewed
+from captures. Report `regress-20261226-002029.txt`.
 
-Windows feature qualification passed all eight live probes and the approved Story visual check. All 39 candidate CI jobs passed. The [tagged workflow](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/51204737149) built the three app packages for the [published beta](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1). It canceled the macOS runtime job twice before execution. The passing [candidate CI result](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/51199674586) covers that job on the same tree `469bef90`. All nine app, checksum and provenance assets were verified after uploading the draft. macOS, Linux and player playtests precede stable promotion. Milestone tracking issues #247 and #292 remain open.
+The original `8fdbb733` run passed 20/21 in 46 minutes. M2 hit the earlier Mac startup
+indirect call `0x81000344` from guest `0x0027EC6E` (D441), then matched the loading golden
+on retry and in the integrated run. Reports `regress-20261225-222611.txt` and
+`regress-20261225-222623.txt`.
 
-| PR | Integrated head | Change |
-| --- | --- | --- |
-| [#276](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/276) | `f976a3f7` | Custom clothing packs for the Story fighter (wardrobe and shop items, retail-shaped saves) |
-| [#349](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/349) | `cf73e7ce` | Add Windows 5.1 surround sound |
-| [#369](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/369) | `0aeaa4f8` | Add the experimental Story Mode Randomizer |
-| [#372](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/372) | `78b5efb7` | Import FFNY-Studio fighters and export native Fighter ZIPs |
-| [#375](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/375) | `29d42b5d` | Preserve FFNY-Studio draw layouts through verified appearance loading |
-| [#376](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/376) | `378a3d03` | Add Random fighter selection to Battle |
-| [#377](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/377) | `d656b0f9` | Restore Hero audio with shared Battle stats and global Fighter ZIP textures |
-| [#380](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/380) | `b35351a9` | Split custom menu and stage music with per-track Blazin cues |
-| [#381](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/381) | `5f619590` | Expand custom Beatbox, Stage and Blazin music libraries |
-| [#386](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/386) | `7867e2eb` | Reuse verified fighter catalogs and report appearance budgets and Studio provenance |
-| [#388](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/388) | `83d13894` | Bind custom fighter voices by roster entry while retaining retail combat behavior |
-| [#389](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/389) | `57ee7abd` | Support CAF style combinations and four retail Blazin choices on custom fighters |
-| [#390](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/390) | `ae3f4aa6` | Generate Team selection artwork from Studio portraits |
-| [#391](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/391) | `8622c209` | Explain Studio skin choices and preserve parent gameplay on cosmetic outfits |
-| [#392](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/392) | `d7799366` | Enable compiler caching by default on Windows (#187) |
-| [#393](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/393) | `ccd1840b` | Allow created CPU fighters and CPU vs. CPU in Battle mode |
+`ce6b876` preserves Hero's core 141 when an unrelated authored pack enables behavior compilation
+(D585). The regression test failed before the fix. A bundled-Python cold compile accepted Hero,
+Studio and authored voice together. Live matches verified Studio style and finisher registration,
+distinct voices on the same retail core, and reads of Hero's original bank-536 intro. The
+patched Hero fixture uses the shared Battle stats format from #377.
 
-### v1.3.4 candidate
+The #401 merge tree `3f8ef90` passed 3,191 standard unit tests (129 skips), the separate slow
+branding test, source hygiene and `launcher,overlay,unlockopt,picture` 4/4 in
+`regress-20261225-232141.txt`. The integrated
+[CI run](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/51909530559) passed 39/39. The Mac launcher
+opened both new shortcuts and rendered cached Browse mods cards. All nine catalogue entries
+had cached thumbnails. The integrated CI app's provenance commit `1ab6407` has the same tree
+as `3f8ef90`. The app passed Fresh Install, Clean Update from v1.3.4, Repair and Play to Press Start.
+Clean Update and Repair each preserved 19 protected save/settings files. The app's package digest
+and code signature verified. The published beta passed the same setup flows and the separate
+#401 CI package at `375d801b` passed Repair and both shortcuts.
 
-`release/v1.3.4` integrates #382, #384 and the Windows startup fix on toolkit `e9ae7ec`. The [candidate PR](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) carries the tested source and Windows results. Run the full native `scripts/regress.py` suite with all movies enabled for `m3` and exercise both features on each platform. See the [release notes](docs/releases/v1.3.4.md).
+Other Mac probes covered clothing pack activation in the Crib, randomized Story save/reopen,
+Battle Random, CPU versus CPU and player versus CPU. An assigned saved fighter played as P2 CPU.
+Both Studio outfit modes passed, and the native four-player Choose Teams screen rendered the
+authored Studio icon and portrait. The music fixture admitted 94
+custom menu tracks and 256 Stage tracks, showed 127 Beatbox entries, and resumed the Stage track
+after Blazin'. Local qualification receipts are under `logs/macos-rc140/`.
 
-### v1.3.3 published
-
-Stable/Latest at annotated tag `v1.3.3`, commit `97f2ba6`, toolkit `05b7e6d` on `defjam/release-1.3.3`. Release PR #371 has the tested runtime SHAs and Mac, Windows and Deck receipts. Tagged workflow 49987589113 passed 41/41 and all nine app assets verified. See D540–D542 and `docs/releases/v1.3.3.md`.
-
-v1.4.0 is the next open train. #345 is resolved by the released portrait fix. Keep the remaining review and startup work in #247 and #292 and the retained Deck failures in #98 and #331.
+The Windows beta qualification remains recorded in the PR and D581–D584. Linux and the owner
+and player playtests remain release gates. #395, #396 and #397 have separate candidate branches.
+#247 and #292 remain open. The stable release remains v1.3.4 at `8c6033b5`
+with toolkit `e9ae7ec`.
 
 Decisions are read by number or keyword with `scripts/progress.py decision D<n>` or `decisions --grep TEXT`.
