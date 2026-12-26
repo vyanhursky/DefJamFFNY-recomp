@@ -17,8 +17,8 @@ from fighter_registry import RegistryError, SCHEMA
 from fighter_sod import Database, CHARACTER, name_hash
 
 
-def catalog(menu=False):
-    data, layout = native_fixture(menu=menu)
+def catalog(menu=False, *, hero=False):
+    data, layout = native_fixture(menu=menu, hero=hero)
     data = bytearray(data)
     struct.pack_into('<I', data, 8, 0x86f322ac)
     data = bytes(data)
