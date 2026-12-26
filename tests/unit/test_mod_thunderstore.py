@@ -121,3 +121,75 @@ def test_page_comes_from_any_version_when_none_is_offered(manager, tmp_path):
     manager.view()
     text = (manager.root / 'view.ini').read_text()
     assert 'compatible=0' in text and 'page=https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/p/DefJamRecompiled/Paper_Test/\n' in text
+
+
+def test_refresh_syncs_listing_and_reuses_it_offline(manager, tmp_path, monkeypatch):
+    manager, key = manager
+    _, row = package(tmp_path)
+    download = 'https://thunderstore.io/package/download/DefJamRecompiled/Paper_Test/1.0.0/'
+    row['versions'][0]['archive']['urls'] = [download]
+    signed(manager, key, [row])
+    page = mods.store_page(row)
+    image = mods.STORE_ICONS + 'DefJamRecompiled-Paper_Test-2.0.0.png'
+    versions = [
+        dict(version_number='1.0.0', description='Old description'),
+        dict(version_number='2.0.0', description='Published description', icon=image),
+    ]
+    calls = []
+
+    def fetch(url, size, timeout):
+        calls.append(url)
+        if url == mods.STORE_FEED:
+            return json.dumps([dict(package_url=page, versions=versions)]).encode()
+        assert url == image
+        return icon()
+
+    monkeypatch.setattr(mods, 'fetch_small', fetch)
+    index = manager.trusted()
+    manager.refresh_storefront(index)
+    versions[-1]['description'] = 'Edited description'
+    manager.refresh_storefront(index)
+    assert calls == [mods.STORE_FEED, image, mods.STORE_FEED]
+
+    def offline(*args):
+        raise OSError('offline')
+
+    monkeypatch.setattr(mods, 'fetch_small', offline)
+    manager.refresh_storefront(index)
+    manager.view()
+    text = (manager.root / 'view.ini').read_text()
+    assert 'description=Edited description\n' in text
+    assert 'thumbnail=2.0.0\n' in text
+    assert 'latest=1.0.0\n' in text
+    assert (manager.root / 'thunderstore-thumbnails/paper.rgba').stat().st_size == mods.THUMBNAIL_BYTES
+    assert manager.choose('paper')[1]['archive']['urls'] == [download]
+
+
+@pytest.mark.parametrize('trusted_icon', [False, True])
+def test_storefront_missing_listing_and_bad_icon_fall_back(manager, tmp_path, monkeypatch, trusted_icon):
+    manager, key = manager
+    _, row = package(tmp_path)
+    _, unmatched = package(tmp_path, name='other')
+    row['versions'][0]['archive']['urls'] = [
+        'https://thunderstore.io/package/download/DefJamRecompiled/Paper_Test/1.0.0/',
+    ]
+    signed(manager, key, [row, unmatched])
+    cdn_icon = mods.STORE_ICONS + 'DefJamRecompiled-Paper_Test-1.0.0.png'
+    icon_url = cdn_icon if trusted_icon else 'https://example.invalid/icon.png'
+    feed = [dict(package_url=mods.store_page(row), versions=[
+        dict(version_number='1.0.0', description='Published description', icon=icon_url),
+    ])]
+
+    def fetch(url, size, timeout):
+        if url == mods.STORE_FEED:
+            return json.dumps(feed).encode()
+        assert trusted_icon and url == cdn_icon
+        return icon(128)
+
+    monkeypatch.setattr(mods, 'fetch_small', fetch)
+    manager.refresh_storefront(manager.trusted())
+    manager.view()
+    text = (manager.root / 'view.ini').read_text()
+    assert 'description=Published description\nthumbnail=\n' in text
+    assert 'description=Synthetic fixture\nthumbnail=\n' in text
+    assert not list((manager.root / 'thunderstore-thumbnails').iterdir())

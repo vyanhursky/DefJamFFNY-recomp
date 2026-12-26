@@ -123,6 +123,17 @@ static bool store_page(const std::string &url) {
     }
     return slashes == 2 && empty;
 }
+bool mod_thumbnail_pixels(const ModRow &mod, unsigned char *pixels) {
+    if (mod.thumbnail.empty() || !pack_name(mod.id)) return false;
+    const auto folder = root() / "thunderstore-thumbnails";
+    const auto file = folder / (mod.id + ".rgba");
+    constexpr auto size = mod_thumbnail_side * mod_thumbnail_side * 4;
+    std::error_code error;
+    if (fs::is_symlink(folder, error) || fs::is_symlink(file, error) || !fs::is_regular_file(file, error) ||
+        fs::file_size(file, error) != size) return false;
+    std::ifstream input(file, std::ios::binary);
+    return !!input.read(reinterpret_cast<char *>(pixels), size);
+}
 static void read_view() {
     ModView next;
     auto saved = projection(root() / "view.ini");
@@ -135,7 +146,10 @@ static void read_view() {
             mod.id = row["id"]; mod.name = row["name"]; mod.authors = row["authors"]; mod.description = row["description"];
             mod.installed = row["installed"]; mod.latest = row["latest"]; mod.load_after = row["load_after"]; mod.channel = row["channel"];
             mod.category = row["category"];
-            if (store_page(row["page"])) mod.page = row["page"];
+            if (store_page(row["page"])) {
+                mod.page = row["page"];
+                mod.thumbnail = row["thumbnail"];
+            }
             mod.bytes = strtoull(row["bytes"].c_str(), nullptr, 10);
             mod.compatible = row["compatible"] == "1"; mod.revoked = row["revoked"] == "1"; mod.update = row["update"] == "1";
             if (pack_name(mod.id)) next.catalogue_mods.push_back(mod);
