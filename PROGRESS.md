@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.4.0-beta.1: published [prerelease](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1) at `7498d683` with toolkit `446b9ef`. [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates the original 16 queued PRs, launcher follow-up #401 and the Hero compatibility fix. Windows passed 17/17 regression checks, eight live feature probes and the packaged install, update and Repair on the beta tree. The integrated candidate passed the full Mac regression 21/21. Linux and player playtests precede stable promotion.
+- v1.4.0-beta.1: published [prerelease](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1) at `7498d683` with toolkit `446b9ef`. [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates the original 16 queued PRs, launcher follow-up #401 and the Hero compatibility fix. Windows passed 17/17 and the integrated Mac candidate passed 21/21. Steam Deck passed 20/21 across retries with stock replay #98 open. The fixed Linux CI AppImage passed Fresh Install, Clean Update and Repair. Owner and player playtests remain open.
 
 - v1.3.4: [stable/Latest](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.3.4) at `8c6033b5` with toolkit `e9ae7ec`. [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 and fixes the Windows startup movie stalls. D543–D547.
 
@@ -759,6 +759,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D584 | 2026-12-22 | Publish `v1.4.0-beta.1` for playtesting. | The tag built all three app packages. GitHub canceled the tagged macOS runtime job twice before it ran. Release PR CI passed that job on the identical source tree and toolkit. All nine published assets matched GitHub's SHA-256 digests and the app provenance. |
 | D585 | 2026-12-25 | Preserve the restored E3 Hero's native core when another pack enables behavior composition. | The other pack used selection-bound voice and sent Hero through the ordinary cinematic clone path. Hero has no standard cinematic mapping. The fix retains core 141 and speech bank 536 for the shared Battle stats package. |
 | D586 | 2026-12-25 | Include the owner-approved launcher follow-up #401 in v1.4.0 after its checks pass. | The Mac setup CI retry completed all 39 checks. Keep Thunderstore listing metadata in an offline cache. The signed catalogue continues to determine eligible versions and verify downloads. |
+| D587 | 2026-12-26 | Pass the bundled Linux interpreter explicitly to CMake in `d51d4e6`. | The original CI AppImage reached configure and could not discover Python with host and PATH searches disabled. The fixed AppImage generates the same Battle Random actions as the native build, so the runtime regression evidence carries forward. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -808,7 +809,7 @@ defjam-recomp/
 
 ## 5. Open questions for Vlad
 
-- Run the v1.4.0 beta regression on macOS and Linux and collect owner and player playtest results. Record the qualification in #394 before promoting the release to stable.
+- The Mac and Steam Deck candidate regressions are recorded in #394. The stock Deck replay mismatch (#98) remains open. Collect physical Deck Gaming Mode, owner and player playtest results before deciding on stable promotion.
 
 - v1.3.3 is published (D542). Keep Steam Deck stock replay #98 and the cold-start signature #331 open. Steam Deck Gaming Mode and physical input/audio plus Windows physical pad/audio remain outside the recorded qualification. Follow-up work is tracked in v1.4.0.
 
@@ -863,6 +864,7 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-25 22:26 — Mac M1 Pro v1.4.0 regression at `8fdbb733` and toolkit `446b9ef` finished 20/21 in 46 minutes. The focused M2 retry brought coverage to 21/21. The first M2 run hit the pre-existing indirect call to `0x81000344` from guest `0x0027EC6E`. Reports `regress-20261225-222611.txt` and `regress-20261225-222623.txt`.
 - 2026-12-25 23:26 — Mac qualification found and fixed E3 Hero activation alongside authored fighters (D585, `ce6b876`). The three-pack cold compile passed on bundled Python. Live matches verified shared-core voice separation and Hero's original speech bank. Integrated #401 at `3f8ef90` (D586). 3,191 unit tests and four affected UI regressions passed. Beta Fresh Install, Clean Update and Repair passed. Update, beta Repair and #401 CI app Repair each preserved 19 files. Local receipts in `logs/macos-rc140/`.
 - 2026-12-26 00:36 — Integrated Mac candidate `3f8ef90` passed 21/21 in 47 minutes (`regress-20261226-002029.txt`), 3,192 unit tests including the slow branding check, and 39/39 hosted jobs. The exact Mac CI app `1ab6407` matched the source tree and passed Fresh Install, Clean Update from v1.3.4 and Repair to Press Start. Update and Repair each preserved 19 files. The native 2v2 Team screen rendered the Studio icon and portrait.
+- 2026-12-26 20:25 — D587: Steam Deck OLED native build `ba1cf1f` with toolkit `446b9ef` passed 20/21 across retries. Stock replay remains 79/80 (#98). The fixed Linux AppImage passed Fresh Install, Clean Update and Repair to Press Start. Update preserved nine protected files and Repair preserved 15. Native report `regress-20261226-195128.txt` and packaged receipts in `logs/packaged/`.
 
 ## 7. Hand-off
 
@@ -905,8 +907,16 @@ authored Studio icon and portrait. The music fixture admitted 94
 custom menu tracks and 256 Stage tracks, showed 127 Beatbox entries, and resumed the Stage track
 after Blazin'. Local qualification receipts are under `logs/macos-rc140/`.
 
-The Windows beta qualification remains recorded in the PR and D581–D584. Linux and the owner
-and player playtests remain release gates. #395, #396 and #397 have separate candidate branches.
+The Steam Deck OLED ran the native `posix-release` build at `ba1cf1f` with toolkit `446b9ef` on
+SteamOS 3.9.10. The full run passed 19/21. The unit retries brought coverage to 20/21, with stock
+replay #98 still open at 79/80 (`regress-20261226-195128.txt`). Both rapid paired-input modes
+passed. The original Linux setup failed to locate Python at CMake configure. The fix
+`d51d4e6` passed the bundled interpreter to the build (D587). The fixed CI AppImage at `db05e01`
+matched its source tree and passed Fresh Install, Clean Update from v1.3.4, and Repair, all to
+Press Start through SDL3 and PipeWire. Update and Repair preserved nine and 15 files respectively.
+
+The Windows beta qualification remains recorded in the PR and D581–D584. Physical Gaming Mode
+and owner and player playtests remain open. #395, #396 and #397 have separate candidate branches.
 #247 and #292 remain open. The stable release remains v1.3.4 at `8c6033b5`
 with toolkit `e9ae7ec`.
 
