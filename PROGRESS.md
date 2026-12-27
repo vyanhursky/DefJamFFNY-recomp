@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.4.0-beta.1: published [prerelease](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1) at `7498d683` with toolkit `446b9ef`. [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) integrates the original 16 queued PRs, launcher follow-up #401 and the Hero compatibility fix. Windows passed 17/17 and the integrated Mac candidate passed 21/21. Steam Deck passed 20/21 across retries with stock replay #98 open. The fixed Linux CI AppImage passed Fresh Install, Clean Update and Repair. Owner and player playtests remain open.
+- v1.4.0 RC integrates #395 and #396 with the tested launcher and Hero changes in [release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) on toolkit `446b9ef`. #397 moves to v1.4.1. The remaining platform work is targeted retesting on the latest RC. The published [v1.4.0-beta.1 prerelease](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0-beta.1) is at `7498d683`.
 
 - v1.3.4: [stable/Latest](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.3.4) at `8c6033b5` with toolkit `e9ae7ec`. [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 and fixes the Windows startup movie stalls. D543–D547.
 
@@ -760,6 +760,12 @@ Run-log citations from retired status/planning prose remain protected by
 | D585 | 2026-12-25 | Preserve the restored E3 Hero's native core when another pack enables behavior composition. | The other pack used selection-bound voice and sent Hero through the ordinary cinematic clone path. Hero has no standard cinematic mapping. The fix retains core 141 and speech bank 536 for the shared Battle stats package. |
 | D586 | 2026-12-25 | Include the owner-approved launcher follow-up #401 in v1.4.0 after its checks pass. | The Mac setup CI retry completed all 39 checks. Keep Thunderstore listing metadata in an offline cache. The signed catalogue continues to determine eligible versions and verify downloads. |
 | D587 | 2026-12-26 | Pass the bundled Linux interpreter explicitly to CMake in `d51d4e6`. | The original CI AppImage reached configure and could not discover Python with host and PATH searches disabled. The fixed AppImage generates the same Battle Random actions as the native build, so the runtime regression evidence carries forward. |
+| D588 | 2026-12-27 | Apply the authored Story encounter attributes to randomized CPU fighters (#395). | The native profile provides the intended attributes and progression for that encounter and difficulty. Randomized fighters retain their moves and AI behavior. |
+| D589 | 2026-12-27 | Enable native Story difficulty scaling by default (#395). | The launcher setting applies at match setup to existing and new randomized campaigns. |
+| D590 | 2026-12-27 | Retain one locally verified Studio compatibility conversion per install (#396). | Install reuses the ZIP when the inputs match and falls back to conversion when the inputs or cached ZIP change. |
+| D591 | 2026-12-27 | Refresh the active fighter manifest only when the active set changes (#396). | Installing, replacing or removing an inactive pack preserves the current roster configuration. |
+| D592 | 2026-12-27 | Check managed fighter receipts and resources in one traversal (#396). | The cache path keeps file and resource checks and the native semantic validator. |
+| D593 | 2026-12-27 | Integrate #395 and #396 into #394, move #397 to v1.4.1, and qualify the RC with targeted checks. | Owner approved this scope on 2026-12-27. The Mac and Linux full reports remain evidence for their tested revisions. The follow-up checks cover the changed Story and fighter paths on the merged RC. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -865,10 +871,13 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-25 23:26 — Mac qualification found and fixed E3 Hero activation alongside authored fighters (D585, `ce6b876`). The three-pack cold compile passed on bundled Python. Live matches verified shared-core voice separation and Hero's original speech bank. Integrated #401 at `3f8ef90` (D586). 3,191 unit tests and four affected UI regressions passed. Beta Fresh Install, Clean Update and Repair passed. Update, beta Repair and #401 CI app Repair each preserved 19 files. Local receipts in `logs/macos-rc140/`.
 - 2026-12-26 00:36 — Integrated Mac candidate `3f8ef90` passed 21/21 in 47 minutes (`regress-20261226-002029.txt`), 3,192 unit tests including the slow branding check, and 39/39 hosted jobs. The exact Mac CI app `1ab6407` matched the source tree and passed Fresh Install, Clean Update from v1.3.4 and Repair to Press Start. Update and Repair each preserved 19 files. The native 2v2 Team screen rendered the Studio icon and portrait.
 - 2026-12-26 20:25 — D587: Steam Deck OLED native build `ba1cf1f` with toolkit `446b9ef` passed 20/21 across retries. Stock replay remains 79/80 (#98). The fixed Linux AppImage passed Fresh Install, Clean Update and Repair to Press Start. Update preserved nine protected files and Repair preserved 15. Native report `regress-20261226-195128.txt` and packaged receipts in `logs/packaged/`.
+- 2026-12-27 — Integrated #395 at `508987dd` and #396 at `a199d5c7` with toolkit `446b9ef`. The Windows `win-x64-release` build passed fingerprint verification. The focused suite passed 208 with nine skips and the source audit passed with zero violations. Targeted live results are recorded on #394.
 
 ## 7. Hand-off
 
 ### v1.4.0 candidate
+
+[Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) now includes #395 and #396. The integrated runtime is `a199d5c7`, with toolkit `446b9ef`. Windows rebuilt with bundled LLVM-MinGW and ccache using the `win-x64-release` preset. The verified executable SHA-256 is `55872c0517afcc07c34e4a1b70db351c1f1445befaced0714fd1ff9784a7e483`. Focused artifacts in the Windows worktree are `logs/ga-targeted-build.txt` and `logs/ga-targeted-unit.txt`. Use the targeted steps on #394 to verify the same seeded Story bout with scaling on and off, and the checked Studio import and verified roster launch paths on macOS and Linux. The earlier full reports remain tied to the revisions below.
 
 [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) remains the release train.
 The published beta points to `7498d683`. The integrated tree `3f8ef90` with toolkit `446b9ef`
@@ -916,7 +925,7 @@ matched its source tree and passed Fresh Install, Clean Update from v1.3.4, and 
 Press Start through SDL3 and PipeWire. Update and Repair preserved nine and 15 files respectively.
 
 The Windows beta qualification remains recorded in the PR and D581–D584. Physical Gaming Mode
-and owner and player playtests remain open. #395, #396 and #397 have separate candidate branches.
+and owner and player playtests remain open. The toolkit backport #397 is queued for v1.4.1.
 #247 and #292 remain open. The stable release remains v1.3.4 at `8c6033b5`
 with toolkit `e9ae7ec`.
 
