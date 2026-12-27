@@ -21,7 +21,12 @@
 #include <unistd.h>
 #endif
 
+extern void sub_000BE760(void);
 extern void sub_000BE760_gen(void);
+extern void sub_0002B220(void);
+extern void sub_0002B4A0(void);
+extern void sub_0002B750(void);
+extern void sub_0002B9F0(void);
 
 #define GAME_DATA (0x002FB148u + 0x18u * 4)
 #define SAVE_PATH "\\Device\\Harddisk0\\Partition1\\UDATA\\45410049"
@@ -42,6 +47,7 @@ static FighterStoryEntry s_live[FIGHTER_STORY_ROSTER_MAX];
 static unsigned s_live_count;
 static uint32_t s_database, s_slots_before_create, s_created_slots;
 static uint32_t s_loading_ids[4], s_loading_mask;
+static uint32_t s_authored_ai[4];
 static uint32_t s_result_cpu_mask;
 static int s_results_visible;
 
@@ -393,6 +399,18 @@ static uint32_t match_record(uint32_t database, uint32_t handle)
     return type == 0xC298D492u ? row : 0;
 }
 
+static uint32_t authored_core(uint32_t database, uint32_t handle)
+{
+    uint32_t stack = g_esp;
+    g_esp -= 12;
+    const uint32_t args[] = {g_esp, handle, 0};
+    guest_call(sub_000BE760, database, 3, args);
+    uint32_t row = MEM32(g_esp), type = MEM32(g_esp + 8);
+    g_esp = stack;
+    /* Character SOD records store the same one-based CoreID used by 20270. */
+    return row && type == 0x4CE5B1B2u ? MEM32(row + 0x28) : 0;
+}
+
 static uint32_t match_key(uint32_t database, uint32_t row)
 {
     if (!row || MEM32(row) >= MEM32(database + 0x44))
@@ -488,11 +506,74 @@ uint32_t defjam_story_randomizer_loading_identity(uint32_t key)
     return s_loading_ids[slot];
 }
 
+static int ai_xml_tag(uint32_t xml, uint32_t tag, uint32_t relative)
+{
+    const uint32_t args[] = {tag, relative};
+    return (guest_call(sub_0002B9F0, xml, 2, args) & 0xFF) == 1;
+}
+
+void defjam_story_randomizer_ai_stats(uint32_t owner, uint32_t end_of_rows, uint32_t difficulty)
+{
+    if (!s_loading_mask || !s_story.active)
+        return;
+    /* The native AI owner has four inline records. Each holds three rows of
+     * six combat attributes before the separate AI difficulty field. */
+    enum { AI_RECORD_SIZE = 0x890, ATTRIBUTES_END = 4 + 0x7CC, TIERS = 3, STATS = 6 };
+    uint32_t record_offset = end_of_rows - owner - ATTRIBUTES_END;
+    unsigned slot = record_offset / AI_RECORD_SIZE;
+    if (record_offset % AI_RECORD_SIZE || slot >= 4 || !s_authored_ai[slot] ||
+        !(s_loading_mask & (1u << slot)) || !MEM32(0x3B9088u + slot * 4))
+        return;
+    uint32_t game_data = MEM32(GAME_DATA);
+    if (!game_data || MEM32(game_data + 0x344))
+        return;
+
+    /* Load the authored profile with the game's archive/XML reader. The
+     * separate parser leaves the randomized fighter's AI parser and data live. */
+    uint32_t stack = g_esp;
+    uint32_t xml = g_esp -= 0xC0, path = xml + 0x30, attribute = path + 0x80;
+    memset((void *)XBOX_PTR(xml), 0, 0x30);
+    MEM32(xml) = 0x0028C694u; /* Native XML reader vtable. */
+    MEM32(xml + 4) = 0x100;
+    const uint32_t file[] = {path};
+    snprintf((char *)XBOX_PTR(path), 0x80, "assets/ai/ai.viv|assets/ai/cha%05" PRIu32 ".xml",
+             s_authored_ai[slot]);
+    int loaded = (guest_call(sub_0002B4A0, xml, 1, file) & 0xFF) == 1;
+    int fallback = !loaded;
+    if (fallback) {
+        guest_call(sub_0002B220, xml, 0, NULL);
+        strcpy((char *)XBOX_PTR(path), "assets/ai/ai.viv|assets/ai/char0001.xml");
+        loaded = (guest_call(sub_0002B4A0, xml, 1, file) & 0xFF) == 1;
+    }
+
+    uint32_t stats[TIERS][STATS];
+    for (unsigned row = 0; loaded && row < TIERS; ++row) {
+        snprintf((char *)XBOX_PTR(attribute), 16, "attribute%u", row);
+        loaded = ai_xml_tag(xml, 0x002ADF28u, 0) && /* artficial_intelligence */
+                 ai_xml_tag(xml, 0x002ADF18u, 1) && /* Attribute_list */
+                 ai_xml_tag(xml, difficulty, 1) && ai_xml_tag(xml, attribute, 1);
+        for (unsigned stat = 0; loaded && stat < STATS; ++stat) {
+            loaded = ai_xml_tag(xml, MEM32(0x002E2FD4u + stat * 4), 1);
+            if (loaded)
+                stats[row][stat] = guest_call(sub_0002B750, xml, 0, NULL);
+        }
+    }
+    guest_call(sub_0002B220, xml, 0, NULL);
+    if (loaded) {
+        memcpy((void *)XBOX_PTR(end_of_rows - sizeof(stats)), stats, sizeof(stats));
+        fprintf(stderr, "[STORY-RANDOMIZER] native scaling slot=%u authored AI=%" PRIu32 " fallback=%d\n",
+                slot, s_authored_ai[slot], fallback);
+    }
+    g_esp = stack;
+}
+
 uint32_t defjam_story_randomizer_apply(uint32_t game_data, uint32_t module,
-                                      uint32_t fighters, uint32_t cpu_mask, uint32_t original[4])
+                                      uint32_t fighters, uint32_t cpu_mask, uint32_t variants,
+                                      uint32_t original[4])
 {
     s_loading_mask = 0;
     s_result_cpu_mask = 0;
+    memset(s_authored_ai, 0, sizeof(s_authored_ai));
     hide_result_opponents();
     if (!s_story.active || !module || MEM32(game_data + 0x344) != 0 ||
         MEM32(module + 0xC) != 1 || !eligible(MEM32(module + 0x24), MEM32(game_data + 0xB4)))
@@ -506,10 +587,18 @@ uint32_t defjam_story_randomizer_apply(uint32_t game_data, uint32_t module,
 
     const FighterStoryEntry *chosen[4] = {0};
     assignments(database, match, cpu_mask, original, chosen);
+    int native_scaling = recomp_settings_get("cheats", "story_randomizer_native_scaling", 1);
     for (unsigned slot = 0; slot < 4; ++slot) {
         const FighterStoryEntry *entry = chosen[slot];
         if (!entry)
             continue;
+        if (native_scaling) {
+            uint32_t core = authored_core(database, original[slot]);
+            /* The native Story profile key combines the one-based core and
+             * the authored outfit variant before the randomizer clears it. */
+            if (core && core <= 86)
+                s_authored_ai[slot] = core + 1000u * MEM8(variants + slot);
+        }
         defjam_fighter_story_select(slot);
         MEM32(fighters + 4 * slot) = entry->handle;
         s_loading_ids[slot] = defjam_fighter_caf_presentation(slot, entry->selection);
