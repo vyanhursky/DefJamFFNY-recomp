@@ -20,6 +20,13 @@ extern "C" {
  * re-decoded dozens of textures every two seconds in a fight on the Steam Deck. */
 #define PC_TEXTURE_CACHE_MB 2048
 
+enum PcFrameRate {
+    PC_FRAME_RATE_60 = 0,
+    PC_FRAME_RATE_90,
+    PC_FRAME_RATE_120,
+    PC_FRAME_RATE_UNCAPPED,
+};
+
 /* Fill `out` with every setting, in the order the file is written. Returns the count. */
 size_t pc_settings_catalog(RecompSetting *out, size_t max);
 
