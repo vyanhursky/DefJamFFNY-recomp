@@ -2,7 +2,8 @@
 import hashlib
 from pathlib import Path
 
-from mods import check, ordinary_path, safe_relative, file_lock, ALLOWED, MAX_FILES
+from mods import check, ordinary_path, safe_relative, file_lock, sha, ALLOWED, MAX_FILES
+from safe_fs import ordinary_files
 from fighter_build import document, compile_inputs, retail_catalog, write_preview
 from fighter_registry import validate_pack
 from fighter_presentation import prepare_portraits, prepare_language_screens
@@ -27,7 +28,7 @@ def descriptors(value):
             yield from descriptors(item)
 
 
-def inventory(folder):
+def inventory(folder, *, installed=None):
     """Only declared, hash-checked resource data and bounded README/LICENSE text."""
     folder = ordinary_path(folder)
     manifest, _ = document(ordinary_path(folder / MANIFEST))
@@ -66,10 +67,7 @@ def inventory(folder):
             hashes[name] = spec['sha256']
             expected.add(name)
     used, actual, folded = 0, set(), set()
-    for path in folder.rglob('*'):
-        ordinary_path(path)
-        if path.is_dir():
-            continue
+    for path, info in ordinary_files(folder):
         name = path.relative_to(folder).as_posix()
         safe_relative(name)
         check(name.casefold() not in folded, 'Case-colliding fighter package file: ' + name)
@@ -78,15 +76,22 @@ def inventory(folder):
               'Unsupported fighter package file name or population: ' + name)
         documentation = '/' not in name and name.lower() in ('readme.md', 'readme.txt', 'license.md', 'license.txt')
         check(name in expected or documentation, 'Undeclared fighter package file: ' + name)
-        size = path.stat().st_size
+        size = info.st_size
         used += size
         check(0 < size <= (1024**2 if documentation else MAX_FILE) and used <= MAX_PACK, 'Fighter package exceeds byte budget')
-        if name in hashes:
-            check(hashlib.sha256(path.read_bytes()).hexdigest() == hashes[name], 'Fighter resource hash mismatch: ' + name)
+        if name in hashes or installed is not None:
+            digest = sha(path)
+            if installed is not None:
+                check(installed['files'].get(name) == digest,
+                      'Fighter pack changed or is missing; restore or disable it: ' + folder.name)
+            if name in hashes:
+                check(digest == hashes[name], 'Fighter resource hash mismatch: ' + name)
         if documentation:
             path.read_text(encoding='utf-8')
         actual.add(name)
     check(expected <= actual, 'Fighter package is missing a declared resource')
+    if installed is not None:
+        check(actual == installed['files'].keys(), 'Fighter pack changed or is missing; restore or disable it: ' + folder.name)
     return manifest
 
 
@@ -112,14 +117,17 @@ def build(manager, state, *, ids=None, replacements=None, language=None):
     language = manager.input_path(language) if language else None
     replacements = replacements or {}
     paths, packs, sources = [], [], {}
+    manager.progress('Checking Fighter package files')
     for identifier in sorted(ids):
+        manager.cancelled()
         folder = replacements.get(identifier, manager.mods / identifier)
         saved = state['installed'].get(identifier)
         check(identifier in replacements or saved and CAPABILITY in saved['capabilities'],
               'Install the fighter pack before enabling it: ' + identifier)
-        if identifier not in replacements:
-            check(manager.unchanged(folder, saved), 'Fighter pack changed or is missing; restore or disable it: ' + identifier)
-        pack = inventory(folder)
+        installed = saved if identifier not in replacements else None
+        if installed is not None:
+            check((folder / MANIFEST).is_file(), 'Fighter pack changed or is missing; restore or disable it: ' + identifier)
+        pack = inventory(folder, installed=installed)
         check(pack['id'] == identifier, 'Fighter manifest identity differs from its installed folder')
         paths.append(folder / MANIFEST); packs.append(pack)
         # Installed hashes were freshly checked above, never trusted by mtime.
@@ -141,8 +149,9 @@ def build(manager, state, *, ids=None, replacements=None, language=None):
     from fighter_cache import VerifiedCache, request
     with file_lock(manager.root / 'fighter-cache.lock'):
         verified = VerifiedCache(manager.root)
+        manager.progress('Checking original Fighter inputs')
         key = request(manager.game, sources, packs, ledger, language, composed)
-        cached = verified.read(key, snapshot['sha256'], ledger)
+        cached = verified.read(key, snapshot['sha256'], ledger, progress=manager.progress)
         if cached is not None:
             manager.progress('Reusing verified Fighter cache')
             return (*cached, composed)

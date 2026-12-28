@@ -30,6 +30,8 @@ confidence labels and disproved hypotheses remain distinct from measured facts.
 
 ## Fighter Mod Support
 
+- [Fight for NY moveset atlas](moveset-atlas/research.md) — Xbox fighter inputs, move and animation bindings, combo routes, Story style combinations, and hybrid donor comparisons.
+
 - [Fighter cache retention audit](fighter-cache-retention-audit.md) — active and prior reference boundaries, authenticated receipts and the Mac inventory for #247.
 
 - [Retail Story HD compositor](story-caf-hd-compositor.md) — source-layer identity, palette and injury composition, native material alpha, bounded host ownership and fail-closed native replay checks.
@@ -127,6 +129,7 @@ confidence labels and disproved hypotheses remain distinct from measured facts.
 
 ## Game state, saves and determinism
 
+- [Retail Story fight stats](story-fight-stats.md) — all 95 match definitions, their fixed and drawn opponents, and the CPU stat rows on Easy, Normal, and Hard.
 - [Simulation tick of Def Jam: Fight for NY (static read of the lifted code)](simulation-tick.md)
 - [Fighter record fields for the test harness](fighter-record-fields.md)
 - [Match-end state in Def Jam: Fight for NY (read-only RE notes)](match-end-state.md)

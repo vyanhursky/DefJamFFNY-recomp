@@ -23,7 +23,7 @@ FIELDS = {'BodySize': (1, 4), 'Charisma': (2, 2), 'CheckIndex': (3, 2), 'Cost': 
           'Thumb': (23, 1), 'Toughness': (25, 2), 'Tier': (24, 6)}
 
 
-def native_fixture(menu=False):
+def native_fixture(menu=False, *, hero=False):
     image = bytearray(24)
 
     def emit(data):
@@ -50,7 +50,8 @@ def native_fixture(menu=False):
     keys = sorted(schema)
     schema_at = index(int.from_bytes(b'SKMA', 'little'), keys, [schema[k] for k in keys], 2)
     data_at = emit(words([int.from_bytes(b'DATA', 'little'), 1, 1, character, 0]))
-    symbol_names = [None, 'Test Alpha', 'Test Beta', 'SyntheticEntity', 'SyntheticModel', 'SyntheticImage']
+    second_fighter = 'E3 Hero' if hero else 'Test Beta'
+    symbol_names = [None, 'Test Alpha', second_fighter, 'SyntheticEntity', 'SyntheticModel', 'SyntheticImage']
     record_offsets = []
     for name_index in (1, 2):
         row = [0] * 26
@@ -59,7 +60,7 @@ def native_fixture(menu=False):
             row[position] = (name_index if name == 'DisplayName' else 3 if name == 'Entity' else
                              4 if name == 'Model' else 5 if name in ('Shadow', 'Thumb') else 25)
         row[8] = name_index
-        row[10] = 100 + name_index
+        row[10] = 141 if hero and name_index == 2 else 100 + name_index
         row[24] = 1
         if menu: row[16:19] = [21, 22, 1]
         record_offsets.append(emit(words(row)))

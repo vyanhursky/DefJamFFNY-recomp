@@ -11,12 +11,12 @@ from fighter_assets import unpack, MAX_ASSET
 from fighter_build import document, retail_catalog
 from fighter_appearance import Appearance, verified_catalog
 from fighter_elf import Model, ModelError
-from fighter_registry import BATTLE_BARS as BARS, BATTLE_STATS as STATS, slug
+from fighter_registry import BATTLE_BARS as BARS, BATTLE_STATS as STATS, fingerprint, slug
 from fighter_xsh import Textures
 from fighter_voice import presentation_stream
 from fighter_voice_bank import VoiceBankTemplate
 from fighter_voice_r2 import canonical_r2
-from mods import check, ordinary_path, safe_relative
+from mods import MAX_ARCHIVE as MAX_ZIP, check, ordinary_path, safe_relative, sha as file_sha
 
 PARTS = {'model': '.o', 'textures': '.xsh', 'face': '_F.o'}
 VOICE_EVENTS = {
@@ -28,6 +28,36 @@ VOICE_EVENTS = {
 
 class VoiceNeedsFallback(ValueError):
     """Valid Studio voice layout that the native Fighter voice schema cannot express."""
+
+
+def preview_key(manager, source, state, standalone):
+    from fighter_cache import compiler_identity, inventory, original_hashes
+    from fighter_packages import enabled
+
+    try:
+        files = inventory(source)
+    except (OSError, ValueError):
+        # Extra folders can make a source unsuitable for retention while the
+        # normal converter can still accept its declared inputs.
+        return None
+    selection = {name: state['installed'][name]['files'] for name in sorted(enabled(state))}
+    language = manager.input_path(manager.language) if manager.language else None
+    return fingerprint({'schema': 'studio-preview-1', 'standalone': standalone, 'runtime': manager.runtime,
+                        'source': files, 'roster': selection, 'language': inventory(language) if language else None,
+                        'compiler': compiler_identity(), 'originals': original_hashes(manager.game)})
+
+
+def staged_preview(cache, archive, receipt, key, donor_fallback):
+    try:
+        saved = cache.read_receipt(receipt)
+        if saved['key'] != key or (saved['provenance']['substitutions'] and not donor_fallback):
+            return None
+        if archive.stat().st_size <= MAX_ZIP and file_sha(archive) == saved['archive_sha256']:
+            return saved['provenance']
+    except (OSError, ValueError, KeyError, TypeError):
+        # An unavailable or changed preview is recreated by the normal path.
+        pass
+    return None
 
 
 def sha(data):

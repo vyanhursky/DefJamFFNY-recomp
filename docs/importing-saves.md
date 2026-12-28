@@ -1,6 +1,6 @@
 # Import Xbox and PS2 saves
 
-Open the game launcher and select **Help → Saves → Import saves…**. It imports
+Open the game launcher and select **Logs + Fix → Saves → Import saves…**. It imports
 Story profiles from Xbox or PS2 into the installation you are using, without a
 terminal, source checkout or separate Python installation. Save import is available
 since **v1.2.3**; earlier releases do not have this button.
@@ -13,7 +13,7 @@ files are for Recomp, not an original console.
 
 1. Close the game and the emulator that is using the source save. Open the
    launcher, staying on its settings screen before **Play**.
-2. In **Help**, find **Saves** and select **Import saves…**.
+2. In **Logs + Fix**, find **Saves** and select **Import saves…**.
 3. Use **Choose file…** for a save export or ZIP, or **Choose folder…** for an
    extracted save folder. You can also paste a path. The importer detects the
    platform; no Xbox/PS2 selection is needed.
@@ -76,7 +76,7 @@ These rules are the same for Xbox and PS2 sources.
 
 Every replacement moves the whole previous profile folder into a unique
 `save/import-backup-…/<profile folder>/`. The completion message shows the
-backup's location. **Help → Saves → Open** opens the save folder. To undo an
+backup's location. **Logs + Fix → Saves → Open** opens the save folder. To undo an
 import, close the game, move the imported profile folder out of
 `save/UserData/45410049/`, and copy its backup folder back into that directory.
 New imports do not need a backup because they replace nothing. A failed batch

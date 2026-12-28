@@ -10,6 +10,7 @@ import configparser
 from contextlib import contextmanager
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -49,7 +50,12 @@ STOREFRONT_REQUIRED = ('manifest.json', 'README.md', 'icon.png')
 # The Mods page links a mod to its Thunderstore listing. The link is rebuilt from
 # a strictly matched download URL, never taken from the catalogue as text.
 COMMUNITY = 'https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/'
+STORE_FEED = COMMUNITY + 'api/v1/package/'
+STORE_ICONS = 'https://ccdn.thunderstore.io/live/repository/icons/'
+THUMBNAIL_SIDE = 128  # Fixed RGBA format consumed by pc_mods.cpp.
+THUMBNAIL_BYTES = THUMBNAIL_SIDE ** 2 * 4
 STORE_DOWNLOAD = re.compile(r'https://thunderstore\.io/package/download/([A-Za-z0-9_]{1,128})/([A-Za-z0-9_]{1,128})/\d+\.\d+\.\d+/')
+STORE_VERSION = re.compile(r'[0-9]{1,10}\.[0-9]{1,10}\.[0-9]{1,10}')
 
 
 def store_page(mod, preferred=None):
@@ -484,6 +490,19 @@ def fetch_small(url, limit, timeout=20):
         return data
 
 
+def fetch_thumbnail(url, timeout):
+    from PIL import Image
+
+    raw = fetch_small(url, STOREFRONT_FILES['icon.png'], timeout)
+    try:
+        with Image.open(io.BytesIO(raw), formats=['PNG']) as image:
+            if image.size == (256, 256):
+                return image.convert('RGBA').resize((THUMBNAIL_SIDE, THUMBNAIL_SIDE), Image.Resampling.LANCZOS).tobytes()
+    except Image.DecompressionBombError:
+        pass
+    return None
+
+
 def semver(value):
     match = contract.version(value.removeprefix('v'))
     pre = match[4]
@@ -580,14 +599,81 @@ class Manager:
     def refresh(self, url=CATALOGUE_URL, timeout=20):
         check(self.keys, 'Catalogue signing key has not been provisioned; local mods still work')
         self.progress('Checking project catalogue')
-        raw = fetch_small(url, MAX_INDEX, timeout)
-        signature = fetch_small(url + '.sig', 64, timeout)
+        try:
+            raw = fetch_small(url, MAX_INDEX, timeout)
+            signature = fetch_small(url + '.sig', 64, timeout)
+        except (urllib.error.URLError, TimeoutError) as error:
+            raise ModError('Could not reach the catalogue. Check your connection and try again.') from error
         previous = read_json(self.root / 'catalogue.json', {})
         index = verify_index(raw, signature, self.keys, previous.get('revision', 0), previous.get('sha256'), fresh=True)
         atomic_json(self.root / 'catalogue.json', dict(raw=base64.b64encode(raw).decode(),
                     signature=base64.b64encode(signature).decode(), revision=index['revision'],
                     sha256=hashlib.sha256(raw).hexdigest(), fetched=dt.datetime.now(dt.timezone.utc).isoformat()))
         self.progress('Catalogue verified and refreshed')
+        return index
+
+    def cached_storefront(self):
+        try:
+            saved = read_json(self.root / 'thunderstore.json', {})
+            if isinstance(saved, dict):
+                return {key: row for key, row in saved.items() if isinstance(row, dict)}
+        except (ValueError, OSError):
+            pass
+        return {}
+
+    def refresh_storefront(self, index):
+        """Cache public listing artwork and copy for packages in the verified catalogue."""
+        pages = {mod['id']: store_page(mod) for mod in index['mods']}
+        pages = {identifier: page for identifier, page in pages.items() if page}
+        if not pages:
+            return
+        try:
+            feed = json.loads(fetch_small(STORE_FEED, MAX_INDEX, CHECK_TIMEOUT))
+            if not isinstance(feed, list):
+                return
+            wanted = set(pages.values())
+            packages = {row['package_url']: row for row in feed if isinstance(row, dict)
+                        and isinstance(row.get('package_url'), str) and row['package_url'] in wanted}
+            thumbnails = safe_dir(self.root / 'thunderstore-thumbnails')
+            cached = self.cached_storefront()
+            current = {}
+            deadline = time.monotonic() + 8
+            for identifier, page in pages.items():
+                self.cancelled()
+                versions = packages.get(page, {}).get('versions')
+                if not isinstance(versions, list):
+                    continue
+                versions = [version for version in versions if isinstance(version, dict)
+                            and isinstance(version.get('version_number'), str)
+                            and STORE_VERSION.fullmatch(version['version_number'])]
+                if not versions:
+                    continue
+                latest = max(versions, key=lambda version: tuple(map(int, version['version_number'].split('.'))))
+                description = latest.get('description')
+                row = {'page': page, 'description': description[:250] if isinstance(description, str) else ''}
+                previous = cached.get(identifier, {})
+                target = thumbnails / (identifier + '.rgba')
+                if (previous.get('page') == page and isinstance(previous.get('thumbnail'), str)
+                        and STORE_VERSION.fullmatch(previous['thumbnail'])
+                        and not linked(target) and target.is_file() and target.stat().st_size == THUMBNAIL_BYTES):
+                    row['thumbnail'] = previous['thumbnail']
+                version = latest['version_number']
+                package = page.removeprefix(COMMUNITY + 'p/').rstrip('/').replace('/', '-')
+                icon = f'{STORE_ICONS}{package}-{version}.png'
+                remaining = deadline - time.monotonic()
+                if latest.get('icon') == icon and row.get('thumbnail') != version and remaining > 0:
+                    try:
+                        pixels = fetch_thumbnail(icon, min(CHECK_TIMEOUT, remaining))
+                        if pixels is not None:
+                            atomic_bytes(target, pixels)
+                            row['thumbnail'] = version
+                    except (ValueError, OSError, ImportError, SyntaxError):
+                        pass
+                current[identifier] = row
+            atomic_json(self.root / 'thunderstore.json', current)
+        except (ValueError, OSError):
+            # A stale or unavailable listing never affects the verified catalogue.
+            pass
 
     def catalogue_age(self):
         """Seconds since the cached catalogue was fetched, or None when that is unknown."""
@@ -695,8 +781,7 @@ class Manager:
         state = self.state()
         if new and self.unchanged(target, new):
             state['installed'][journal['id']] = new
-            if 'fighters-v1' in (new or {}).get('capabilities', []) \
-                    or 'fighters-v1' in (old or {}).get('capabilities', []):
+            if journal['id'] in state.get('fighters', []) and 'fighters-v1' in new.get('capabilities', []):
                 self.fighters_changed = True
         elif old and self.unchanged(target, old):
             state['installed'][journal['id']] = old
@@ -728,7 +813,6 @@ class Manager:
             if 'fighters-v1' in (new or {}).get('capabilities', []) or 'fighters-v1' in (old or {}).get('capabilities', []):
                 from fighter_packages import candidate
                 candidate(self, state, mod_id, stage, new)
-                self.fighters_changed = True
             if mod_id in state.get('clothing', []):
                 self.clothing_changed = True
                 if (new or {}).get('category') != 'clothing':
@@ -750,6 +834,7 @@ class Manager:
                 state['installed'].pop(mod_id, None)
             # Refuse a receipt the bounded reader could not reopen, before any
             # pack moves. The journal's own bound is checked by atomic_json.
+            self.cancelled()
             json_bytes(state)
             atomic_json(self.root / 'journal.json', dict(id=mod_id, old=old, new=new))
             if backup.exists():
@@ -765,6 +850,8 @@ class Manager:
             atomic_json(self.root / 'state.json', state)
             (self.root / 'journal.json').unlink()
             sync_directory(self.root)
+            if mod_id in state.get('fighters', []):
+                self.fighters_changed = True
             if new is None and backup.exists():
                 shutil.rmtree(backup)
                 sync_directory(self.backups)
@@ -851,25 +938,49 @@ class Manager:
                 shutil.rmtree(stage)
 
     def import_studio(self, source, output=None, *, donor_fallback=False, standalone=False, preview=False):
-        from fighter_packages import build
-        from fighter_studio_import import stage_fighter, write_zip
+        from fighter_packages import build, enabled
+        from fighter_studio_import import preview_key, staged_preview, stage_fighter, write_zip
+        from fighter_cache import VerifiedCache
         check('fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
         with tempfile.TemporaryDirectory(prefix='studio-', dir=self.staging) as temporary:
             work = Path(temporary)
             summary, provenance = [], {}
             try:
+                state = self.state()
+                saved_zip = ordinary_path(self.staging / 'studio-preview.zip')
+                saved_receipt = ordinary_path(self.staging / 'studio-preview.json')
+                key = None
+                if preview or (output is None and saved_zip.is_file() and saved_receipt.is_file()):
+                    self.progress('Checking FFNY-Studio source files')
+                    key = preview_key(self, source, state, standalone)
+                    self.cancelled()
+                if key is not None and not preview:
+                    provenance = staged_preview(VerifiedCache(self.root), saved_zip, saved_receipt, key, donor_fallback)
+                    if provenance is not None:
+                        self.progress('Reusing checked FFNY-Studio conversion')
+                        self.install_local(saved_zip, studio_receipt=provenance)
+                        if provenance['substitutions']:
+                            self.progress(self.message + ' Retail donor fallback: ' + ', '.join(provenance['substitutions']) + '.')
+                        return
+                    provenance = {}
                 folder, warnings = stage_fighter(source, work, self.game, donor_fallback=preview or donor_fallback,
                                                  standalone=standalone, describe=summary.append, provenance=provenance,
                                                  progress=self.progress, cancel=self.cancelled)
                 if preview:
-                    from fighter_packages import enabled
-                    state = self.state()
                     ids = sorted(set(enabled(state)) | {folder.name})
                     _, report, _, _ = build(self, state, ids=ids, replacements={folder.name: folder}, language=self.language)
                     budget = report.get('appearance_budget')
                     if budget:
                         summary.append(f"Appearance set uses {budget['compiled'] / 2**20:.1f} MiB, "
                                        f"{budget['remaining'] / 2**20:.1f} MiB remaining. ")
+                    self.cancelled()
+                    if key is not None:
+                        archive = work / (folder.name + '.zip')
+                        write_zip(folder, archive)
+                        receipt = {'key': key, 'archive_sha256': sha(archive), 'provenance': provenance}
+                        self.cancelled()
+                        durable_rename(archive, saved_zip)
+                        VerifiedCache(self.root).write_receipt(saved_receipt, receipt)
                     outcome = ('Can install with changes' if warnings else 'Ready to install without changes')
                     # Keep the manager projection on one INI line. The launcher wraps each row separately.
                     self.progress(' | '.join([outcome, *summary, 'Checked against enabled packs.']))
@@ -1023,6 +1134,7 @@ class Manager:
 
     def view(self):
         state = self.state()
+        storefront = self.cached_storefront()
         rows, info = [], 'Catalogue has not been published yet; local mods remain available'
         try:
             index = self.trusted()
@@ -1035,7 +1147,15 @@ class Manager:
                            and semver(v['min_recomp']) <= semver(self.runtime) and set(v['capabilities']) <= self.capabilities]
                 latest = max(choices, key=lambda v: semver(v['version'])) if choices else None
                 revoked = installed.get('version') in mod['revoked_versions']
-                rows.append(dict(id=mod['id'], name=mod['name'], authors=', '.join(mod['authors']), description=mod['description'],
+                page = store_page(mod, latest)
+                listing = storefront.get(mod['id'], {})
+                if listing.get('page') != page:
+                    listing = {}
+                description = listing.get('description')
+                thumbnail = listing.get('thumbnail')
+                rows.append(dict(id=mod['id'], name=mod['name'], authors=', '.join(mod['authors']),
+                    description=(description if isinstance(description, str) and description.strip() else mod['description']),
+                    thumbnail=(thumbnail if isinstance(thumbnail, str) and STORE_VERSION.fullmatch(thumbnail) else ''),
                     category='fighters' if 'fighters-v1' in (latest or mod['versions'][-1])['capabilities'] else
                              'clothing' if 'clothing-v1' in (latest or mod['versions'][-1])['capabilities'] else
                              'language' if 'language-v1' in (latest or mod['versions'][-1])['capabilities'] else 'textures',
@@ -1044,7 +1164,7 @@ class Manager:
                     channel=latest['channel'] if latest else '', compatible=int(bool(latest) and not stale),
                     revoked=int(revoked), update=int(bool(latest) and bool(installed) and
                         semver(latest['version']) > semver(installed['version'])),
-                    load_after=','.join(latest['load_after']) if latest else '', page=store_page(mod, latest)))
+                    load_after=','.join(latest['load_after']) if latest else '', page=page))
         except (ValueError, OSError, ImportError) as error:
             info = str(error)
         lines = ['[manager]', 'message=' + self.message, 'catalogue=' + info]
@@ -1120,7 +1240,8 @@ def main():
                     with file_lock(manager.root / 'runtime.lock'):
                         manager.recover()
                 if args.command == 'refresh':
-                    manager.refresh()
+                    manager.refresh_storefront(manager.refresh())
+                    manager.cancelled()
                 elif args.command == 'install':
                     manager.install(args.id, args.version, args.prerelease)
                 elif args.command == 'remove':

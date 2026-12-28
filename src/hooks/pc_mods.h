@@ -6,7 +6,7 @@
 namespace pcui {
 struct ModRow {
     std::string id, name, authors, description, installed, latest, load_after, channel, category;
-    std::string page; // Thunderstore listing, "" when the mod has none
+    std::string page, thumbnail; // Thunderstore listing URL and cached thumbnail version
     unsigned long long bytes = 0;
     bool compatible = false, revoked = false, update = false;
 };
@@ -16,6 +16,8 @@ struct ManagedMod {
 };
 // The project's Thunderstore community. Mod pages are opened only below it.
 inline constexpr const char *mod_store_community = "https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/";
+inline constexpr int mod_thumbnail_side = 128; // Fixed RGBA format produced by setup/mods.py.
+bool mod_thumbnail_pixels(const ModRow &mod, unsigned char *pixels);
 struct ModView {
     std::string message, catalogue;
     std::vector<ModRow> catalogue_mods;

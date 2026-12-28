@@ -6,6 +6,31 @@
   var REPO = 'vyanhursky/DefJamFFNY-recomp';
   var API = 'https://api.github.com/repos/' + REPO + '/releases?per_page=10';
   var NEWS_COUNT = 4;
+  var NEWS_COPY = {
+    'v1.4.0': {
+      title: 'Story Randomizer, CPU battles and custom music',
+      description: 'Start a seeded Story campaign or hand Player 1 over to the CPU in Battle. ' +
+        'Import FFNY Studio fighters and install custom clothing for your Story fighter. ' +
+        'Build separate Beatbox and Stage playlists with custom Blazin’ loops, and enable 5.1 surround on Windows.'
+    },
+    'v1.3.4': {
+      title: 'Performance reports, fighter outfits and a Windows startup fix',
+      description: 'Save a performance report from recent play to help diagnose hitches. ' +
+        'Custom fighters can use multiple full-model outfits from one roster slot. ' +
+        'A Windows startup fix addresses freezes during the opening movies.'
+    },
+    'v1.3.3': {
+      title: 'Sharper Story portraits and Fighter Mod improvements',
+      description: 'Created fighters get sharper portraits and thumbnails, with restored facial details for imported PS2 profiles. ' +
+        'Custom fighter packs can use fitted heads on individual outfits, and the launcher shows progress while it prepares Fighter Mods.'
+    },
+    'v1.3.2': {
+      title: 'Lower CPU use, Instant KO and improved Story hair dye',
+      description: 'Graphics optimizations lower CPU use on Windows, macOS and Linux. ' +
+        'An optional Instant KO shortcut knocks out opposing CPU fighters in supported matches. ' +
+        'Dyed HD hair in Story keeps its selected color and strand detail.'
+    }
+  };
 
   var PLATFORMS = {
     windows: { label: 'Download for Windows', sub: 'x64', asset: 'windows-x64.exe' },
@@ -60,27 +85,33 @@
       .trim();
   }
 
-  // First prose paragraph of a release body, without Markdown. A paragraph that introduces a
-  // list ("focuses on two things:") is finished with the bold lead of each list item.
+  // Future releases can provide a short Highlights paragraph. Otherwise use change bullets
+  // from the release notes, which also contain installation and test instructions.
   function summary(body) {
-    var blocks = String(body || '').replace(/\r/g, '').split(/\n\s*\n/);
-    for (var i = 0; i < blocks.length; i++) {
-      var b = blocks[i].trim();
-      if (!b || /^(#|[-*+] |\d+\. |\||```|>|<)/.test(b)) continue;
-      var text = plain(b);
-      var next = (blocks[i + 1] || '').trim();
-      if (/:$/.test(text) && /^[-*+] /.test(next)) {
-        var leads = next.split(/\n(?=[-*+] )/).map(function (item) {
-          var bold = item.match(/\*\*([^*]+)\*\*/);
-          return plain(bold ? bold[1] : item.replace(/^[-*+] /, '')).replace(/[.:]$/, '');
-        });
-        var last = leads.pop();
-        text += ' ' + (leads.length ? leads.join(', ') + ' and ' + last : last).toLowerCase() + '.';
-      }
-      if (text.length > 320) text = text.slice(0, 317).replace(/\s+\S*$/, '') + '…';
-      return text;
+    var sections = String(body || '').replace(/\r/g, '').split(/\n(?=#{1,6} )/);
+    var highlights = sections.find(function (section) { return /^##[ \t]+Highlights[ \t]*\n/i.test(section); });
+    if (highlights) {
+      var paragraph = highlights.slice(highlights.indexOf('\n') + 1).trim().split(/\n\s*\n/, 1)[0];
+      if (paragraph) return plain(paragraph);
     }
-    return '';
+
+    return sections
+      .filter(function (section) {
+        return !/^#{1,6} (?:install(?:ation)?|verification|(?:candidate )?qualification|test(?:ing|s)?|known (?:issues|limits))\b/i.test(section);
+      })
+      .flatMap(function (section) {
+        return section.match(/^[-*+] .+(?:\n[ \t]+\S.*)*/gm) || [];
+      })
+      .map(function (item) {
+        return plain(item.slice(2)).split(/(?<=[.!?])\s+(?=[A-Z#])/)[0];
+      })
+      .filter(function (sentence) {
+        return sentence && sentence.length <= 175 &&
+          !/^(?:follow|use|see)\b.*\b(?:install(?:ation)? guide|your own|supported.*\biso)\b/i.test(sentence);
+      })
+      .slice(0, 3)
+      .map(function (sentence) { return /[.!?]$/.test(sentence) ? sentence : sentence + '.'; })
+      .join(' ');
   }
 
   // The body's own "# v0.12.1 — Created fighters…" heading names the release better than its title,
@@ -150,18 +181,19 @@
     var list = document.getElementById('news-list');
     list.textContent = '';
     releases.slice(0, NEWS_COUNT).forEach(function (r, i) {
+      var copy = NEWS_COPY[r.tag_name];
       var post = el('article', 'post');
       var meta = el('div', 'post__meta');
       meta.appendChild(el('span', 'tag', r.tag_name));
       meta.appendChild(document.createTextNode(formatDate(r.published_at)));
       var body = el('div');
       var h = el('h3');
-      var link = el('a', null, title(r));
+      var link = el('a', null, copy ? copy.title : title(r));
       link.href = r.html_url;
       h.appendChild(link);
       if (i === 0) h.appendChild(el('span', 'post__latest', 'Latest'));
       body.appendChild(h);
-      var text = summary(r.body);
+      var text = copy ? copy.description : summary(r.body);
       if (text) body.appendChild(el('p', null, text));
       post.appendChild(meta);
       post.appendChild(body);

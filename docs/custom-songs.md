@@ -37,7 +37,7 @@ tracks get heard in short matches.
 
 | Library | Capacity |
 | --- | --- |
-| Menu, Crib and Beatbox | 127 tracks total, including up to 94 custom tracks alongside the 32 stock tracks and restored 2Pac track. All 127 can be enabled at once. |
+| Menu, Crib and Beatbox | 127 tracks total, with 32 stock tracks and up to 94 custom tracks while the restored 2Pac track is enabled. Turn off the restored track to make room for a 95th custom track. All 127 can be enabled at once. |
 | Stage | 256 custom tracks, plus the opponent-specific tracks that open Story fights. |
 | Blazin’ | 4,096 selectable custom cue files. Each Stage track uses one cue, and several tracks can share a cue. |
 

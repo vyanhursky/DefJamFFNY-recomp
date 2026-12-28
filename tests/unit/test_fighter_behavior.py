@@ -18,8 +18,9 @@ from fighter_assets import AssetError
 from fighter_sod import Database
 
 
-def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False, logical=False, outfit=False, standalone=False):
-    compiler, original, layout = catalog(menu=True)
+def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False, logical=False, outfit=False,
+          standalone=False, hero=False):
+    compiler, original, layout = catalog(menu=True, hero=hero)
     model = bytes(geometry_fixture(with_skin=True)[0])
     xml = b'<tauntslist><taunt><name>SyntheticModel</name><intro>CI_0001</intro><extro>CE_0001</extro></taunt></tauntslist>'
     files = {
@@ -49,7 +50,7 @@ def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False, lo
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         pins[pin] = hashlib.sha256(data).hexdigest()
-    packs = [pack('alpha', count=2), pack('beta')]
+    packs = [pack('alpha', count=2), pack('beta', 'retail/e3-hero' if hero else 'retail/test-alpha')]
     packs[0]['resources'].append({'id': 'brain', 'kind': 'ai', 'compatibility': {}, 'source': {
         'format': 'fighter-ai-1', 'template_profile': 'char0005',
         'tendencies': {d: {str(i): {'Attack_versus_Defend': 2} for i in range(4)} for d in ('easy', 'normal', 'hard')}}})
@@ -249,3 +250,13 @@ def test_standalone_looks_keep_same_donor_with_unrelated_behavior(tmp_path):
     assert plan.character_cores[parent] == plan.character_cores[child]
     assert plan.character_cores[parent] == compiler.rows[plan.donors[parent]]['native_binding']['core_id']
     assert report['menu_roster'][child]['outfit_parent'] == report['binding_ledger']['fighters'][parent]['selection']
+
+
+def test_restored_hero_keeps_native_core_with_selection_bound_voice_pack(tmp_path):
+    compiler, _, _, packs, _, plan = setup(tmp_path, voice3=True, logical=True, hero=True)
+    _, report = compiler.compile(packs, behavior=plan, binding_window=True)
+    hero = 'beta/fighter-0'
+    assert plan.donors[hero] == 'retail/e3-hero'
+    assert plan.character_cores[hero] == report['bindings'][hero]['core_id'] == 141
+    assert hero not in plan.receipts['motion']['bindings']
+    assert plan.files['fighter-voices.bin'][:4] == b'FVA4'

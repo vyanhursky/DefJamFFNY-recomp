@@ -248,11 +248,14 @@ class BehaviorPlan:
             require(donor_key in catalog.rows, 'Unknown moveset donor')
             donor = catalog.rows[donor_key]['native_binding']['core_id'] - 1
             self.donors[fighter] = donor_key
-            # Both cosmetic outfits and participant combat choices retain
-            # the retail donor. Cloning its cinematic loses speech tags.
+            # Preserve the native core for cosmetic looks and participant
+            # combat choices. E3 Hero also needs his special core for native
+            # audio, and has no standard cinematic to clone.
             parent = snapshot['fighters'][fighter].get('outfit_of')
-            if ((parent or fighter in outfit_owners or 'combat' in components) and not authored and not any(
-                    components.get(k) in typed for k in ('voice', 'ai', 'intro', 'victory', 'blazin'))):
+            keep_donor = (parent is not None or fighter in outfit_owners or 'combat' in components
+                          or donor_key == 'retail/e3-hero')
+            if keep_donor and not authored and not any(
+                    components.get(k) in typed for k in ('voice', 'ai', 'intro', 'victory', 'blazin')):
                 self.character_cores[fighter] = donor + 1
                 continue
             # A voice alone must not change moves, AI or native special-ID checks.

@@ -12,9 +12,10 @@ button and the common choices: display mode, window size, picture shape, render 
 HD textures. The live controller summary has **Configure controls**. **Quit** or closing the window
 exits without starting the game. Startup-only settings apply to this launch when you press Play.
 
-**Advanced** opens all settings in the same window. **Mods** opens its texture-pack page directly.
+**Settings** opens the full settings view in the same window. **Mods**, **Songs** and
+**Cheats+Hacks** open their respective pages from Home.
 **Back to launcher**, Escape or the pad's B button returns to Home, except while capturing a binding
-or using a popup. **Open Logs**, **Open Folder** and **Update / Repair** are directly available on Home.
+or using a popup. **Logs + Fix** opens logs, folders and repair options.
 Enlarged text/narrow windows use a compact title and a category selector. The body scrolls; footer
 actions remain available. Short windows with large text use a compact footer; the skip preference
 remains in Interface. Display DPI and the existing text/control size setting still apply.
@@ -25,7 +26,7 @@ remains in Interface. Display DPI and the existing text/control size setting sti
 - Test runs (`RECOMP_SETTINGS=none`) and headless runs (`RECOMP_HEADLESS=1`) do not show the launcher.
 - On macOS the Metal launcher closes before the game window opens. Its red close button/Cmd+Q quits.
 
-Save import is in **Help → Saves → Import saves…** before Play. Choose an Xbox
+Save import is in **Logs + Fix → Saves → Import saves…** before Play. Choose an Xbox
 or PS2 save export/folder, check the preview, then import. Existing profiles are
 kept by default; replacements are backed up. See [Import Xbox and PS2 saves](importing-saves.md)
 for PCSX2 export instructions, Options and backup recovery. Added in v1.2.3.
@@ -42,7 +43,7 @@ for PCSX2 export instructions, Options and backup recovery. Added in v1.2.3.
 | Interface | Launcher skip, startup movies, overlay key/pad chord, text/control size |
 | Cheats | Experimental Story Randomizer, fight cheats (infinite health, max Blazin', no health regeneration, giant/tiny fighters, Instant KO), the Story fighter swap and, in-game, the Story profile one-shots (cash, development points, fighting styles) |
 | Diagnostics | Recorder/capture/retention settings, texture authoring, save-affecting unlock tools and, in-game, Story scenes and EA's developer menu |
-| Help | Import Xbox or PS2 saves (launcher only); data/save/mod/install/settings/play-log paths with Open and Copy path; setup selection, reset settings, version and licenses |
+| Logs + Fix | Import Xbox or PS2 saves (launcher only); data/save/mod/install/settings/play-log paths with Open and Copy path; setup selection, reset settings, version and licenses |
 
 New settings default to **Windowed, 1920×1080, Widescreen (Auto), 2× render scale**, with VSync on. Existing saved choices are preserved. Auto follows the monitor's shape, so a 16:10 monitor can show bars inside a 16:9 window. The Render scale tooltip explains internal heights: 2× is 960p, 3× is 1440p; window size is separate.
 
@@ -50,11 +51,12 @@ Home, Advanced and the overlay share the same controls and `settings.ini`. Envir
 the effective value, name the variable and disable editing for that run. On a wide window an explanation
 pane follows the focused or hovered setting. Existing INI names and saved values are retained.
 
-### Texture packs
+### Mods
 
-Mods separates **Textures**, **Languages** and **Fighters**. Fighter Mod Support
-is under local development for v0.15.0; its current contract and acceptance are
-recorded in [the feature plan](fighter-mod-support.md).
+The launcher supports **Textures**, **Languages**, **Fighters** and **Clothing**.
+Use **Mods → Browse mods** to see the curated catalogue and open linked packages
+on Thunderstore. For Fighter ZIPs, FFNY Studio imports and Clothing ZIPs, see
+the [mod manager guide](mod-manager.md).
 
 Mods lists selected packs first, including missing selections, then other local folders. The origin badge
 distinguishes manually installed packs from catalogue-managed downloads. Refresh local mods finds new
@@ -64,11 +66,11 @@ the overlap readout names which final pack wins the same texture ID. Changes app
 Place HD Widescreen Menus above the optional Recomp HD baseline in the priority window. The advanced pack-list field and
 `RECOMP_TEXTURE_PACKS` environment locks remain available; overly long lists are rejected visibly.
 
-The **Project catalogue** uses a separate Python helper for network operations. Refresh verifies the
+The **project catalogue** uses a separate Python helper for network operations. Refresh verifies the
 signed catalogue; Install and Update verify archive size/hash and layout, then switch complete pack
 folders with recoverable rollback. Installed updates retain the same stable folder and load order.
-Installation does not enable a pack. Updates are your choice. A missing/expired catalogue never blocks
-offline Play; expired metadata cannot authorize new installs. Incompatible or revoked versions cannot
+Choose **Install and enable** to activate a catalogue pack when downloading it. Offline Play
+works with a missing or expired catalogue. New installs require current metadata. Incompatible or revoked versions cannot
 be newly installed. **Restore previous version** retains one intact managed version. Disable a mod
 before **Remove download**; local folders and edited managed files are never silently overwritten.
 
@@ -84,7 +86,7 @@ for helper behavior, see [mod management](mod-manager.md).
 ### Folders, logs and setup
 
 Open Folder offers Data, Saves, Mods, Installation and Settings file. Open Logs uses the installed
-wrapper's play-log location; a developer checkout uses `logs`. Help shows the resolved paths and
+wrapper's play-log location; a developer checkout uses `logs`. Logs + Fix shows the resolved paths and
 has Copy path, useful in Steam Gaming Mode when a file manager cannot open.
 
 Update / Repair opens a dialog. Choose a locally available **Def Jam Setup** application, or use
@@ -96,12 +98,12 @@ This is only a tool path; gameplay settings remain in `settings.ini`.
 **Open Setup** destroys the launcher window, opens the setup wizard and exits the
 game process. Setup does not inherit the play lock. No installation starts automatically: choose the
 release and operation in the wizard. New installed wrappers supply installation/data/log context, so
-setup is prefilled. In the overlay, Help directs you to close the game and return to the launcher
+setup is prefilled. In the overlay, Logs + Fix directs you to close the game and return to the launcher
 before updating. A missing or moved setup can be selected again.
 
 ### Cheats
 
-The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by default.
+The **Cheats** page (`[cheats]` in `settings.ini`) has these options.
 
 - **Fight cheats** apply as you change them, in every mode, and are never saved: infinite health and max
   Blazin' (for player 1, every player or everyone), no health regeneration, and giant or tiny fighters.
@@ -114,12 +116,18 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by
   new User ID in Story. It includes locked built-in fighters and enabled Fighter packs. The same fight
   keeps its assignments on retries and after a restart. Enable **Randomize Everything** to include
   major Story and girlfriend fights, such as Trejo's Subway fight or Sticky Fingaz at Red Hook.
-  The map's opponent cards show the assigned fighter's portrait and stats, and the loading card
+  The map's opponent cards show the assigned fighter's portrait and roster stats, and the loading card
   shows the fighters entering the bout. Results and retry screens list the CPU opponents from
   the completed fight. Tournament cards and venue unlocks follow the campaign.
   The scripted tutorial, story scenes and challenge text still use the original cast. If a fighter
   pack is missing, its assignments use the original opponents until the pack is enabled again.
   Profile backups and imports carry the seed with the profile folder.
+- **Enable native difficulty scaling for Randomizer** is on by default. Each randomized CPU
+  fights with the combat stats of the original opponent for that slot. This carries over the
+  stat handicap of early Story fights while keeping the assigned fighter's moves and appearance.
+  Disable it to leave CPU stats to the game's usual AI profile selection, which can make early
+  fights much harder.
+  This setting applies to the next fight in new and existing randomized campaigns.
 - Under **Battle CPU**, **CPU controls Player 1 in Battle** gives the CPU control of your fighter after
   the match begins. Start a Battle against CPU opponents to watch them fight each other. Player 1 can
   still pause and navigate menus.
@@ -133,7 +141,7 @@ The **Cheats** page (`[cheats]` in `settings.ini`) has these options, all off by
 - **Story profile** one-shots, in the overlay while you play Story: **Max cash** ($999,999), **Max
   development points** (99,999) and **Change fighting styles** (a main style and up to two hybrids). These
   write into the Story profile, and the game saves it: the change is permanent. Each asks first; copy your
-  save folder (Help, Saves) before using them.
+  save folder (Logs + Fix → Saves) before using them.
 
 ### Developer options
 
