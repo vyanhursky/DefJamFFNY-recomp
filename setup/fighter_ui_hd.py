@@ -5,7 +5,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from mods import ordinary_path,check,durable_rename,safe_relative,validate_textures
+from mods import ordinary_path,check,durable_rename,safe_relative,validate_textures,preserve_generated
 PREFIX='fighter-ui-hd/'
 
 
@@ -76,7 +76,7 @@ def validate_hd_files(report,resources):
     return set(hashes)
 
 
-def stage(cache,report,mods):
+def stage(cache,report,mods,*,repair=False):
     hashes=report.get('portrait_hd_files',{})
     if not hashes:return None
     from fighter_registry import fingerprint
@@ -93,10 +93,20 @@ def stage(cache,report,mods):
         check(actual==set(payload),'Generated HD UI folder has unexpected files')
         check(all((folder/n).read_bytes()==raw for n,raw in payload.items()),'Generated HD UI folder changed')
         validate_textures(folder)
-    if destination.exists():verify(destination);return destination
+    if destination.exists():
+        try:
+            verify(destination)
+        except (ValueError, FileNotFoundError):
+            if not repair:
+                raise
+        else:
+            return destination
     with tempfile.TemporaryDirectory(prefix='.fighter-ui-stage-',dir=mods) as temporary:
         folder=Path(temporary)/name;folder.mkdir()
         for relative,raw in payload.items():
             path=folder/relative;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
-        verify(folder);durable_rename(folder,destination)
+        verify(folder)
+        if repair:
+            preserve_generated(destination)
+        durable_rename(folder,destination)
     verify(destination);return destination

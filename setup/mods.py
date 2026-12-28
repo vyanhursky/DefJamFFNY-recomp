@@ -127,6 +127,13 @@ def durable_rename(source, target):
             sync_directory(source.parent)
 
 
+def preserve_generated(path):
+    """Move one generated output aside without following or deleting its contents."""
+    path = ordinary_path(path)
+    if path.exists():
+        durable_rename(path, path.with_name(f'.{path.name}.before-repair-{uuid.uuid4().hex}'))
+
+
 def atomic_bytes(path, data):
     path = Path(path)
     check(not linked(path), 'Refusing state symlink')
@@ -557,6 +564,8 @@ class Manager:
         self.prerelease = prerelease
         self.game = trusted_root(game or Path.cwd() / 'game')  # The verified dump may use the normal game junction.
         self.language = None          # Language pack folder the fighter manifest is composed for.
+        # Keep the Play gate through state, manifest and launcher inventory publication.
+        self.fighter_rebuild_pending = self.root / 'fighter-rebuild.pending'
         self.fighters_changed = False  # A command changed what the fighter manifest describes.
         self.clothing_changed = False  # A command changed an installed or enabled clothing pack.
 
@@ -781,8 +790,6 @@ class Manager:
         state = self.state()
         if new and self.unchanged(target, new):
             state['installed'][journal['id']] = new
-            if journal['id'] in state.get('fighters', []) and 'fighters-v1' in new.get('capabilities', []):
-                self.fighters_changed = True
         elif old and self.unchanged(target, old):
             state['installed'][journal['id']] = old
         elif not target.exists() and not linked(target) and old and self.unchanged(backup, old):
@@ -799,6 +806,9 @@ class Manager:
             self.clothing_changed = True
             if state['installed'].get(journal['id'], {}).get('category') != 'clothing':
                 state['clothing'].remove(journal['id'])
+        if journal['id'] in state.get('fighters', []):
+            atomic_bytes(self.fighter_rebuild_pending, b'')
+            self.fighters_changed = True
         atomic_json(self.root / 'state.json', state)
         path.unlink()
         sync_directory(self.root)
@@ -836,6 +846,8 @@ class Manager:
             # pack moves. The journal's own bound is checked by atomic_json.
             self.cancelled()
             json_bytes(state)
+            if mod_id in state.get('fighters', []):
+                atomic_bytes(self.fighter_rebuild_pending, b'')
             atomic_json(self.root / 'journal.json', dict(id=mod_id, old=old, new=new))
             if backup.exists():
                 shutil.rmtree(backup)
@@ -1027,6 +1039,7 @@ class Manager:
             self.progress('Compiling the enabled fighter packs')
             built = build(self, proposed, language=self.language) if chosen else None
             self.cancelled()
+            atomic_bytes(self.fighter_rebuild_pending, b'')
             atomic_json(self.root / 'state.json', proposed)
             # The game reads only this manifest at Play; no Python runs then.
             fighter_manifest.write(self, proposed, language=self.language, built=built)
@@ -1107,16 +1120,16 @@ class Manager:
             self.build_clothing(self.state())
             self.clothing_changed = False
 
-    def refresh_fighters(self):
+    def refresh_fighters(self, *, repair=False):
         import fighter_manifest
         from fighter_packages import enabled
         with file_lock(self.root / 'runtime.lock'):
             state = self.state()
-            if not enabled(state):
-                fighter_manifest.remove(self)
-                return
-            self.progress('Updating the enabled fighter packs')
-            fighter_manifest.write(self, state, language=self.language)
+            if enabled(state):
+                self.progress('Checking the enabled fighter packs' if repair else 'Updating the enabled fighter packs')
+            manifest = fighter_manifest.write(self, state, language=self.language, repair=repair)
+            if repair:
+                self.progress('Fighter packs repaired. Applies on Play.' if manifest else 'No Fighter packs are enabled.')
 
     def rollback(self, mod_id):
         contract.slug(mod_id)
@@ -1187,7 +1200,7 @@ class Manager:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('status', 'refresh', 'check-updates', 'install', 'remove', 'rollback', 'recover', 'install-local', 'fighter-enable', 'fighter-disable', 'fighter-prepare', 'fighter-digest',
-                                                'install-studio', 'convert-studio', 'preview-studio',
+                                                'fighter-repair', 'install-studio', 'convert-studio', 'preview-studio',
                                                 'clothing-enable', 'clothing-disable', 'clothing-prepare', 'clothing-digest'))
     parser.add_argument('--data-dir', type=Path, required=True)
     parser.add_argument('--runtime', default='0.0.0')
@@ -1231,7 +1244,7 @@ def main():
             if args.command == 'check-updates':
                 # The start-up check is only a notice. It never recovers an interrupted install (the launcher
                 # offers that on Mods), and it ends silently: the launcher shows no message for it.
-                if not (manager.root / 'journal.json').exists():
+                if not (manager.root / 'journal.json').exists() and not manager.fighter_rebuild_pending.exists():
                     manager.check_updates()
                     manager.view()
                 return 0
@@ -1266,11 +1279,17 @@ def main():
                     manager.activate_clothing(args.id, args.command == 'clothing-enable')
                 elif args.command == 'clothing-prepare':
                     manager.clothing_changed = True
-                if manager.fighters_changed:
-                    manager.refresh_fighters()
+                repair_fighters = args.command == 'fighter-repair' or (
+                    args.command == 'recover' and manager.fighter_rebuild_pending.exists())
+                if manager.fighters_changed or repair_fighters:
+                    manager.refresh_fighters(repair=repair_fighters)
                 if manager.clothing_changed:
                     manager.refresh_clothing()
                 manager.view()
+                if manager.fighters_changed or repair_fighters or args.command in ('fighter-enable', 'fighter-disable'):
+                    # Publish the launcher inventory before lifting the Play gate.
+                    ordinary_path(manager.fighter_rebuild_pending).unlink(missing_ok=True)
+                    sync_directory(manager.root)
             except (ValueError, OSError, ImportError, KeyError, TypeError, configparser.Error, zipfile.BadZipFile) as error:
                 manager.progress(str(error))
                 manager.view()

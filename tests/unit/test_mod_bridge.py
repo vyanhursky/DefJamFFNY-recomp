@@ -65,6 +65,10 @@ static int startup_progress(const char *message) {
 }
 int main(int argc,char **argv) {
  data=argv[1];
+ if(std::string(argv[2])=="mod-gates") {
+   std::cout<<"busy="<<pcui::mod_external_busy()<<" lock="<<pc_mods_game_lock()<<std::endl;
+   return 0;
+ }
  if(std::string(argv[2])=="fighter-progress") {
    close_requested = argc > 3;
    int result = pc_fighters_prepare("", startup_progress);
@@ -259,6 +263,21 @@ def test_native_game_and_fighter_prepare_share_runtime_lock(bridge, tmp_path):
                     pytest.fail('Installer acquired running game lock')
     finally:
         parent.communicate('\n', timeout=10)
+
+
+def test_orphaned_writer_and_pending_fighter_recovery_are_distinct(bridge, tmp_path):
+    sys.path.insert(0, str(ROOT / 'setup'))
+    from mods import file_lock
+    root = tmp_path / 'mod-manager'
+    root.mkdir()
+    command = [str(bridge), str(tmp_path), 'mod-gates']
+    with file_lock(root / 'writer.lock'), file_lock(root / 'runtime.lock'):
+        assert subprocess.check_output(command, text=True, timeout=10).strip() == 'busy=1 lock=0'
+    marker = root / 'fighter-rebuild.pending'
+    marker.touch()
+    assert subprocess.check_output(command, text=True, timeout=10).strip() == 'busy=0 lock=0'
+    marker.unlink()
+    assert subprocess.check_output(command, text=True, timeout=10).strip() == 'busy=0 lock=1'
 
 
 def test_polling_does_not_block_atomic_progress_updates(bridge,tmp_path):

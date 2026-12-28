@@ -111,7 +111,7 @@ def enabled(state):
     return value
 
 
-def build(manager, state, *, ids=None, replacements=None, language=None):
+def build(manager, state, *, ids=None, replacements=None, language=None, repair=False):
     """Validate all inputs before writing a cache; never change settings/saves."""
     ids = enabled(state) if ids is None else ids
     language = manager.input_path(language) if language else None
@@ -151,15 +151,22 @@ def build(manager, state, *, ids=None, replacements=None, language=None):
         verified = VerifiedCache(manager.root)
         manager.progress('Checking original Fighter inputs')
         key = request(manager.game, sources, packs, ledger, language, composed)
-        cached = verified.read(key, snapshot['sha256'], ledger, progress=manager.progress)
+        try:
+            cached = verified.read(key, snapshot['sha256'], ledger, progress=manager.progress)
+        except (ValueError, FileNotFoundError, KeyError, TypeError):
+            if not repair:
+                raise
+            cached = None
         if cached is not None:
             manager.progress('Reusing verified Fighter cache')
             return (*cached, composed)
         manager.progress('Compiling Fighter resources (cache miss)')
         data, report, resources = compile_inputs(sod, paths, packs, ledger, catalog=catalog, binding_window=True, game=manager.game)
-        cache = Path(write_preview(data, report, resources, cache_root=manager.root / 'fighter-cache'))
+        manager.cancelled()
+        repair_options = {'repair': True} if repair else {}
+        cache = Path(write_preview(data, report, resources, cache_root=manager.root / 'fighter-cache', **repair_options))
         presentation = prepare_portraits(screens, report, language=composed, resource_cache=cache,
-                                         cache_root=manager.root / 'fighter-ui-cache')
+                                         cache_root=manager.root / 'fighter-ui-cache', **repair_options)
         check(key == request(manager.game, sources, packs, ledger, language, composed),
               'Fighter composition inputs changed while compiling')
         verified.write(key, cache, report, presentation)
