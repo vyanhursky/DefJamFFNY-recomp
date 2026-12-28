@@ -21,6 +21,16 @@ DRIVER = r'''
 #include <stdlib.h>
 #include "recomp/gen/recomp_types.h"
 #include "pc_ui.h"
+#include "djtt_campaign_protocol.h"
+#include "fe_inject.h"
+/* The startup fixture has no campaign. It must never issue a match plan. */
+int djtt_story_campaign_start(DjttCampaignPlan *plan) { (void)plan; return 0; }
+unsigned djtt_campaign_menu_opponent(const DjttCampaignPlan *plan) { abort(); }
+int djtt_campaign_prepare_hidden_stock(uint32_t gd) { abort(); }
+void djtt_campaign_v2_configure(const DjttCampaignPlan *plan,uint32_t game,uint32_t gd) { abort(); }
+int fe_inject_command(const char *command) { abort(); }
+void djtt_cap_partner_fixture(uint32_t gd) { (void)gd; }
+void djtt_story_opening_rules(uint32_t game,uint32_t gd) { (void)game; (void)gd; }
 unsigned char memory[0x3A0000]; /* covers DEBUG_FLAG (0x39C1DA): MSVC if-converts the guarded store */
 uint32_t g_eax = 0x1234, g_ecx = 0x100, g_edx = 0x5678, g_esp = 0x1000;
 static int boot_calls;
