@@ -12,7 +12,7 @@ from fighter_composition import language_base, MAX_DELTA_BYTES
 from fighter_registry import fingerprint
 from fighter_menu import compile_menu
 from fighter_results import compile_results
-from mods import ordinary_path, language_manifest, validate_textures, durable_rename
+from mods import ordinary_path, language_manifest, validate_textures, durable_rename, preserve_generated
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -84,7 +84,8 @@ def prepare_language_screens(screens, folder, *, original_loader=original_screen
     return language_base(source, edits, hashlib.sha256(source).hexdigest())
 
 
-def prepare_portraits(screens, report, *, language=None, resource_cache=None, cache_root=None, original_loader=original_screens):
+def prepare_portraits(screens, report, *, language=None, resource_cache=None, cache_root=None,
+                      original_loader=original_screens, repair=False):
     root = ordinary_path(cache_root or ROOT / 'logs/fighter-ui-preview')
     source = original_loader(screens)
     original = source
@@ -177,11 +178,13 @@ def prepare_portraits(screens, report, *, language=None, resource_cache=None, ca
     digest = hashlib.sha256(result).hexdigest()
     root.mkdir(parents=True, exist_ok=True)
     destination = ordinary_path(root / digest)
-    if not destination.exists():
+    if repair or not destination.exists():
         with tempfile.TemporaryDirectory(dir=root) as temporary:
             stage = Path(temporary) / 'cache'
             (stage / 'screens').mkdir(parents=True)
             (stage / 'screens/screens.viv').write_bytes(result)
+            if repair:
+                preserve_generated(destination)
             try:
                 durable_rename(stage, destination)
             except OSError:

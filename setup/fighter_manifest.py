@@ -120,7 +120,7 @@ def remove(manager):
             path.unlink()
 
 
-def write(manager, state, *, language=None, built=None):
+def write(manager, state, *, language=None, built=None, repair=False):
     """Compile (or reuse) the enabled packs and publish the manifest for Play."""
     from fighter_packages import build, enabled, runtime_environment
     from fighter_ui_hd import stage as stage_ui_hd
@@ -129,8 +129,9 @@ def write(manager, state, *, language=None, built=None):
     if not ids:
         remove(manager)
         return None
-    cache, report, screens, composed = built or build(manager, state, language=language)
-    ui_pack = stage_ui_hd(cache, report, manager.mods)
+    repair_options = {'repair': True} if repair else {}
+    cache, report, screens, composed = built or build(manager, state, language=language, **repair_options)
+    ui_pack = stage_ui_hd(cache, report, manager.mods, **repair_options)
     environment = runtime_environment(cache, report, screens, composed, **({'ui_pack': ui_pack} if ui_pack else {}))
     sidecar = ordinary_path(manager.data / STATE_DIR)
     environment['RECOMP_FIGHTER_IDENTITIES'] = str(identity_path)

@@ -1101,9 +1101,9 @@ static void page_textures(int category)
     }
 #endif
     if (pcui::mod_recovery_needed()) {
-        ImGui::TextWrapped("An interrupted installation needs recovery before Play. If recovery fails, files are preserved in the data folder under mod-manager; see the status below.");
-        ImGui::BeginDisabled(!launcher || pcui::mod_busy());
-        if (ImGui::Button("Retry recovery")) pcui::mod_start("recover");
+        ImGui::TextWrapped("An interrupted mod operation needs recovery before Play. If recovery fails, check the status for the affected files.");
+        ImGui::BeginDisabled(!launcher || pcui::mod_busy() || pcui::mod_external_busy());
+        if (ImGui::Button("Retry recovery")) mod_job("recover", "");
         ui_target("mods.recover");
         ImGui::EndDisabled();
     }
@@ -1332,6 +1332,10 @@ static void page_fighters()
     ImGui::SameLine();
     if (ImGui::Button("Refresh Fighter packs")) pcui::mod_start("status");
     ui_target("mods.fighters.refresh");
+    ImGui::BeginDisabled(pcui::mod_external_busy());
+    if (ImGui::Button("Repair Fighter packs")) mod_job("fighter-repair", "");
+    ui_target("mods.fighters.repair");
+    ImGui::EndDisabled();
     if (ImGui::Button("Install FFNY-Studio fighter")) {
         studio_open = true;
         studio_action = donor_fallback = standalone = false;
@@ -2830,14 +2834,15 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
             if (!entry.second.ready) entry.second.version.clear();
     }
     static bool recovery_attempted = false;
-    if (mode == UI_LAUNCHER && pcui::mod_recovery_needed() && !pcui::mod_busy() && !recovery_attempted) {
-        recovery_attempted = true; pcui::mod_start("recover");
+    const bool external_mod_job = mode == UI_LAUNCHER && pcui::mod_external_busy();
+    if (mode == UI_LAUNCHER && pcui::mod_recovery_needed() && !pcui::mod_busy() && !external_mod_job && !recovery_attempted) {
+        recovery_attempted = true; mod_job("recover", "");
     }
     if (!pcui::mod_recovery_needed()) recovery_attempted = false;
     // Once per launcher session, look for newer versions of the installed mods so Home can say so
     // ("Mods (Updates Available)"). The same switch as the app's own update check turns it off.
     static bool update_check_started = false;
-    if (mode == UI_LAUNCHER && !update_check_started && !pcui::mod_busy() && !pcui::mod_recovery_needed()) {
+    if (mode == UI_LAUNCHER && !update_check_started && !pcui::mod_busy() && !external_mod_job && !pcui::mod_recovery_needed()) {
         update_check_started = true;
         if (recomp_settings_get("launcher", "check_updates", 1)) pcui::mod_start("check-updates");
     }
@@ -2885,7 +2890,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
         auto home = ui_launcher_home(ImGui::GetContentRegionAvail().x, ImGui::GetContentRegionAvail().y,
                                      g_return_focus ? g_home_return.c_str() : nullptr);
         g_return_focus = false;
-        result.play = home.play && !pcui::save_import_busy() && !pcui::mod_busy() && !pcui::mod_recovery_needed();
+        result.play = home.play && !pcui::save_import_busy() && !pcui::mod_busy() && !external_mod_job && !pcui::mod_recovery_needed();
         if (home.route != UiHomeRoute::None)
         {
             g_advanced = true;
@@ -3088,7 +3093,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
         ImGui::SameLine();
         if (true)
         {
-            ImGui::BeginDisabled(pcui::save_import_busy() || pcui::mod_busy() || pcui::mod_recovery_needed());
+            ImGui::BeginDisabled(pcui::save_import_busy() || pcui::mod_busy() || external_mod_job || pcui::mod_recovery_needed());
             if (pcui::play_button("PLAY", ImVec2(100 * scale, 0),
                                   tight ? ImGui::GetFontSize() / scale : 30.0f))
                 result.play = true;
@@ -3131,7 +3136,8 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
         ImGui::TextWrapped("%s", pcui::save_import_view().status.c_str());
     }
     if (mode == UI_LAUNCHER && pcui::mod_busy()) {
-        result.play = false;
+        if (result.setup) result.leave = false;
+        result.play = result.setup = false;
         ImGui::TextWrapped("%s", pcui::mod_status().c_str());
     }
     static SongPool rejected_pool = SONG_MENU;

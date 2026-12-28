@@ -14,7 +14,7 @@
 // the app is gone when the game ends (D215). Windows has no exec: there the app closes its window,
 // starts the game, keeps the lock while it waits for it and exits with it (app_os.cpp). The window is skipped as the game's own launcher is
 // (pc_launcher_wanted): when the player turned "Skip launcher" on, unless Shift is held or --launcher
-// is given, and never when mods need recovery; --play always skips it.
+// is given. --play also skips it, except while a mod operation is running or needs recovery.
 //
 // The install is --install DIR, else DEFJAM_INSTALL_DIR, else the nearest folder above this program
 // that holds installed.json, else the platform's usual place. --dump and --data fill in the first
@@ -60,6 +60,7 @@ extern "C" {
 #include "pc_settings_catalog.h"
 #include "pc_ui.h"
 #include "pc_ui_actions.h"
+#include "pc_mods.h"
 #include "app.h"
 #include "app_os.h"
 
@@ -771,11 +772,12 @@ int main(int argc, char **argv)
             g_updated ? ", just updated" : "");
 
     if (!SDL_Init(SDL_INIT_VIDEO)) fail(std::string("No display to show the launcher on: ") + SDL_GetError());
-    int skip = pc_mods_needs_recovery() ? 0 : recomp_settings_get("launcher", "skip", 0);
+    const bool mod_recovery = pc_mods_needs_recovery() || pcui::mod_external_busy();
+    int skip = recomp_settings_get("launcher", "skip", 0);
     // Without a playable install there is only the setup to show. Just after its own update the app
     // always shows its window: the update was started from it, and the new app offers to build the
     // game it carries (a player who skips the launcher would otherwise go straight into the old one).
-    bool force = force_launcher || g_updated || shift_held() || ((skip || play_now) && controller_launcher_held());
+    bool force = force_launcher || mod_recovery || g_updated || shift_held() || ((skip || play_now) && controller_launcher_held());
     if (!in.installed || pc_launcher_wanted(skip, force, play_now && !force, shift_held(), 0)) {
         pc_input_start();                           // pads drive the menus, as in the game's launcher
         int open_setup = 0;
