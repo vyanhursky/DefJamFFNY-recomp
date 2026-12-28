@@ -259,6 +259,8 @@ class BehaviorPlan:
                         identity=[token,rig.pose_sha256,tracks]
                         if context:
                             identity.append(digest(context['output_context'][1]))
+                        if authored:
+                            identity.append(source['tags'])
                         internal='@caf-retail/'+fingerprint(identity)
                         resource=dict(template=token,tracks=tracks,rig_sha256=rig.pose_sha256,
                                       bone_count=len(rig.rows),**context)
