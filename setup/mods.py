@@ -18,6 +18,7 @@ import re
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -1180,6 +1181,48 @@ class Manager:
                                        self.cancelled, self.progress)
             self.progress('Takeover files verified. Enable The Takeover in Campaigns.')
 
+    def prepare_takeover(self, source):
+        # The launcher runs in the installed source tree. Its own update
+        # payload can be newer than the currently installed game.
+        game_source = Path(__file__).resolve().parents[1]
+        if os.environ.get('DEFJAM_INSTALL_DIR'):
+            install = Path(os.environ['DEFJAM_INSTALL_DIR']).resolve()
+            receipt = read_json(install / 'installed.json', {})
+            check(isinstance(receipt, dict) and all(isinstance(receipt.get(k), str) for k in ('source', 'data')),
+                  'Missing or invalid game installation receipt.')
+            game_source = Path(receipt['source']).resolve(strict=True)
+            check(game_source.name == 'source' and game_source.parent.parent == install / 'versions'
+                  and Path(receipt['data']).resolve() == self.data,
+                  'Campaign runtime does not belong to this installation.')
+        scripts = game_source / 'scripts'
+        helper = scripts / 'djtt_native_runtime_install.py'
+        python = scripts.parent.parent / ('python/python.exe' if os.name == 'nt' else 'python/bin/python3')
+        interpreter = os.environ.get('RECOMP_DJTT_TRUSTED_PYTHON') or str(python)
+        ffmpeg = os.environ.get('RECOMP_DJTT_FFMPEG') or str(python.parent / ('ffmpeg.exe' if os.name == 'nt' else 'ffmpeg'))
+        check(helper.is_file() and Path(interpreter).is_absolute() and Path(interpreter).is_file(),
+              'Campaign runtime missing. Repair the game installation.')
+        check(Path(ffmpeg).is_absolute() and Path(ffmpeg).is_file(), 'Campaign audio decoder missing.')
+        directory = self.data / 'campaigns/djtt'
+        selector = ordinary_path(directory / 'runtime.ini', root=self.data)
+        cache = self.root / 'takeover-runtime.json'
+        # Only reuse the exact generation published by this runtime. The game
+        # repeats ownership, menu and venue validation before mounting it.
+        fingerprint = [self.runtime, str(helper), str(interpreter), str(self.game), source.name,
+                       hashlib.sha256(helper.read_bytes()).hexdigest()]
+        if selector.is_file() and selector.stat().st_size < 65536:
+            saved = read_json(cache, {})
+            if (isinstance(saved, dict) and saved.get('inputs') == fingerprint and
+                    saved.get('selector') == hashlib.sha256(selector.read_bytes()).hexdigest()):
+                return
+        self.progress('Preparing Takeover scenes, narration and venues')
+        result = subprocess.run([interpreter, '-I', '-B', helper, 'prepare', self.data, self.game, source, ffmpeg],
+                                capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if result.returncode:
+            details = result.stderr.decode('utf-8', errors='replace').strip().splitlines()
+            raise ModError('Campaign preparation failed. ' + (details[-1][:300] if details else 'Check the installation.'))
+
+        atomic_json(cache, dict(inputs=fingerprint, selector=hashlib.sha256(selector.read_bytes()).hexdigest()))
+
     def activate_campaign(self, identifier, selected):
         contract.slug(identifier)
         with file_lock(self.root / 'runtime.lock'):
@@ -1192,8 +1235,9 @@ class Manager:
                 pack = self.campaign_manifest(identifier, receipt)
                 if pack['adapter'] == 'takeover-v1':
                     self.progress('Checking Takeover files')
-                    takeover_source.verify(self.data / 'cache/takeover-source' / takeover_source.INVENTORY_SHA,
-                                           self.cancelled)
+                    source = self.data / 'cache/takeover-source' / takeover_source.INVENTORY_SHA
+                    takeover_source.verify(source, self.cancelled)
+                    self.prepare_takeover(source)
                 if identifier not in active:
                     active.append(identifier)
             elif identifier in active:
@@ -1201,6 +1245,7 @@ class Manager:
             self.cancelled()
             atomic_json(self.root / 'state.json', state)
             self.progress('Campaign enabled for next Play.' if selected else 'Campaign disabled. Saves retained.')
+            self.view()  # Publish while the game is still excluded by runtime.lock.
 
     def campaign_manifest(self, identifier, receipt):
         contract.slug(identifier)

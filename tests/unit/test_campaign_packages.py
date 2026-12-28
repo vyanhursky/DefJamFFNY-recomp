@@ -83,8 +83,11 @@ def test_two_independent_campaigns_and_local_reinstall(host, tmp_path, monkeypat
     with pytest.raises(ValueError, match='Missing Takeover'):
         m.activate_campaign('djtt', True)
     m.import_takeover(synthetic_disc(tmp_path, monkeypatch))
+    prepared = []
+    monkeypatch.setattr(m, 'prepare_takeover', prepared.append)
     for name in ('djtt', 'harbor'):
         m.activate_campaign(name, True)
+    assert prepared == [m.data / 'cache/takeover-source' / mods.takeover_source.INVENTORY_SHA]
     m.view()
     view = (m.root / 'view.ini').read_text()
     assert view.count('category=campaigns') == 3 and view.count('enabled=1') == 2
@@ -197,3 +200,34 @@ def test_edited_pack_cannot_be_enabled(host, tmp_path):
     with pytest.raises(ValueError, match='changed'):
         m.activate_campaign('harbor', True)
     assert not m.state().get('campaigns')
+
+def test_takeover_preparation_failure_and_reuse(host, tmp_path, monkeypatch):
+    m, _ = host
+    m.install_local(archive(tmp_path, campaign('djtt'))[0])
+    m.import_takeover(synthetic_disc(tmp_path, monkeypatch))
+    monkeypatch.delenv('DEFJAM_INSTALL_DIR', raising=False)
+    monkeypatch.setenv('RECOMP_DJTT_TRUSTED_PYTHON', mods.sys.executable)
+    monkeypatch.setenv('RECOMP_DJTT_FFMPEG', mods.sys.executable)
+    selector = m.data / 'campaigns/djtt/runtime.ini'
+    calls = []
+
+    def prepare(args, **kwargs):
+        calls.append(args)
+        if len(calls) == 1:
+            return mods.subprocess.CompletedProcess(args, 1, stderr=b'Unusable source')
+        selector.parent.mkdir(parents=True, exist_ok=True)
+        selector.write_bytes(b'example')
+        return mods.subprocess.CompletedProcess(args, 0)
+
+    monkeypatch.setattr(mods.subprocess, 'run', prepare)
+    with pytest.raises(mods.ModError, match='Unusable source'):
+        m.activate_campaign('djtt', True)
+    assert not m.state().get('campaigns')
+    m.activate_campaign('djtt', True)
+    m.activate_campaign('djtt', False)
+    assert 'enabled=0' in (m.root / 'view.ini').read_text()
+    m.activate_campaign('djtt', True)
+    assert len(calls) == 2
+    selector.write_bytes(b'changed')
+    m.activate_campaign('djtt', True)
+    assert len(calls) == 3
