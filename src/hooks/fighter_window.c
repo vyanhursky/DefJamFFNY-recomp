@@ -12,10 +12,13 @@ static int compare_word(const void *left, const void *right) {
 int fighter_window_at(const FighterWindow *w, uint32_t i, FighterWindowRow *out) {
     const uint8_t *p;
     if (!w || !w->bytes || !out || i >= w->count) return 0;
-    p = w->bytes + 120 + i * 24;
+    p = w->bytes + 120 + i * (w->version == 5 ? 36 : w->version == 4 ? 28 : 24);
     out->stable_handle = word(p); out->selection_key = word(p + 4); out->symbol_hash = word(p + 8);
     out->record_offset = word(p + 12); out->core_id = word(p + 16);
     out->retail_selection_plus_one=word(p+20);
+    out->raw_battle_stats = w->version >= 4 ? word(p + 24) : 0;
+    out->archetype = w->version == 5 ? word(p + 28) : 0;
+    out->blazins = w->version == 5 ? word(p + 32) : 0;
     return 1;
 }
 int fighter_window_decode(FighterWindow *out, const uint8_t *bytes, size_t size) {
@@ -25,11 +28,12 @@ int fighter_window_decode(FighterWindow *out, const uint8_t *bytes, size_t size)
     memset(out, 0, sizeof *out);
     if (!bytes || size < 144 || size > FIGHTER_WINDOW_MAX_FILE
         || !((!memcmp(bytes,"FWR1",4) && word(bytes+4)==1) || (!memcmp(bytes,"FWR2",4) && word(bytes+4)==2)
-             || (!memcmp(bytes,"FWR3",4) && word(bytes+4)==3))
+             || (!memcmp(bytes,"FWR3",4) && word(bytes+4)==3) || (!memcmp(bytes,"FWR4",4) && word(bytes+4)==4)
+             || (!memcmp(bytes,"FWR5",4) && word(bytes+4)==5))
         || word(bytes + 12) != FIGHTER_WINDOW_BANKS) return 0;
     w.bytes = bytes; w.count = word(bytes + 8); w.table = word(bytes + 16); w.sod_size = word(bytes + 20);
     w.version=word(bytes+4);
-    if (!w.count || w.count > FIGHTER_WINDOW_MAX_COUNT || size != 120 + w.count * 24u
+    if (!w.count || w.count > FIGHTER_WINDOW_MAX_COUNT || size != 120 + w.count * (w.version == 5 ? 36u : w.version == 4 ? 28u : 24u)
         || w.table > 255 || w.sod_size < 104 || w.sod_size > 64u * 1024u * 1024u) return 0;
     for (uint32_t i = 0; i < FIGHTER_WINDOW_BANKS; ++i) {
         const uint8_t *p = bytes + 24 + i * 24;
@@ -52,12 +56,25 @@ int fighter_window_decode(FighterWindow *out, const uint8_t *bytes, size_t size)
             || (w.version==1 && r.retail_selection_plus_one)
             || (w.version<3 && r.retail_selection_plus_one>99)
             || r.retail_selection_plus_one==100 || r.retail_selection_plus_one>0x7fffffffu) return 0;
+        if (r.archetype || r.blazins) {
+            if (r.core_id > 86 || (r.retail_selection_plus_one && r.retail_selection_plus_one <= 99)
+                || (r.archetype && (r.archetype < 87 || r.archetype > 141))) return 0;
+            for (unsigned j = 0; j < 4; ++j) {
+                unsigned move = (r.blazins >> (8 * j)) & 255u;
+                if (!move || move > 82) return 0;
+            }
+        }
+        if (r.raw_battle_stats) {
+            if (r.raw_battle_stats >> 28) return 0;
+            for (uint32_t j = 0; j < 7; ++j)
+                if (j != 5 && !(r.raw_battle_stats >> (4 * j) & 15u)) return 0;
+        }
         /* Cross-domain identities/record ownership must also be unique. */
         for (uint32_t j = 0; j < FIGHTER_WINDOW_BANKS; ++j)
             if (r.record_offset == w.banks[j].record_offset || r.symbol_hash == w.banks[j].symbol_hash) return 0;
         previous = r.selection_key;
     }
-    if (w.version == 3) {
+    if (w.version >= 3) {
         uint8_t *children = (uint8_t *)calloc(w.count, 1);
         if (!children) return 0;
         for (uint32_t i = 0; i < w.count; ++i) {
@@ -66,6 +83,7 @@ int fighter_window_decode(FighterWindow *out, const uint8_t *bytes, size_t size)
             if (row.retail_selection_plus_one > 99
                 && (!fighter_window_find(&w, row.retail_selection_plus_one - 1, &parent_index, &parent)
                     || parent_index == i || parent.retail_selection_plus_one || parent.core_id != row.core_id
+                    || parent.archetype != row.archetype || parent.blazins != row.blazins
                     || ++children[parent_index] > 2)) {
                 free(children); return 0;
             }

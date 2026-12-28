@@ -166,6 +166,7 @@ def test_the_bundled_build_reads_nothing_from_the_computer(tmp_path):
     assert values['CMAKE_C_COMPILER'] == f'{tools}/bin/zig-cc' and values['CMAKE_CXX_COMPILER'] == f'{tools}/bin/zig-c++'
     assert values['CMAKE_PREFIX_PATH'] == str(deps)
     assert values['CMAKE_FIND_USE_CMAKE_SYSTEM_PATH'] == values['CMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH'] == 'OFF'
+    assert values['Python3_EXECUTABLE'] == str(setup.python)
     # The stub loader is linked against but never found at run time: no run path into the payload.
     assert values['Vulkan_LIBRARY'] == f'{deps}/link/libvulkan.so' and values['CMAKE_SKIP_RPATH'] == 'ON'
     assert values['SHADERC_LIBRARY'] == f'{deps}/lib/libshaderc_combined.a'

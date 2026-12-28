@@ -21,6 +21,11 @@ import time
 REPO = Path(__file__).resolve().parents[1]
 # The game executable in a build folder: an .exe on Windows only.
 EXE_NAME = 'defjam_recomp.exe' if os.name == 'nt' else 'defjam_recomp'
+GAME_GENERATOR_INPUTS = (
+    'setup/fighter_menu_random.py', 'setup/fighter_random_tile_art.py',
+    'setup/fighter_menu.py', 'setup/fighter_apt.py',
+    'setup/fighter_assets.py', 'setup/fighter_keys.py',
+)
 ANALYSIS_FILES = (
     'game_files/default_analysis.json',
     'tools/disasm/output/functions.json', 'tools/disasm/output/labels.json',
@@ -219,6 +224,7 @@ def build_inputs(repo, toolkit, python=None):
     verify_lift(repo, toolkit, python)
     paths = source_files(repo / 'src', {'.c', '.cpp', '.m', '.h', '.inc', '.hlsl'})
     paths += [repo / 'CMakeLists.txt', repo / 'CMakePresets.json']
+    paths += [repo / name for name in GAME_GENERATOR_INPUTS]
     runtime = source_files(toolkit / 'src', {'.c', '.cpp', '.h', '.inc', '.hlsl', '.txt', '.in'})
     runtime += source_files(toolkit / 'include', {'.h'}) + [toolkit / 'CMakeLists.txt']
     return {'game_sources': hashes(repo, paths), 'runtime': hashes(toolkit, runtime),

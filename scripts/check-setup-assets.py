@@ -256,9 +256,14 @@ def check_windows_tool_imports(folder):
     """Compiler tools may load their four included DLLs or Windows' libraries;
     never a developer machine's VC runtime/SDK or an unshipped library."""
     binaries = [p for p in (folder / 'tools').rglob('*') if p.suffix.lower() in ('.exe', '.dll')]
+    ccache = folder / engine.windows_contract().CCACHE_EXE
+    if ccache.is_file():
+        binaries.append(ccache)
     included = {p.name.lower() for p in (folder / 'tools/llvm-mingw/bin').glob('*.dll') if p.is_file()}
     for path in binaries:
         for dll in pe_imports(path.read_bytes()):
+            if dll == 'msvcrt.dll' and path == ccache:
+                continue  # The upstream ccache build uses the Windows inbox CRT.
             if dll in WINDOWS_TOOL_DLLS:
                 if dll not in included:
                     raise ValueError('Bundled Windows tool dependency is missing: ' + dll)

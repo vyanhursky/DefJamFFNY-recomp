@@ -66,7 +66,7 @@ class Skin:
 
         def scalar(offset, size):
             at = model.data_range(offset, size)
-            index = bisect_left(relocations, offset)
+            index = bisect_left(relocations, offset - 3 if model.packed_source else offset)
             require(index == len(relocations) or relocations[index] >= offset + size,
                     'Skin scalar data contains a pointer relocation')
             return model.data[at:at + size]

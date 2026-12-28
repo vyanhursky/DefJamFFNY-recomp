@@ -374,7 +374,7 @@ int song_read_tags(const char *path, SongTags *out)
 /* ---- decoding --------------------------------------------------------------------------------- */
 
 /* Decoded, stereo, 44.1 kHz: frames * 2 int16. */
-static int16_t *decode_file(const char *path, size_t *frames, char *err, size_t errn)
+static int16_t *decode_file(const char *path, size_t *frames, unsigned min_seconds, char *err, size_t errn)
 {
     uint8_t *d;
     size_t n;
@@ -406,7 +406,7 @@ static int16_t *decode_file(const char *path, size_t *frames, char *err, size_t 
     free(d);
     if (!pcm || !ch || !rate || !count) { free(pcm); fail(err, errn, "not a music file this game can read"); return NULL; }
     if (count / rate > MAX_SECONDS) count = (uint64_t)MAX_SECONDS * rate;
-    if (count < (uint64_t)MIN_SECONDS * rate) { free(pcm); fail(err, errn, "shorter than 5 seconds"); return NULL; }
+    if (count < (uint64_t)min_seconds * rate) { free(pcm); fail(err, errn, "shorter than 5 seconds"); return NULL; }
     /* Stereo at 44.1 kHz (linear interpolation; most files are 44.1 kHz already). */
     size_t out_frames = (size_t)(count * RATE / rate);
     int16_t *st = (int16_t *)malloc(out_frames * 2 * sizeof *st);
@@ -488,7 +488,7 @@ static int buf_add(Buf *b, const void *data, size_t n)
 
 /* One SCHl stream of frames stereo samples at pcm: the template's header with the sample count
  * and rate set, SCCl, SCDl blocks (split channels, each with its two history words), SCEl. */
-static int write_stream(Buf *out, const SongTemplate *t, const int16_t *pcm, size_t frames)
+static int write_stream(Buf *out, const SongTemplate *t, const int16_t *pcm, size_t frames, unsigned rate)
 {
     uint8_t hdr[128];
     memcpy(hdr, t->header, t->header_n);
@@ -497,7 +497,7 @@ static int write_stream(Buf *out, const SongTemplate *t, const int16_t *pcm, siz
         if (tag == 0xFF) break;
         if (tag == 0xFC || tag == 0xFD || tag == 0xFE) continue;
         uint8_t len = hdr[i++];
-        uint32_t v = tag == 0x85 ? (uint32_t)frames : tag == 0x84 ? RATE : 0;
+        uint32_t v = tag == 0x85 ? (uint32_t)frames : tag == 0x84 ? rate : 0;
         if ((tag == 0x85 || tag == 0x84) && len >= 1 && len <= 4)
             for (int k = 0; k < len; k++) hdr[i + k] = (uint8_t)(v >> (8 * (len - 1 - k)));
         i += len;
@@ -537,7 +537,7 @@ static int write_stream(Buf *out, const SongTemplate *t, const int16_t *pcm, siz
 /* ---- the template's map ------------------------------------------------------------------------ */
 
 typedef struct {
-    uint32_t nodes, samples_table, track0;       /* track 0: samples 0 .. track0-1 */
+    uint32_t nodes, events_table, samples_table, track0; /* track 0: samples 0 .. track0-1 */
     uint32_t full[256], nfull;                   /* 1-based sample numbers of the longest play */
 } MapInfo;
 
@@ -554,6 +554,7 @@ static int map_info(const uint8_t *d, size_t n, MapInfo *m)
     uint32_t sub = (rd32be(d + eo + 4) >> 20) & 0xF;
     so = eo + 0x10 + sub * 4;
     CHECK(so, events * 2);
+    m->events_table = so;
     eo = rd16le(d + so + (events - 1) * 2) * 4;
     CHECK(eo, 0x10);
     sub = (rd32be(d + eo + 0x0C) >> 8) & 0x3F;
@@ -746,7 +747,34 @@ static int16_t *lane_pcm(const int16_t *pcm, size_t frames, int lane)
  * lane_map (its chain's place, scaled to K). out_dir/pieces.txt lists the pieces for the play-time
  * remap (song_plan).
  */
+typedef struct {
+    uint8_t *mus;
+    int16_t *pcm;
+    unsigned rate, count;
+    size_t frames, start[4], length[4];
+    uint32_t ms[4];
+} StageCue;
+
+static int padded_stream(Buf *mus, const SongTemplate *t, const int16_t *pcm, size_t n, unsigned rate)
+{
+    return write_stream(mus, t, pcm, n, rate) &&
+           buf_add(mus, NULL, (STREAM_ALIGN - mus->n % STREAM_ALIGN) % STREAM_ALIGN);
+}
+
+static int write_stage_cue(Buf *mus, const SongTemplate *t, const StageCue *cue, unsigned i, uint32_t *ms)
+{
+    if (cue->mus) {
+        *ms = cue->ms[i];
+        return buf_add(mus, cue->mus + cue->start[i], cue->length[i]) &&
+               buf_add(mus, NULL, (STREAM_ALIGN - mus->n % STREAM_ALIGN) % STREAM_ALIGN);
+    }
+    size_t from = i * cue->frames / cue->count, to = (i + 1) * cue->frames / cue->count;
+    *ms = (uint32_t)((to - from) * 1000 / cue->rate);
+    return padded_stream(mus, t, cue->pcm + 2 * from, to - from, cue->rate);
+}
+
 static int convert_pieces(const int16_t *pcm, size_t frames, const SongTemplate *t, const MapInfo *m, int interactive,
+                          const StageCue *cue, unsigned rate,
                           uint8_t *mpf, Buf *mus, const char *out_dir, char *err, size_t errn)
 {
     static uint32_t off[4][256], ms[4][256];
@@ -766,21 +794,20 @@ static int convert_pieces(const int16_t *pcm, size_t frames, const SongTemplate 
         if (!src) { free(tail); return fail(err, errn, "out of memory"); }
         for (uint32_t k = 0; k < K; k++) {
             size_t at = mus->n;
-            const int16_t *piece = src + edges[k] * 2;
+            const int16_t *piece = src;
             if (edges[k] + P > frames) {                          /* the last piece: padded */
                 size_t have = edges[k] < frames ? frames - edges[k] : 0;
                 memset(tail, 0, P * 2 * sizeof *tail);
                 if (have) memcpy(tail, src + edges[k] * 2, have * 2 * sizeof *tail);
                 piece = tail;
-            }
-            if (!write_stream(mus, t, piece, P) ||
-                !buf_add(mus, NULL, (STREAM_ALIGN - mus->n % STREAM_ALIGN) % STREAM_ALIGN)) {
+            } else piece = src + edges[k] * 2;
+            if (!padded_stream(mus, t, piece, P, rate)) {
                 if (lane) free(src);
                 free(tail);
                 return fail(err, errn, "out of memory");
             }
             off[lane][k] = (uint32_t)(at / 0x80);
-            ms[lane][k] = (uint32_t)(P * 1000 / RATE);
+            ms[lane][k] = (uint32_t)(P * 1000 / rate);
         }
         if (lane) free(src);
     }
@@ -795,7 +822,7 @@ static int convert_pieces(const int16_t *pcm, size_t frames, const SongTemplate 
      * filter the game's route chose) is listed in pieces.txt.
      */
     uint32_t total = K * lanes, lane_of[256];
-    const size_t F = RATE - RATE % 28;                            /* a second of silence */
+    const size_t F = rate - rate % 28;                            /* a second of silence */
     int16_t *quiet = NULL;
     for (uint32_t i = 0; i < m->track0 && i < 256; i++) {
         lane_of[i] = interactive ? (uint32_t)lm.lane[i] & 3 : 0;
@@ -808,13 +835,20 @@ static int convert_pieces(const int16_t *pcm, size_t frames, const SongTemplate 
          * own after them, so every entry steps forward: the game played nothing at all for a
          * table whose last entries named one piece. The remap gives them pieces when they play. */
         size_t at = mus->n;
-        if (!quiet && !(quiet = (int16_t *)calloc(F * 2, sizeof *quiet))) return fail(err, errn, "out of memory");
-        if (!write_stream(mus, t, quiet, F) || !buf_add(mus, NULL, (STREAM_ALIGN - mus->n % STREAM_ALIGN) % STREAM_ALIGN)) {
+        uint32_t duration = (uint32_t)(F * 1000 / rate);
+        int ok;
+        if (cue && i + 1 >= SONG_BLAZIN_FIRST && i + 1 < SONG_BLAZIN_FIRST + cue->count) {
+            ok = write_stage_cue(mus, t, cue, i + 1 - SONG_BLAZIN_FIRST, &duration);
+        } else {
+            if (!quiet && !(quiet = (int16_t *)calloc(F * 2, sizeof *quiet))) return fail(err, errn, "out of memory");
+            ok = padded_stream(mus, t, quiet, F, rate);
+        }
+        if (!ok) {
             free(quiet);
             return fail(err, errn, "out of memory");
         }
         wr32le(mpf + m->samples_table + i * 8, (uint32_t)(at / 0x80));
-        wr32le(mpf + m->samples_table + i * 8 + 4, (uint32_t)(F * 1000 / RATE));
+        wr32le(mpf + m->samples_table + i * 8 + 4, duration);
     }
     free(quiet);
     char file[1100];
@@ -830,6 +864,23 @@ static int convert_pieces(const int16_t *pcm, size_t frames, const SongTemplate 
     return 1;
 }
 
+/* Event 5 of the Stage template finishes a fighter sound effect. Its first and
+ * last commands replace the music stream. Match them so the fighter callback
+ * can skip those commands while keeping the effect reset between them. */
+static void plan_stage_effect(const uint8_t *mpf, size_t n, const MapInfo *map, SongPlan *plan)
+{
+    if (map->track0 != SONG_BLAZIN_LAST || map->nodes <= SONG_STAGE_OUTRO_NODE || mpf[0x0F] <= 5)
+        return;
+    size_t event = 4u * rd16le(mpf + map->events_table + 2u * 5);
+    if (event + 0x40 > n || rd16le(mpf + event + 0x0C) != 5 || (mpf[event + 0x0E] & 63u) != 3)
+        return;
+    const uint8_t *first = mpf + event + 0x10, *last = mpf + event + 0x30;
+    if (first[0] == 1 && first[9] == 4 && rd16le(first + 12) == 0 && rd16le(first + 14) == 0x100 &&
+        last[0] == 1 && last[9] == 4 && rd16le(last + 12) == SONG_STAGE_OUTRO_NODE &&
+        rd16le(last + 14) == 255)
+        plan->stage_effect_event = (uint32_t)event;
+}
+
 /* The play-time order of a converted song (song_convert.h). */
 int song_plan(const uint8_t *mpf, size_t n, const char *pieces_txt, SongPlan *p)
 {
@@ -840,6 +891,7 @@ int song_plan(const uint8_t *mpf, size_t n, const char *pieces_txt, SongPlan *p)
     if (!map_info(mpf, n, &m) || sscanf(pieces_txt, "pieces %u lanes %u%n", &K, &lanes, &used) != 2) return 0;
     if (!K || K > 256 || !lanes || lanes > 4) return 0;
     p->table = m.samples_table;
+    plan_stage_effect(mpf, n, &m, p);
     p->track0 = (int)(m.track0 < 256 ? m.track0 : 256);
     p->pieces = (int)K;
     p->lanes = (int)lanes;
@@ -943,21 +995,48 @@ int song_template_load(const char *game_dir, int interactive, SongTemplate *t, c
 
 /* ---- a song ------------------------------------------------------------------------------------ */
 
-int song_convert(const char *path, const char *out_dir, const SongTemplate *t, int interactive, char *err, size_t errn)
+static int song_convert_impl(const char *path, const char *out_dir, const SongTemplate *t, int interactive,
+                             const StageCue *cue, char *err, size_t errn)
 {
     size_t frames;
     MapInfo m;
     char file[1100];
     int ok = 0;
     if (!map_info(t->mpf, t->mpf_n, &m)) return fail(err, errn, "the template's map is not one this version reads");
-    int16_t *pcm = decode_file(path, &frames, err, errn);
+    int16_t *pcm = decode_file(path, &frames, MIN_SECONDS, err, errn);
     if (!pcm) return 0;
     uint8_t *mpf = (uint8_t *)malloc(t->mpf_n);
     Buf mus = {0};
     if (!mpf) { free(pcm); return fail(err, errn, "out of memory"); }
     memcpy(mpf, t->mpf, t->mpf_n);
     if (interactive != t->interactive) { fail(err, errn, "the template does not match the song's mode"); goto done; }
-    if (!convert_pieces(pcm, frames, t, &m, interactive, mpf, &mus, out_dir, err, errn)) goto done;
+    unsigned rate = cue ? cue->rate : RATE;
+    if (rate != RATE) {
+        size_t count = frames * rate / RATE;
+        if (!count) { fail(err, errn, "the stage song is too short"); goto done; }
+        /* Downsample in place: source positions are always at or ahead of the destination. */
+        for (size_t i = 0; i < count; i++) {
+            size_t at = i * RATE / rate, next = at + 1 < frames ? at + 1 : at;
+            int fraction = (int)(i * RATE % rate);
+            for (size_t c = 0; c < 2; c++)
+                pcm[i * 2 + c] = (int16_t)((pcm[at * 2 + c] * ((int)rate - fraction) +
+                                            pcm[next * 2 + c] * fraction) / (int)rate);
+        }
+        frames = count;
+    }
+    if (cue) {
+        /* In minitrack2, node 99 plays sample 63 and leads to 100 (sample 64).
+         * Node 96 handles the loop and its native exit. Skip the unused slot for three-piece cues. */
+        if (m.nodes <= 100 || m.track0 != SONG_BLAZIN_LAST) {
+            fail(err, errn, "stage map does not have the expected Blazin section"); goto done;
+        }
+        size_t edge = 4u * rd16le(mpf + 0x20 + 99 * 2);
+        if (edge + 0x14 > t->mpf_n || rd16le(mpf + edge) != 63 || rd16le(mpf + edge + 0x12) != 100) {
+            fail(err, errn, "stage map does not have the expected Blazin route"); goto done;
+        }
+        if (cue->count == 3) mpf[edge + 0x12] = 96;
+    }
+    if (!convert_pieces(pcm, frames, t, &m, interactive, cue, rate, mpf, &mus, out_dir, err, errn)) goto done;
     snprintf(file, sizeof file, "%s" HOST_SEP "main.mus", out_dir);
     if (!write_all(file, mus.p, mus.n)) { fail(err, errn, "cannot write the converted song"); goto done; }
     snprintf(file, sizeof file, "%s" HOST_SEP "loading0.mus", out_dir);
@@ -971,5 +1050,123 @@ done:
     free(pcm);
     free(mpf);
     free(mus.p);
+    return ok;
+}
+
+int song_convert(const char *path, const char *out_dir, const SongTemplate *t, int interactive, char *err, size_t errn)
+{
+    return song_convert_impl(path, out_dir, t, interactive, NULL, err, errn);
+}
+
+static int load_donor_member(const char *game_dir, const char *id, const char *file,
+                             uint8_t **data, size_t *n, size_t limit)
+{
+    char name[64], viv[1100];
+    snprintf(name, sizeof name, "music\\%s\\%s", id, file);
+    for (int v = 0; v < 5; v++) {
+        snprintf(viv, sizeof viv, "%s" HOST_SEP "audio" HOST_SEP "music%d.viv", game_dir, v);
+        if (big_find(viv, name, data, n, limit)) return 1;
+    }
+    return 0;
+}
+
+/* Validate the EA stream, find its original sample rate, and retain the exact bytes through SCEl. */
+static size_t cue_stream(const uint8_t *stream, size_t n, unsigned *rate)
+{
+    if (n < 16 || memcmp(stream, "SCHl", 4) || memcmp(stream + 8, "PT", 2)) return 0;
+    size_t end = rd32le(stream + 4);
+    if (end < 16 || end > n) return 0;
+    unsigned hz = 0;
+    for (size_t p = 12; p < end;) {
+        uint8_t tag = stream[p++];
+        if (tag == 0xFF) break;
+        if (tag >= 0xFC) continue;
+        if (p == end) return 0;
+        unsigned len = stream[p++];
+        if (len > end - p) return 0;
+        if (tag == 0x84 && len <= 4)
+            for (unsigned j = 0; j < len; j++) hz = (hz << 8) | stream[p + j];
+        p += len;
+    }
+    if ((hz != 36000u && hz != RATE) || (*rate && *rate != hz)) return 0;
+    *rate = hz;
+    for (size_t p = end; p + 8 <= n;) {
+        size_t len = rd32le(stream + p + 4);
+        if (len < 8 || len > n - p) return 0;
+        if (!memcmp(stream + p, "SCEl", 4)) return p + len;
+        p += len;
+    }
+    return 0;
+}
+
+static int load_retail_cue(const char *game_dir, const char *id, StageCue *cue)
+{
+    uint8_t *map = NULL;
+    size_t n = 0, mus_n = 0;
+    MapInfo m;
+    int ok = 0;
+    if (!load_donor_member(game_dir, id, "tune.mpf", &map, &n, 4u << 20) ||
+        !load_donor_member(game_dir, id, "main.mus", &cue->mus, &mus_n, 64u << 20) ||
+        !map_info(map, n, &m) || map[0x0F] < 3) goto done;
+    size_t event = 4u * rd16le(map + m.events_table + 4);
+    if (event + 0x10 > n) goto done;
+    unsigned cmds = map[event + 14] & 63, node = m.nodes;
+    if (event + 0x10 + 16u * cmds > n) goto done;
+    for (unsigned i = 0; i < cmds; i++) {
+        const uint8_t *cmd = map + event + 0x10 + i * 16;
+        if ((cmd[0] & 1) && cmd[9] == 4 && rd16le(cmd + 14) == 255)
+            node = rd16le(cmd + 12);
+    }
+    unsigned start = node;
+    /* Each verified retail Blazin loop has three or four samples for selector 50. */
+    for (unsigned step = 0; step < 16 && node < m.nodes; step++) {
+        size_t at = 4u * rd16le(map + 0x20 + node * 2);
+        if (at + 0x10 > n) goto done;
+        unsigned sample = rd16le(map + at), routes = (rd32be(map + at + 4) >> 20) & 15;
+        if (sample && sample <= m.track0) {
+            unsigned i = cue->count++;
+            if (i >= 4) goto done;
+            const uint8_t *entry = map + m.samples_table + (sample - 1) * 8;
+            cue->start[i] = (size_t)rd32le(entry) * STREAM_ALIGN;
+            cue->ms[i] = rd32le(entry + 4);
+            if (cue->start[i] >= mus_n || !cue->ms[i]) goto done;
+            cue->length[i] = cue_stream(cue->mus + cue->start[i], mus_n - cue->start[i], &cue->rate);
+            if (!cue->length[i]) goto done;
+        }
+        node = m.nodes;
+        if (at + 0x10 + 4u * routes > n) goto done;
+        for (unsigned r = 0; r < routes; r++) {
+            const uint8_t *edge = map + at + 0x10 + r * 4;
+            if ((int8_t)edge[0] <= 50 && (int8_t)edge[1] >= 50) { node = rd16le(edge + 2); break; }
+        }
+        if (node == start) {
+            ok = cue->count == 3 || cue->count == 4;
+            break;
+        }
+    }
+done:
+    free(map);
+    return ok;
+}
+
+int song_convert_stage(const char *path, const char *out_dir, const SongTemplate *t, const char *game_dir,
+                       const char *retail_cue, const char *custom_cue, char *err, size_t errn)
+{
+    StageCue cue = {0};
+    int ready;
+    if (custom_cue) {
+        cue.count = 4;
+        cue.rate = RATE;
+        cue.pcm = decode_file(custom_cue, &cue.frames, 0, err, errn);
+        ready = cue.pcm != NULL;
+        if (ready && cue.frames < 4 * RATE / 1000)
+            ready = fail(err, errn, "the Blazin loop is too short");
+    } else {
+        ready = retail_cue && load_retail_cue(game_dir, retail_cue, &cue);
+        if (!ready) fail(err, errn, "cannot read the chosen retail Blazin loop from the dump");
+    }
+    int ok = ready && song_convert_impl(path, out_dir, t, 0, &cue, err, errn);
+    free(cue.mus);
+    free(cue.pcm);
     return ok;
 }

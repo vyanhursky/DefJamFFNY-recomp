@@ -538,6 +538,10 @@ def pipeline_fixture(tmp_path):
         p = toolkit / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text('{}', encoding='utf-8')
+    for name in pipeline.GAME_GENERATOR_INPUTS:
+        p = repo / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text('# synthetic build generator', encoding='utf-8')
     pipeline.write_state(toolkit / 'game_files/defjam-analysis-state.json',
                          {'inputs': pipeline.analysis_inputs(repo, toolkit),
                           'outputs': pipeline.analysis_outputs(toolkit)})

@@ -135,7 +135,9 @@ def read_candidates(paths, key=xbox.PORT_KEY):
     def add(candidate):
         safe_name(candidate.name)
         prior = found.get(candidate.name.casefold())
-        require(prior is None or (prior.name == candidate.name and prior.raw == candidate.raw),
+        randomizer = 'StoryRandomizer.dat'
+        require(prior is None or (prior.name == candidate.name and prior.raw == candidate.raw and
+                                  prior.files.get(randomizer) == candidate.files.get(randomizer)),
                 'conflicting saves for %s; import one at a time' % candidate.name)
         if prior is None:
             found[candidate.name.casefold()] = candidate
@@ -169,6 +171,12 @@ def read_candidates(paths, key=xbox.PORT_KEY):
             extra = {'SaveMeta.xbx': meta}
             if 'saveimage.xbx' in lower:
                 extra['saveimage.xbx'] = siblings[lower['saveimage.xbx']]
+            if name != 'Options' and 'storyrandomizer.dat' in lower:
+                # Keep the port's campaign metadata beside its matching Xbox-format save.
+                # The game validates the version and roster when it next loads the profile.
+                randomizer = siblings[lower['storyrandomizer.dat']]
+                require(len(randomizer) <= 280_000, 'Story Randomizer metadata exceeds size limit')
+                extra['StoryRandomizer.dat'] = randomizer
             add(Candidate(name, 'Xbox', raw, xbox.resign(raw, key), extra, title_files))
     require(found, 'no FFNY profiles found; choose a save export, FFNY save folder or ZIP')
     return sorted(found.values(), key=lambda c: c.name.casefold()), {origin for _, _, _, origin in files}

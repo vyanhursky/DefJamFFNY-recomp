@@ -34,13 +34,16 @@
 #include "recomp/gen/recomp_types.h"
 #include "hooks/song_convert.h"
 #include "hooks/pc_songs.h"
+#include "hooks/song_library.h"
 #include "song_cursor.h"
+#include "song_store.h"
 
 #define CTX_PTR   0x3AD928u
-#define MAX_SONGS PC_SONGS_MAX_ROWS
+#define MAX_SONGS (PC_SONGS_MAX_ROWS + SONG_STAGE_ROOM)
 
 typedef struct {
     char id[16];
+    int stage, cue_playing;
     SongPlan plan;
     uint32_t orig[512];             /* the converted map's sample table: offset, length per sample */
     int cursor, match;              /* next piece; the match it last played in (0: none) */
@@ -50,13 +53,15 @@ typedef struct {
 
 static CursorSong *s_songs;
 static int s_count, s_off = -1, s_trace = -1;
-static int s_match, s_reload = 1, s_cur = -1;
+static int s_match, s_reload = 1, s_cur = -1, s_bound = -1;
 static int s_fresh;                 /* the next custom song set up starts at its beginning (a shortcut) */
 static volatile int s_request;      /* SONG_REQUEST_*, from the shortcuts; done on the game's thread */
 static int s_request_wait;          /* frames it has waited for the song to be playing */
 static uint32_t s_table;            /* the guest table as this file last left it ... */
 static uint32_t s_left[512];        /* ... and its contents */
 static int s_left_n;
+static uint32_t s_stage_effect_source;
+static RECOMP_TLS uint32_t s_effect_event_source;
 
 static double now_ms(void)
 {
@@ -78,7 +83,8 @@ void song_cursor_clear(void)
     free(s_songs);
     s_songs = NULL;
     s_count = 0;
-    s_cur = -1;
+    s_cur = s_bound = -1;
+    s_stage_effect_source = 0;
     s_reload = 1;
 }
 
@@ -86,7 +92,12 @@ static uint8_t *read_file(const char *dir, const char *name, size_t *n)
 {
     char path[1100];
     snprintf(path, sizeof path, "%s" HOST_SEP "%s", dir, name);
+#if defined(_WIN32)
+    WCHAR wide[1100];
+    FILE *f = MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 1100) ? _wfopen(wide, L"rb") : NULL;
+#else
     FILE *f = fopen(path, "rb");
+#endif
     if (!f) return NULL;
     uint8_t *d = (uint8_t *)malloc((1u << 20) + 1);
     *n = d ? fread(d, 1, 1u << 20, f) : 0;
@@ -95,10 +106,9 @@ static uint8_t *read_file(const char *dir, const char *name, size_t *n)
     return d;
 }
 
-void song_cursor_register(const char *id, const char *dir, int interactive)
+void song_cursor_register(const char *id, const char *dir, int stage)
 {
     size_t n = 0, pn = 0;
-    (void)interactive;
     if (s_off < 0) s_off = getenv("RECOMP_SONGS_SEGMENTS") != NULL;
     if (s_off) return;
     if (!s_songs && !(s_songs = (CursorSong *)calloc(MAX_SONGS, sizeof *s_songs))) return;
@@ -108,6 +118,7 @@ void song_cursor_register(const char *id, const char *dir, int interactive)
     memset(s, 0, sizeof *s);
     if (d && pieces && song_plan(d, n, (const char *)pieces, &s->plan)) {
         snprintf(s->id, sizeof s->id, "%s", id);
+        s->stage = stage;
         for (int i = 0; i < s->plan.track0 * 2; i++) {
             const uint8_t *p = d + s->plan.table + i * 4;
             s->orig[i] = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
@@ -132,13 +143,37 @@ static int same_as_left(uint32_t table)
 /* Which custom song, if any, the table at `table` is (still as converted). */
 static int identify(uint32_t table)
 {
-    for (int k = 0; k < s_count; k++) {
-        const CursorSong *s = &s_songs[k];
-        int i = 0, words = s->plan.track0 * 2;
-        while (i < words && MEM32(table + i * 4) == s->orig[i]) i++;
-        if (i == words) return k;
+    if (s_bound < 0) return -1;
+    const CursorSong *s = &s_songs[s_bound];
+    for (int i = 0; i < s->plan.track0 * 2; i++)
+        if (MEM32(table + i * 4) != s->orig[i]) return -1;
+    return s_bound;
+}
+
+void song_cursor_stream_loaded(uint32_t path)
+{
+    int bound = -1;
+    char id[16];
+    /* Synchronous and asynchronous loads both pass music/<entity>/main.mus. */
+    if (s_count && path) {
+        char prefix[7];
+        int i = 0;
+        while (i < 6 && (prefix[i] = (char)MEM8(path + i))) i++;
+        if (i == 6 && !memcmp(prefix, "music", 5) && (prefix[5] == '/' || prefix[5] == '\\')) {
+            path += 6;
+            for (i = 0; i < 15; i++) {
+                char c = (char)MEM8(path + i);
+                if (!c || c == '/' || c == '\\') break;
+                id[i] = c;
+            }
+            id[i] = 0;
+            for (int k = 0; k < s_count; k++)
+                if (!strcmp(id, s_songs[k].id)) { bound = k; break; }
+        }
     }
-    return -1;
+    if (s_bound != bound) s_reload = 1;
+    s_bound = bound;
+    if (bound >= 0 && trace()) fprintf(stderr, "[SONGS] %s: bound loaded stream\n", s_songs[bound].id);
 }
 
 static void remember(uint32_t table, int words)
@@ -155,13 +190,37 @@ static void remember(uint32_t table, int words)
 void song_cursor_map_load(void)
 {
     s_reload = 1;
+    s_stage_effect_source = 0;
     if (s_cur < 0 || !s_table || !same_as_left(s_table)) return;
     const CursorSong *s = &s_songs[s_cur];
     for (int i = 0; i < s->plan.track0 * 2 && i < s_left_n; i++) MEM32(s_table + i * 4) = s->orig[i];
     remember(s_table, s->plan.track0 * 2);
 }
 
-void song_cursor_match_start(void) { s_match++; }
+void song_cursor_match_start(void) { s_match++; s_reload = 1; }
+
+/* The fighter effect callback at 0x35740 also sends event 5 during the fight.
+ * The Stage template's jumps interfere with the next Blazin' transition.
+ * Suppress them in the callback's queued copy and let Blazin' drive the music. */
+void song_cursor_music_event(void (*dispatch)(void))
+{
+    uint32_t saved = s_effect_event_source;
+    s_effect_event_source = MEM32(g_esp) == 0x0003580Cu && MEM32(g_esp + 4) == 5 ?
+                            s_stage_effect_source : 0;
+    dispatch();
+    s_effect_event_source = saved;
+}
+
+void song_cursor_effect_copy(uint32_t source, uint32_t queued)
+{
+    if (!queued || !s_effect_event_source || source != s_effect_event_source) return;
+    if (MEM8(queued + 0x19) != 4 || MEM8(queued + 0x39) != 4 ||
+        MEM16(queued + 0x3C) != SONG_STAGE_OUTRO_NODE) return;
+    /* PathFinder completes unrecognized opcodes without executing a command. */
+    MEM8(queued + 0x19) = 0xFF;
+    MEM8(queued + 0x39) = 0xFF;
+    if (trace()) fprintf(stderr, "[SONGS] fighter effect ended, skipped Stage stream jumps\n");
+}
 
 void song_cursor_play_node(uint32_t track)
 {
@@ -176,14 +235,21 @@ void song_cursor_play_node(uint32_t track)
         int was = s_cur;
         s_reload = 0;
         /* a map set up again over the table this file left (the engine kept it): the same song */
-        if (!(same && s_cur >= 0)) s_cur = identify(table);
+        if (!(same && s_cur >= 0 && s_cur == s_bound)) s_cur = identify(table);
         remember(table, s_cur >= 0 ? s_songs[s_cur].plan.track0 * 2 : 64);
+        s_stage_effect_source = 0;
         if (s_cur >= 0) {
             CursorSong *s = &s_songs[s_cur];
-            int resume = !s_fresh && s->match && s->match == s_match && s->cursor;
-            if (!resume) s->cursor = 0;
+            if (s->stage && s->plan.stage_effect_event)
+                s_stage_effect_source = map + s->plan.stage_effect_event;
+            int resume = s->stage && !s_fresh && s->match && s->match == s_match &&
+                         (s->cursor || s->playing >= 0);
+            if (!resume) {
+                s->cursor = 0;
+                s->cue_playing = 0;
+            }
             s->match = s_match;
-            s->playing = -1;
+            if (!s->cue_playing) s->playing = -1;
             s_fresh = 0;
             if (trace())
                 fprintf(stderr, "[SONGS] %s: map set up, %s at piece %d of %d\n", s->id,
@@ -200,13 +266,23 @@ void song_cursor_play_node(uint32_t track)
     uint32_t node = map + 4u * (uint32_t)(int32_t)SMEM16(nodes + 2u * (uint32_t)idx);
     int sample = SMEM16(node);
     if (sample <= 0 || sample > s->plan.track0) return;                 /* section starts, control */
+    if (s->stage && sample >= SONG_BLAZIN_FIRST && sample <= SONG_BLAZIN_LAST) {
+        s->cue_playing = 1;
+        if (trace()) fprintf(stderr, "[SONGS] %s: Blazin sample %d, stage cursor held at %d\n",
+                             s->id, sample, s->cursor);
+        return;
+    }
 
     /* A node played again before the piece handed out last got half way through (a fight's
      * start fired its event a dozen times in half a second in a play-test, and every call took a
      * piece: the song jumped 30 s) gets that piece again: the song does not skip what it has not
      * played. */
     double t_now = now_ms();
-    int again = s->playing >= 0 && t_now - s->started < s->length / 2;
+    int again = s->playing >= 0 && (s->cue_playing || t_now - s->started < s->length / 2);
+    if (s->cue_playing && trace())
+        fprintf(stderr, "[SONGS] %s: Blazin ended, resume stage at piece %d\n",
+                s->id, again ? s->playing : s->cursor);
+    s->cue_playing = 0;
     int lane = s->plan.lane[sample - 1], k = again ? s->playing : s->cursor;
     if (lane >= s->plan.lanes) lane = 0;
     uint32_t off = s->plan.off[lane][k], ms = s->plan.ms[lane][k];
@@ -275,8 +351,8 @@ void song_cursor_game_tick(void)
     test_schedule();
     int what = s_request;
     if (!what) return;
-    uint32_t mode = MEM32(0x340374), count = MEM32(0x33E9DC), state = MEM32(0x340398), loading = MEM32(0x3407B4);
-    if (!MEM8(0x33E794) || !count || count > 64 || (mode != 1 && mode != 2)) {
+    uint32_t mode = MEM32(0x340374), count = song_playlist_count(), state = MEM32(0x340398), loading = MEM32(0x3407B4);
+    if (!MEM8(0x33E794) || !count || (mode != 1 && mode != 2)) {
         s_request = 0;
         s_request_wait = 0;
         fprintf(stderr, "[SONGS] shortcut: no music playlist playing (mode %u, %u songs)\n", mode, count);
@@ -292,11 +368,7 @@ void song_cursor_game_tick(void)
     }
     s_request = 0;
     s_request_wait = 0;
-    uint32_t idx = MEM32(0x33EC94) % count;
-    int hold = MEM8(0x33EC90) != 0;
-    if (what == SONG_REQUEST_SKIP && hold) idx = (idx + 1) % count;            /* the machine will not */
-    if (what == SONG_REQUEST_RESTART && !hold) idx = (idx + count - 1) % count; /* it moves on by one */
-    MEM32(0x33EC94) = idx;
+    MEM32(0x33EC94) = song_playlist_shortcut_index(what == SONG_REQUEST_SKIP, MEM8(0x33EC90) != 0);
     MEMF(0x33E790) = MEMF(0x33EC40) + 1.0f;
     MEM32(0x340398) = 2;
     s_fresh = 1;

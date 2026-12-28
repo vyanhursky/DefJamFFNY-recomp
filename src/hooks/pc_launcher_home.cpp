@@ -77,16 +77,25 @@ UiHomeResult ui_launcher_home(float width, float height, const char *focus)
     }
     // The Mods label says when a mod has an update. "##Mods" keeps the widget's identity (focus, navigation,
     // automation) the same either way.
-    const char *labels[] = {"Settings", "Controls", pcui::mod_updates_available() > 0 ? "Mods (Updates Available)##Mods" : "Mods##Mods", "Songs", "Help"};
-    const char *targets[] = {"Settings", "Configure", "Mods", "Songs", "Help"};
-    int routes[] = {1, 2, 3, 5, 4};
+    const struct { const char *label, *target; UiHomeRoute route; } destinations[] = {
+        {"Settings", "Settings", UiHomeRoute::Settings},
+        {"Controls", "Configure", UiHomeRoute::Controls},
+        {pcui::mod_updates_available() > 0 ? "Mods (Updates Available)##Mods" : "Mods##Mods", "Mods", UiHomeRoute::Mods},
+        {"Songs", "Songs", UiHomeRoute::Songs},
+        {"Logs + Fix", "Logs + Fix", UiHomeRoute::Logs},
+        {"Cheats+Hacks", "Cheats+Hacks", UiHomeRoute::Cheats},
+    };
     if (ImGui::BeginTable("destinations", 2, ImGuiTableFlags_SizingStretchSame)) {
-        for (int i = 0; i < 5; ++i) {
+        for (const auto &destination : destinations) {
             ImGui::TableNextColumn();
-            if (pcui::navigation_button(labels[i], ImVec2(-1, 44 * s))) r.route = routes[i];
-            ui_target(targets[i]);
-            if (i == 0) ui_target("Advanced"); // old automation alias
-            if (focus && !strcmp(focus, targets[i])) ImGui::SetKeyboardFocusHere(-1);
+            if (pcui::navigation_button(destination.label, ImVec2(-1, 44 * s))) {
+                r.route = destination.route;
+                r.target = destination.target;
+            }
+            ui_target(destination.target);
+            if (destination.route == UiHomeRoute::Settings) ui_target("Advanced");
+            if (destination.route == UiHomeRoute::Logs) ui_target("Help");
+            if (focus && !strcmp(focus, destination.target)) ImGui::SetKeyboardFocusHere(-1);
         }
         ImGui::EndTable();
     }

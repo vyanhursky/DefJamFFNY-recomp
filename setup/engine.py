@@ -802,11 +802,13 @@ class Engine:
     def bundled_overrides(self):
         """Everything from the payload, nothing from the computer: Zig's clang for glibc 2.31, static SDL3 and
         shaderc, the Vulkan headers, and a stub loader to link against. The game names libvulkan.so.1 and has
-        no run path, so the computer's own loader is the one it opens."""
+        no run path, so the computer's own loader is the one it opens. Pass
+        the bundled interpreter explicitly for build-time code generation."""
         tools, deps = self.bundled_toolchain()
         return [f'-DCMAKE_C_COMPILER={tools}/bin/zig-cc', f'-DCMAKE_CXX_COMPILER={tools}/bin/zig-c++',
                 f'-DCMAKE_AR={tools}/bin/zig-ar', f'-DCMAKE_RANLIB={tools}/bin/zig-ranlib',
                 f'-DCMAKE_MAKE_PROGRAM={tools}/bin/ninja', f'-DCMAKE_PREFIX_PATH={deps}',
+                f'-DPython3_EXECUTABLE={self.python}',
                 '-DCMAKE_FIND_USE_CMAKE_SYSTEM_PATH=OFF', '-DCMAKE_FIND_USE_SYSTEM_ENVIRONMENT_PATH=OFF',
                 f'-DVulkan_LIBRARY={deps}/link/libvulkan.so', f'-DVulkan_INCLUDE_DIR={deps}/include',
                 f'-DSHADERC_LIBRARY={deps}/lib/libshaderc_combined.a', f'-DSHADERC_INCLUDE_DIR={deps}/include',
@@ -1003,6 +1005,64 @@ class Engine:
                 f'-DCMAKE_MAKE_PROGRAM={tools / "ninja/ninja.exe"}',
                 f'-DPython3_EXECUTABLE={self.python}', '-DFETCHCONTENT_FULLY_DISCONNECTED=ON']
 
+    def windows_compiler_cache(self):
+        """Use the inventoried launcher on the bundled Windows build path."""
+        if (not getattr(self, 'windows_bundled', False) or self.operation in ('rebuild', 'downgrade')
+                or self.env.get('DEFJAM_DISABLE_COMPILER_CACHE') == '1'):
+            return None, self.env
+        name = windows_contract().CCACHE_EXE
+        if name not in self.manifest['files']:
+            return None, self.env
+        program = self.payload / name
+        env = {key: value for key, value in self.env.items() if not key.upper().startswith('CCACHE_')}
+        env.update(CCACHE_CONFIGPATH=os.devnull,
+                   CCACHE_DIR=str(self.data / 'cache' / 'compiler'),
+                   CCACHE_BASEDIR=str(self.version_root),
+                   CCACHE_COMPILERCHECK='string:' + self.manifest['windows_toolchain']['fingerprint'],
+                   CCACHE_MAXSIZE='500M', CCACHE_NOHASHDIR='1', CCACHE_DEPEND='1',
+                   CCACHE_TEMPDIR=str(self.data / 'cache' / 'compiler' / 'tmp'),
+                   CCACHE_STATSLOG=str(self.version_root / 'compiler-cache.stats'))
+        try:
+            Path(env['CCACHE_DIR']).mkdir(parents=True, exist_ok=True)
+            Path(env['CCACHE_STATSLOG']).unlink(missing_ok=True)
+        except OSError as ex:
+            self.event('Compiler cache unavailable; compiling without it: ' + str(ex))
+            return None, self.env
+        return program, env
+
+    def build_game(self, overrides):
+        cache, env = self.windows_compiler_cache()
+
+        def build(launcher, build_env, fresh=False):
+            configure = ['cmake', '--preset', PRESET, '-DDEFJAM_BUILD_GAME=ON', *overrides]
+            compile_game = ['cmake', '--build', '--preset', PRESET, '--target', 'defjam_recomp']
+            if getattr(self, 'windows_bundled', False):
+                configure.append('-DDEFJAM_COMPILER_CACHE=' + (launcher.as_posix() if launcher else ''))
+            if fresh:
+                configure.append('--fresh')
+                compile_game.append('--clean-first')
+            self.timed('Configure', lambda: self.run(self.in_container(configure, self.source),
+                                                     cwd=self.source, env=build_env))
+            self.timed('Compile and link', lambda: self.run(self.in_container(compile_game, self.source),
+                                                            cwd=self.source, env=build_env))
+
+        try:
+            build(cache, env)
+        except SetupError as ex:
+            if cache is None or ex.code != 4:
+                raise
+            self.event('Cached build failed; retrying once with fresh objects and the cache disabled')
+            build(None, self.env, fresh=True)
+            return
+
+        if cache and Path(env['CCACHE_STATSLOG']).is_file():
+            try:
+                self.run([cache, '--show-log-stats', '--verbose'], env=env)
+            except (SetupError, OSError) as ex:
+                if isinstance(ex, SetupError) and ex.code != 4:
+                    raise
+                self.event('Compiler cache statistics unavailable: ' + str(ex))
+
     def check_path_encoding(self):
         """Outside the ANSI code page a build needs UTF-8 build files: CMake 3.21 or newer writes them,
         Ninja 1.11 or newer reads them. Visual Studio 2019 has 3.20 and 1.10, and either alone fails, so
@@ -1104,10 +1164,7 @@ class Engine:
                     f'-DDEFJAM_REPORT_SOURCE={self.manifest["source_commit"]}',
                     f'-DDEFJAM_REPORT_TOOLKIT={self.manifest["toolkit_commit"]}',
                 ])
-                self.timed('Configure', lambda: self.run(self.in_container(
-                    ['cmake', '--preset', PRESET, '-DDEFJAM_BUILD_GAME=ON', *overrides], self.source), cwd=self.source))
-                self.timed('Compile and link', lambda: self.run(self.in_container(
-                    ['cmake', '--build', '--preset', PRESET, '--target', 'defjam_recomp'], self.source), cwd=self.source))
+                self.build_game(overrides)
                 self.run([self.python, self.source / 'scripts/pipeline-state.py', 'record-build',
                           '--preset', PRESET], cwd=self.source)
                 verify()

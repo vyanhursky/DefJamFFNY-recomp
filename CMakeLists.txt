@@ -13,7 +13,7 @@ cmake_minimum_required(VERSION 3.20)
 # Nothing from the game disc is in this tree. Put your own dump in ./game
 # (a junction/symlink is fine) and run scripts/verify-dump.py first.
 # =====================================================================
-project(defjam_recomp VERSION 1.3.4 LANGUAGES C CXX)
+project(defjam_recomp VERSION 1.4.0 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -57,6 +57,9 @@ if(DEFJAM_COMPILER_CACHE)
                 string(REPLACE "/Zi" "/Z7" CMAKE_${lang}_FLAGS_${config} "${CMAKE_${lang}_FLAGS_${config}}")
             endforeach()
         endforeach()
+    elseif(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        # Keep cached DWARF from pointing at the version folder that first built the object.
+        add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fdebug-compilation-dir=.>")
     endif()
 endif()
 
@@ -188,12 +191,25 @@ if(DEFJAM_BUILD_GAME)
         ${PATCH_SOURCES}
         ${RECOMP_GEN_SOURCES}
     )
+    # Compile only our Battle menu actions. The runtime attaches them to the
+    # player's original or mod-composed movie without repacking screens.viv.
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(RANDOM_FIGHTER_HEADER "${CMAKE_CURRENT_BINARY_DIR}/fighter_menu_random_data.h")
+    add_custom_command(OUTPUT "${RANDOM_FIGHTER_HEADER}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/setup/fighter_menu_random.py"
+                "${RANDOM_FIGHTER_HEADER}"
+        DEPENDS setup/fighter_menu_random.py setup/fighter_random_tile_art.py
+                setup/fighter_menu.py setup/fighter_apt.py
+                setup/fighter_assets.py setup/fighter_keys.py
+        VERBATIM)
+    target_sources(${PROJECT_NAME} PRIVATE "${RANDOM_FIGHTER_HEADER}")
+    target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_17)
     if(WIN32)
         # UTF-8 process code page (P10 of the 2026-11-12 review): one path encoding in the whole game.
         target_sources(${PROJECT_NAME} PRIVATE src/game.manifest)
         target_link_libraries(${PROJECT_NAME} PRIVATE xboxrecomp recomp_settings defjam_imgui d3d11 dxgi dxguid
-                              $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput> winmm dbghelp shell32 comdlg32 ole32)
+                              $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput> winmm dbghelp shell32 comdlg32 ole32 bcrypt)
     else()
         # One SDL for the window, the sound and the pads: SDL3, the system's.
         defjam_app_icon(${PROJECT_NAME})
@@ -226,7 +242,10 @@ if(DEFJAM_BUILD_GAME)
         # the crash report can name the one that faulted.
         set_target_properties(${PROJECT_NAME} PROPERTIES ENABLE_EXPORTS ON)
     endif()
-    target_compile_definitions(${PROJECT_NAME} PRIVATE DEFJAM_VERSION=\"${PROJECT_VERSION}\")
+    # Keep the version out of compile commands for sources that do not read it.
+    set_property(SOURCE src/hooks/pc_debug.c src/hooks/pc_launcher_home.cpp src/hooks/pc_mods.cpp
+        src/hooks/pc_settings.c src/hooks/pc_ui.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        DEFJAM_VERSION=\"${PROJECT_VERSION}\")
     # Report provenance belongs to the sampler. Avoid changing every lifted
     # file's compile command when only the source revision changes.
     set_property(SOURCE src/hooks/pc_debug.c APPEND PROPERTY COMPILE_DEFINITIONS
