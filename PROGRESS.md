@@ -868,6 +868,7 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-22 — Windows stock regression passed 17/17 in 49 minutes with four platform skips (`regress-20261222-170054.txt`). The approved Story visual matched (`regress-20261222-170522.txt`). The bundled Python generator fix produced a byte-identical header. Fresh Install, Clean Update from v1.3.4 and warm Repair passed. The latter two operations preserved seven protected files and Repair hit the compiler cache 425/427 times.
 - 2026-12-22 — All eight Windows live probes passed with byte-identical save restoration (`rc-functional-live.json`). Studio fighters bound to their match slots through native selection calls. Direct3D 11 overlay opened and closed through a virtual SDL pad. A populated cache played the expanded Stage library after the initial cold conversion exceeded the smoke test's time budget. The Windows endpoint used stereo fallback while the six-channel capture passed.
 - 2026-12-22 — Published `v1.4.0-beta.1` at 2026-12-23T00:45:32Z. Candidate CI passed 39/39. The tag workflow passed 38 jobs and built all three app packages. Verified all nine release assets against GitHub before publication.
+- 2026-12-24 — Documented the Xbox moveset atlas in #400 from 75 Character records and 141 cores, including all 55 Story CAF combinations. Verified 18,330 action rows and 11,844 ordinary combo input routes offline. The front grapple labels follow the original input bits. [Research and exports](docs/research/moveset-atlas/research.md).
 - 2026-12-25 22:26 — Mac M1 Pro v1.4.0 regression at `8fdbb733` and toolkit `446b9ef` finished 20/21 in 46 minutes. The focused M2 retry brought coverage to 21/21. The first M2 run hit the pre-existing indirect call to `0x81000344` from guest `0x0027EC6E`. Reports `regress-20261225-222611.txt` and `regress-20261225-222623.txt`.
 - 2026-12-25 23:26 — Mac qualification found and fixed E3 Hero activation alongside authored fighters (D585, `ce6b876`). The three-pack cold compile passed on bundled Python. Live matches verified shared-core voice separation and Hero's original speech bank. Integrated #401 at `3f8ef90` (D586). 3,191 unit tests and four affected UI regressions passed. Beta Fresh Install, Clean Update and Repair passed. Update, beta Repair and #401 CI app Repair each preserved 19 files. Local receipts in `logs/macos-rc140/`.
 - 2026-12-26 00:36 — Integrated Mac candidate `3f8ef90` passed 21/21 in 47 minutes (`regress-20261226-002029.txt`), 3,192 unit tests including the slow branding check, and 39/39 hosted jobs. The exact Mac CI app `1ab6407` matched the source tree and passed Fresh Install, Clean Update from v1.3.4 and Repair to Press Start. Update and Repair each preserved 19 files. The native 2v2 Team screen rendered the Studio icon and portrait.
@@ -878,6 +879,13 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-28 — Refreshed the README, GitHub Pages and mod guides for v1.4.0. Added the Photo Mode shortcut, current feature summaries, and four player-facing release blurbs. The site build, source audit and 166 link checks passed. Scoped unit checks reported 80 passed and three skipped.
 
 ## 7. Hand-off
+
+### Moveset research
+
+The [moveset atlas and extraction command](docs/research/moveset-atlas/research.md)
+are ready for data review and hybrid planning. If the owner approves a live test,
+compare front grapple inputs with the selected WWAZ slot and animation token,
+and record the input window and contact behavior.
 
 ### v1.4.0 release
 
@@ -943,7 +951,7 @@ The Windows beta qualification remains recorded in the PR and D581–D584. Physi
 Gaming Mode remains outside the recorded coverage. The toolkit backport #397 is queued for v1.4.1.
 Keep the #98 replay discrepancy, #247 review work, #292 Deck startup report and #187 macOS/Linux
 compiler cache follow-ups open. Battle Random #327, Windows 5.1 #308 and Battle CPU #347 shipped
-and are closed. The separate #399 display experiment and #400 moveset atlas remain open.
+and are closed. The separate #399 display experiment remains open.
 
 Decisions are read by number or keyword with `scripts/progress.py decision D<n>` or `decisions --grep TEXT`.
 
