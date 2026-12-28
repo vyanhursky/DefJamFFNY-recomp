@@ -70,8 +70,7 @@ the game on your computer. See [the app and overlay guide](docs/launcher-and-ove
 - **5.1 surround sound on Windows.** Enable discrete 5.1 PCM with a compatible playback device.
   Stereo is the default. [Sound settings](docs/settings-reference.md#audio)
 - **Story Randomizer.** Enable the experimental option in **Cheats+Hacks** and start a new Story
-  User ID for a campaign with seeded opponents. Enable **Randomize Everything** to include major
-  Story and girlfriend fights.
+  User ID for a campaign with seeded opponents.
   [Story and Battle options](docs/launcher-and-overlay.md#cheats)
 - **CPU vs. CPU in Battle.** Hand control of Player 1 to the CPU during a match, take over again
   from the overlay, or assign saved created fighters to CPU slots. Choose **Random** on the
@@ -79,13 +78,14 @@ the game on your computer. See [the app and overlay guide](docs/launcher-and-ove
 - **Controllers and keyboard.** Xbox, DualSense, Switch Pro and other supported gamepads,
   with remapping, hot-plug and rumble. Keyboard and mouse buttons can supply gameplay bindings;
   the app and settings support a pointer.
-- **In-game overlay and Photo Mode.** Press F1 or use your controller shortcut to change
-  settings during play. Freeze a fight and move the camera with a controller in
-  [Photo Mode](docs/photo-mode.md).
+- **In-game overlay.** Press F1 or use your configured controller shortcut to change settings
+  during play.
 - **Cheat menu.** Infinite health, max Blazin', giant and tiny fighters, fighter swaps, Story
   cash and development points.
 - **Add to Steam.** On Windows, Linux and Steam Deck, one button beside Play puts the game in
   your Steam library, artwork included.
+- **Photo Mode.** Press **R3 + D-pad Down** together during a fight to freeze the action,
+  move the camera freely, and save PNG screenshots. [Photo Mode controls](docs/photo-mode.md)
 - **Upscaled Original Textures.** The app can generate 4× versions of the game's textures from
   your copy, on your computer, with no GPU, AI model or downloaded artwork. Further restored
   textures can be downloaded in Mods.
@@ -174,7 +174,8 @@ easier to play and customize on modern computers.
 | Widescreen refinement | Improve edge cases and broader aspect and venue coverage. |
 | Additional HD texture packs | Expand coverage to stages and level textures. |
 | Def Jam: The Takeover expansion | Bring the mechanics and story mode from Def Jam: The Takeover into this game. |
-| Broader mod support | Custom stages and game modes, difficulty changes and restored cut content. |
+| Additional game modes | Expand the ways to play alongside Story and Battle. |
+| Broader mod support | Custom stages, difficulty changes and restored cut content. |
 | Build and release automation | Improve automation and the gameplay test harness so shipping builds have reliable, repeatable validation. |
 | Deeper gameplay decompilation | Long-term stretch goal. |
 

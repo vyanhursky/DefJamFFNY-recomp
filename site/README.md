@@ -80,9 +80,10 @@ deploy it. The site goes live with stable v1.0.0, so `pages.yml` must be on the 
 is tagged from. Before that first deploy, enable Pages once: **Settings → Pages → Build and
 deployment → Source: GitHub Actions**.
 
-The release line, download buttons and news follow the latest stable release by themselves. Feature
-copy, the FAQ and the roadmap are written by hand: update them when a release changes what the
-port does.
+The release line, download buttons and news follow the latest stable release. For new releases,
+start the notes with a `## Highlights` paragraph of two or three sentences about player-facing changes.
+The news cards use that paragraph or short change bullets from the notes. Feature cards, the FAQ
+and the roadmap are updated by hand.
 
 ## Proposed captures
 
