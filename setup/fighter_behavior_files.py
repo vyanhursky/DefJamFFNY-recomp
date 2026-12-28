@@ -62,7 +62,7 @@ def validate_source(kind, source):
     }
     version3 = kind == 'voice' and type(source) is dict and source.get('format') in ('fighter-voice-3', 'fighter-voice-4')
     version4 = version3 and source['format'] == 'fighter-voice-4'
-    cinematic2=kind=='cinematic' and type(source) is dict and source.get('format')=='fighter-cinematic-2'
+    cinematic2=kind=='cinematic' and type(source) is dict and source.get('format') in ('fighter-cinematic-2','fighter-cinematic-3')
     caf_donor=kind=='cinematic' and type(source) is dict and source.get('format') in ('fighter-cinematic-caf-donor-1','fighter-cinematic-caf-performance-2')
     cinematic_retail=kind=='cinematic' and type(source) is dict and source.get('format')=='fighter-cinematic-retail-1'
     ai2=kind=='ai' and type(source) is dict and source.get('format')=='fighter-ai-2'
@@ -73,7 +73,12 @@ def validate_source(kind, source):
     blazin2 = blazin3 or kind == 'blazin' and type(source) is dict and source.get('format') == 'fighter-blazin-2'
     if version3:
         expected['voice'] = {'format', 'banks', 'intro', 'extro'}
-    if cinematic2:expected['cinematic']={'format','template','graph','tags'}
+    if cinematic2:
+        expected['cinematic']={'format','template','graph','tags'}
+        if source['format']=='fighter-cinematic-3' and 'voice_sha256' in source:
+            expected['cinematic'].add('voice_sha256')
+            require(type(source['voice_sha256']) is str and re.fullmatch('[0-9a-f]{64}',source['voice_sha256']),
+                    'Authored cinematic dialogue needs a SHA-256 digest')
     if caf_donor:expected['cinematic']={'format','template','edits'}|({'mouth','speech_tick'} if source['format']=='fighter-cinematic-caf-performance-2' else set())
     if caf_donor and 'left_hand' in source:expected['cinematic'].add('left_hand')
     if cinematic_retail:expected['cinematic']={'format','template'}
@@ -192,7 +197,8 @@ def validate_source(kind, source):
                             'Camera needs a verified native template and a typed timeline')
                     file_spec(pair['camera']['timeline'])
     else:
-        require(type(source['template']) is str and re.fullmatch(r'C[IE]_[A-Za-z0-9]{4}', source['template']),
+        require((source['format']=='fighter-cinematic-3' and source['template'] is None)
+                or type(source['template']) is str and re.fullmatch(r'C[IE]_[A-Za-z0-9]{4}', source['template']),
                 'Cinematic requires a supported simple intro/victory template')
         if caf_donor:
             from fighter_caf_cinematic import validate,FORMAT
@@ -295,8 +301,14 @@ class Reader:
             from fighter_caf_cinematic import FORMAT
             from fighter_caf_mouth import FORMAT as VOICE_FORMAT
             return {'template':source['template'],'tracks':dict(source,format=VOICE_FORMAT if source['format']=='fighter-cinematic-caf-performance-2' else FORMAT),'tags':'donor'}
-        if kind=='cinematic' and source['format']=='fighter-cinematic-2':
-            return {'template':source['template'],'tracks':film(source['graph']),'tags':film_tags(source['tags'])}
+        if kind=='cinematic' and source['format'] in ('fighter-cinematic-2','fighter-cinematic-3'):
+            from fighter_cinematic_graphs import AUTHORED
+            graph=(typed_json(source['graph'],AUTHORED) if source['format']=='fighter-cinematic-3'
+                   else film(source['graph']))
+            resource={'template':source['template'],'tracks':graph,'tags':film_tags(source['tags'])}
+            if 'voice_sha256' in source:
+                resource['voice_sha256']=source['voice_sha256']
+            return resource
         if kind == 'moveset':
             return {'donor': source['donor'], 'selections': {int(a): b for a, b in source['selections'].items()},
                     'tracks': {token: quaternion_file(self.file(root, spec)) for token, spec in source['tracks'].items()}}

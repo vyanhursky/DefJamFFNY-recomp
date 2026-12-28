@@ -277,6 +277,36 @@ required. File arguments mean hash-checked descriptors, not unverified paths.
   actual A1FA0 binding joins the loaded body/face/hands and selected camera banks
   to the participant's initialized rig. Camera output is bounded to256bytes;
   cinematics use their verified own-body rig, not an opponent wildcard.
+  Version 3 uses the same `graph` and `tags` descriptors and accepts a retail
+  template of the matching category or `null` for a clip authored from scratch.
+  Use `fighter-cinematic-graph-2` for the complete body, face, hands and cameras.
+  Its roles support the established quaternion codecs (18 and timed 13), body
+  translation tracks (20 and 21) on any joint, face and hand palette cues (25),
+  and optional secondary rotation graphs on the face and hands. The graph
+  retains each role's clock and each curve's key times. New curves may use
+  `quaternion-samples` or `translation-samples` as their `kind` with zero-based
+  joint indices in `destinations`, whole ticks from zero in `times`, and
+  `samples` ordered by time, joint and component. Quaternion components are
+  XYZW and translations are XYZ in game units. Cameras use joint zero. The
+  compiler quantizes these samples into native curves. Body and camera roles
+  are explicit, including a static curve for a stationary camera target.
+  Compatible retail donors use the same typed format, including clocks and
+  channels exported from locally available clips. Retarget the curves to
+  the destination rig before declaring its identity. The verified joint order,
+  frame capacities, stock camera layouts and supported event profiles apply
+  equally to standalone and created fighters. Supply `voice_sha256` to bind the
+  performance to the exported intro or extro voice clip.
+
+  `fighter-contract.py export-cinematic` accepts a
+  `fighter-cinematic-export-request-2` for intro and victory bundles from the
+  local dump or a local render. It takes the same hash-bound inputs as the
+  original request plus `face`, the actual pose palette for the output rig.
+  Set `absent_tags` to true and `tags` to `null` for an original clip with
+  no events. Store the returned `graph` and `tags` values under their package
+  descriptors. Raw native banks, callbacks and engine controls remain
+  compiler-owned. Older cinematic and CAF donor recipes continue to load
+  through their existing formats. Combat and paired Blazin' resources use the
+  moveset and finisher formats below.
 - **Blazin:** `format`, `shots`, optionally `pairs`. Four shot objects in native
   order, each with `template` and optional quaternion `track`. Template forms
   are `BT1_nn`, `BT2_nn`, `BT3_nn`, `BT4Cnn`, checked per phase and ownership.

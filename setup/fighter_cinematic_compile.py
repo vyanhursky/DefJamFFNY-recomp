@@ -15,6 +15,7 @@ from fighter_archive import Archive, MAX_ARCHIVE
 from fighter_assets import unpack
 from fighter_elf import Model, MAX_BYTES
 from fighter_cinematics import Cinematic, Cinematics
+from fighter_cinematic_graphs import AUTHORED
 
 
 def envelope(data, token=None):
@@ -125,19 +126,21 @@ class CinematicArchive:
         compiled_bytes = len(self.archive.data)
         next_number = {'FI': 0, 'FV': 0}
         for key, resource in sorted(resources.items()):
-            require(type(resource) is dict and set(resource) in (
-                        {'template', 'rig_sha256', 'bone_count', 'tracks'},
-                        {'template', 'rig_sha256', 'bone_count', 'tracks', 'output_context'}),
-                    'Cinematic resource requires typed tracks and a verified template association')
-            token = resource['template']
-            require(isinstance(token, str) and re.fullmatch(r'C[IE]_[A-Za-z0-9]{4}', token),
-                    'Unsupported cinematic template')
-            source = unpack(self.archive.read(token + '.viv'))
-            full=type(resource['tracks']) is dict
+            required={'template','rig_sha256','bone_count','tracks'}
+            require(type(resource) is dict and required<=resource.keys()
+                    and resource.keys()<=required|{'output_context','created'},
+                    'Cinematic resource requires typed tracks and a validated context')
+            token,tracks=resource['template'],resource['tracks']
+            full=type(tracks) is dict
+            authored=full and tracks.get('format')==AUTHORED
+            require(authored and token is None or isinstance(token,str)
+                    and re.fullmatch(r'C[IE]_[A-Za-z0-9]{4}',token),'Unsupported cinematic template')
+            if token is not None:
+                source=unpack(self.archive.read(token+'.viv'))
             if not full:
-                compiler = CinematicTemplate(source, hashlib.sha256(source).hexdigest(), token,
-                                             resource['rig_sha256'], resource['bone_count'])
-            prefix = 'FI' if token.startswith('CI_') else 'FV'
+                compiler=CinematicTemplate(source,hashlib.sha256(source).hexdigest(),token,
+                                           resource['rig_sha256'],resource['bone_count'])
+            prefix='FI' if (tracks.get('layout')=='intro' if token is None else token.startswith('CI_')) else 'FV'
             number = next_number[prefix]
             while number <= 99999 and (prefix + f'{number:05}.viv').lower() in occupied:
                 number += 1
@@ -151,8 +154,15 @@ class CinematicArchive:
                                          output_context=resource.get('output_context'))
             elif full:
                 require(graphs is not None,'Full cinematic needs its verified graph compiler')
-                data,receipt=graphs.compose(resource['tracks'],assigned,resource['rig_sha256'],resource['bone_count'],hands)
-                require(resource['tracks']['layout']==('intro' if prefix=='FI' else 'single-camera'),'Cinematic layout differs from resource category')
+                require(tracks.get('layout')==('intro' if prefix=='FI' else 'single-camera'),
+                        'Cinematic layout differs from resource category')
+                if authored:
+                    created=resource.get('created',False)
+                    actors=visual_contexts(game,resource.get('output_context'),resource['bone_count'],created)
+                    data,receipt=graphs.compose(tracks,assigned,resource['rig_sha256'],resource['bone_count'],
+                                                hands,actors=actors,created=created)
+                else:
+                    data,receipt=graphs.compose(tracks,assigned,resource['rig_sha256'],resource['bone_count'],hands)
                 receipt.update(native_name=assigned,template=token)
             else:data, receipt = compiler.compose(assigned, resource['tracks'])
             compiled_bytes += len(data)
@@ -163,6 +173,25 @@ class CinematicArchive:
         return result, {'schema': 'fighter-cinematic-archive-1', 'source_sha256': self.sha256,
                         'sha256': hashlib.sha256(result).hexdigest(), 'bindings': bindings,
                         'runtime_ready': False}
+
+
+def visual_contexts(game,output_context,bone_count,created):
+    from fighter_caf import output_contexts
+    from fighter_face import FacePalettes, declared_capacities
+    from fighter_rig import Skeleton
+
+    require((output_context is None)==created,'Authored cinematic needs its resolved actor contexts')
+    contexts=output_contexts(game).values() if created else (output_context,)
+    actors=[]
+    layouts=set()
+    for body,face in contexts:
+        rig=Skeleton(Model(body))
+        palette=Model(face)
+        require(len(rig.rows)==bone_count,'Authored cinematic actor bone count differs')
+        layouts.add((rig.topology_sha256,rig.permutation))
+        actors.append((rig.pose_sha256,FacePalettes(palette,bone_count,declared_capacities(palette))))
+    require(len(layouts)==1,'Authored cinematic contexts differ in joint order')
+    return actors
 
 
 def bind_cinematics(banks, receipt, nis, expected_nis_sha256, cores):
@@ -187,7 +216,7 @@ def bind_cinematics(banks, receipt, nis, expected_nis_sha256, cores):
     compiler = Cinematics(xml, hashlib.sha256(xml).hexdigest())
     version=2 if any(type(value) is dict and value.get('full_graph') for value in receipt['bindings'].values()) else 1
     if any(core & CAF_BIT for core in cores):version=3
-    if any(type(v) is dict and v.get('caf_profile') in (1, 2) for v in receipt['bindings'].values()):version=4
+    if any(type(v) is dict and v.get('caf_profile') in (1,2,3,4) for v in receipt['bindings'].values()):version=4
     entries, rows, report = [], bytearray(), {}
     caf_index=16384
     for core, pair in sorted(cores.items()):

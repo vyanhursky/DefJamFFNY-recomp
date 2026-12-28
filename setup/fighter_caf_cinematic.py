@@ -129,23 +129,8 @@ def type13(writer, leaf, control):
             'Donor scalar population escapes CAF context')
     bits = leaf['bits']
     require(bits in (4, 8, 16), 'Unproved scalar delta width')
-    data = bytearray(struct.pack('<HBB', count, bits, 0))
-    data.extend(b''.join(struct.pack('<3f', *row) for row in leaf['coefficients']))
-    for row in leaf['deltas']:
-        require(len(row) == count, 'Donor delta population differs')
-        if bits == 4:
-            data.extend(bytes(row[i] | row[i + 1] << 4 for i in range(0, count, 2)))
-        else:
-            data.extend(struct.pack('<' + ('B' if bits == 8 else 'H') * count, *row))
-    descriptor = writer.append(data)
-    stamps = writer.append(struct.pack('<' + 'H' * len(leaf['times']), *leaf['times']))
-    record = writer.append(struct.pack('<HHIIHH', 13, control, 0, 0,
-                                      len(leaf['deltas']) + 1, leaf['destinations'][0])
-                           + struct.pack('<' + 'H' * (len(leaf['destinations']) - 1),
-                                         *leaf['destinations'][1:]))
-    writer.pointer(record + 4, descriptor)
-    writer.pointer(record + 8, stamps)
-    return record
+    require(all(len(row) == count for row in leaf['deltas']), 'Donor delta population differs')
+    return writer.leaf(leaf, control)
 
 
 def compile_member(template, document, face, hands, *, role, permit_face_samples=False, mouth=None, reference=None, hand=None):
