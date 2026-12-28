@@ -21,12 +21,20 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_VERSION = '3.13.5'
-PACKAGES = ['pyxbe==1.0.4', 'capstone==5.0.9', 'Pillow==12.3.0', 'numpy==2.5.2', 'cryptography==50.0.2', 'cffi==2.0.0', 'pycparser==2.23']
+PACKAGES = ['pyxbe==1.0.4', 'capstone==5.0.9', 'Pillow==12.3.0', 'numpy==2.5.2', 'cryptography==50.0.2', 'cffi==2.0.0', 'pycparser==2.23',
+            'pyelftools==0.33', 'unicorn==2.1.4']
+UNICORN_SOURCE = 'python/vendor-sources/unicorn-2.1.4.tar.gz'
+UNICORN_NOTICE = 'python/vendor-sources/Unicorn-GPL-2.0.txt'
+UNICORN_SOURCE_URL = ('https://files.pythonhosted.org/packages/b2/1b/'
+                      'b4248aa8422e86de690cf8e85cf8feae4c33405a097d1ebe71570bdaa6f5/unicorn-2.1.4.tar.gz')
+UNICORN_SOURCE_SHA256 = '00567a70e323f749b419cd86bee4f9115beab7ebba32194581c090cbb7c59cff'
+UNICORN_NOTICE_SHA256 = '6f04ae8364d0079a192b14635f4b1da294ce18724c034c39a6a41d1b09df6100'
 SAVE_IMPORT_SOURCES = ('scripts/save-import.py', 'scripts/save_import.py',
                        'scripts/xbox_save_format.py', 'scripts/ps2_save_format.py',
                        'scripts/ps2_save_containers.py', 'scripts/ps2_lzari.py')
 MOD_SOURCES = ('setup/mods.py', 'setup/safe_fs.py', 'setup/mod_catalogue.py', 'setup/clothing_pack.py',
                'setup/campaign_pack.py', 'setup/takeover_source.py',
+               'scripts/djtt_native_runtime_install.py', 'scripts/djtt_native_runtime.py',
                'config/mods/catalogue-keys.json')
 HD_SOURCES = ('scripts/build-hd-pack.py', 'scripts/hd_assets.py',
               'scripts/hd_corpus.py', 'scripts/hd_corpus.html',
@@ -105,6 +113,23 @@ def download(url, destination, expected=None):
             raise ValueError('Download SHA256 mismatch: ' + url)
         pending.replace(destination)
     return digest(destination)
+
+
+def stage_unicorn_source(staging, cache):
+    # Unicorn's native core is GPLv2. Keep the upstream source distribution
+    # alongside the pinned wheels on each platform.
+    target = staging / UNICORN_SOURCE
+    archive = cache / target.name
+    sha = download(UNICORN_SOURCE_URL, archive, UNICORN_SOURCE_SHA256)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(archive, target)
+    notice = staging / UNICORN_NOTICE
+    with tarfile.open(archive) as source:
+        with source.extractfile('unicorn-2.1.4/src/qemu/COPYING') as copying:
+            notice.write_bytes(copying.read())
+    if digest(notice) != UNICORN_NOTICE_SHA256:
+        raise ValueError('Unicorn license notice checksum mismatch')
+    return {'url': UNICORN_SOURCE_URL, 'sha256': sha}
 
 
 def safe_unpack(archive, destination):
@@ -282,6 +307,7 @@ def main(argv=None):
         (source / 'src/recomp/gen/.gitkeep').touch()
         stage = {'macos-arm64': stage_macos, 'linux-x64': stage_linux}.get(args.platform, stage_windows)
         provenance = stage(args, staging, source, toolkit)
+        provenance.append(stage_unicorn_source(staging, args.cache))
         (staging / 'dependencies.json').write_text(json.dumps(provenance, indent=2), encoding='utf-8')
         inventory = {p.relative_to(staging).as_posix(): digest(p) for p in sorted(staging.rglob('*')) if p.is_file()}
         manifest = {'schema': 1, 'platform': args.platform, 'version': version,

@@ -63,6 +63,21 @@ def save_import_probe(folder, python):
                    check=True, stdout=subprocess.DEVNULL)
 
 
+def takeover_import_probe(folder, python):
+    """Verify the packaged Takeover helpers and native MIPS emulation without game data."""
+    import subprocess
+    probe = ('from elftools.elf.elffile import ELFFile; '
+             'from unicorn import Uc, UC_ARCH_MIPS, UC_MODE_MIPS32, UC_MODE_LITTLE_ENDIAN; '
+             'emu = Uc(UC_ARCH_MIPS, UC_MODE_MIPS32 | UC_MODE_LITTLE_ENDIAN); '
+             'emu.mem_map(0x1000, 0x1000); emu.emu_start(0x1000, 0x1004, count=1)')
+    env = os.environ.copy()
+    env.pop('LIBUNICORN_PATH', None)
+    subprocess.run([python, '-B', '-I', '-c', probe], check=True, env=env)
+    for helper in ('djtt_native_runtime_install.py', 'djtt_native_runtime.py'):
+        subprocess.run([python, '-B', '-I', folder / 'source/scripts' / helper, '--help'],
+                       check=True, stdout=subprocess.DEVNULL, env=env)
+
+
 def inspect_payload(archive):
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
@@ -71,6 +86,10 @@ def inspect_payload(archive):
         if 'engine/save_storage.py' not in manifest['files']:
             raise ValueError('Required save backup helper missing: engine/save_storage.py')
         verify_fighter_sources(manifest)
+        if manifest['files'].get(package.UNICORN_SOURCE) != package.UNICORN_SOURCE_SHA256:
+            raise ValueError('Required pinned Unicorn source archive missing or changed')
+        if manifest['files'].get(package.UNICORN_NOTICE) != package.UNICORN_NOTICE_SHA256:
+            raise ValueError('Required Unicorn license notice missing or changed')
         for name in package.HD_SOURCES + package.MOD_SOURCES + package.SAVE_IMPORT_SOURCES:
             if 'source/' + name not in manifest['files']:
                 raise ValueError('Required setup source missing: ' + name)
@@ -111,6 +130,7 @@ def inspect_payload(archive):
                 subprocess.run([python, '-B', folder / 'source/scripts/build-hd-pack.py', '--help'], check=True,
                                stdout=subprocess.DEVNULL, env={'PATH': '/usr/bin:/bin'})
                 save_import_probe(folder,python)
+                takeover_import_probe(folder,python)
                 fighter_import_probe(folder,python,env={'PATH':'/usr/bin:/bin'})
                 check_linux_toolchain(folder)
         elif manifest['platform'] == 'macos-arm64':
@@ -125,6 +145,7 @@ def inspect_payload(archive):
                 subprocess.run([folder / 'tools/bin/cmake', '--version'], check=True, stdout=subprocess.DEVNULL)
                 subprocess.run([folder / 'tools/bin/ninja', '--version'], check=True, stdout=subprocess.DEVNULL)
                 save_import_probe(folder,python)
+                takeover_import_probe(folder,python)
                 fighter_import_probe(folder,python)
         elif sys.platform == 'win32':
             import subprocess
@@ -137,6 +158,7 @@ def inspect_payload(archive):
                             folder / 'source/setup/mods.py', '--help'], check=True,
                            stdout=subprocess.DEVNULL)
             save_import_probe(folder,folder/'python/python.exe')
+            takeover_import_probe(folder,folder/'python/python.exe')
             fighter_import_probe(folder,folder/'python/python.exe')
         return manifest
 
