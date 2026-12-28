@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -553,6 +554,21 @@ def verify_index(raw, signature, keys, highest=0, digest=None, now=None, fresh=F
     if fresh:
         check(contract.timestamp(index['expires']) > now, 'Catalogue expired; refresh before installing')
     return index
+
+
+def campaign_decoder(python_root):
+    override = os.environ.get('RECOMP_DJTT_FFMPEG')
+    if override:
+        return Path(override)
+    if sys.platform == 'win32':
+        return python_root / 'Lib/site-packages/imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v9.0.2.exe'
+    if sys.platform == 'darwin':
+        check(int(platform.mac_ver()[0].split('.')[0]) >= 12,
+              'The bundled narration decoder requires macOS 12. Use a compatible local decoder on macOS 11.')
+        name = 'ffmpeg-macos-aarch64-v9.0'
+    else:
+        name = 'ffmpeg-linux-x86_64-v9.0.2'
+    return python_root / 'lib/python3.13/site-packages/imageio_ffmpeg/binaries' / name
 
 
 class Manager:
@@ -1198,10 +1214,10 @@ class Manager:
         helper = scripts / 'djtt_native_runtime_install.py'
         python = scripts.parent.parent / ('python/python.exe' if os.name == 'nt' else 'python/bin/python3')
         interpreter = os.environ.get('RECOMP_DJTT_TRUSTED_PYTHON') or str(python)
-        ffmpeg = os.environ.get('RECOMP_DJTT_FFMPEG') or str(python.parent / ('ffmpeg.exe' if os.name == 'nt' else 'ffmpeg'))
+        ffmpeg = campaign_decoder(game_source.parent / 'python')
         check(helper.is_file() and Path(interpreter).is_absolute() and Path(interpreter).is_file(),
               'Campaign runtime missing. Repair the game installation.')
-        check(Path(ffmpeg).is_absolute() and Path(ffmpeg).is_file(), 'Campaign audio decoder missing.')
+        check(ffmpeg.is_absolute() and ffmpeg.is_file(), 'Campaign audio decoder missing.')
         directory = self.data / 'campaigns/djtt'
         selector = ordinary_path(directory / 'runtime.ini', root=self.data)
         cache = self.root / 'takeover-runtime.json'

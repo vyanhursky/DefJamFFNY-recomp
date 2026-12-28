@@ -78,6 +78,27 @@ def takeover_import_probe(folder, python):
                        check=True, stdout=subprocess.DEVNULL, env=env)
 
 
+def takeover_decoder_probe(folder, manifest):
+    """Verify the wheel supplied the exact decoder and probe it on compatible hosts."""
+    import platform
+    import subprocess
+
+    target = manifest['platform']
+    name, sha = package.FFMPEG_DECODERS[target]
+    if manifest['files'].get(name) != sha:
+        raise ValueError('Required pinned Takeover decoder missing or changed: ' + name)
+    host = {'win32': 'windows-x64', 'linux': 'linux-x64', 'darwin': 'macos-arm64'}.get(sys.platform)
+    if host != target:
+        return
+    if host == 'macos-arm64' and int(platform.mac_ver()[0].split('.')[0]) < 12:
+        return
+    decoder = folder / name
+    result = subprocess.run([decoder, '-nostdin', '-hide_banner', '-decoders'],
+                            check=True, capture_output=True, text=True)
+    if not re.search(r'^\s*A\S*\s+atrac3\s', result.stdout, re.MULTILINE):
+        raise ValueError('Bundled Takeover decoder lacks ATRAC3 support')
+
+
 def inspect_payload(archive):
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
@@ -86,6 +107,7 @@ def inspect_payload(archive):
         if 'engine/save_storage.py' not in manifest['files']:
             raise ValueError('Required save backup helper missing: engine/save_storage.py')
         verify_fighter_sources(manifest)
+        takeover_decoder_probe(folder, manifest)
         if manifest['files'].get(package.UNICORN_SOURCE) != package.UNICORN_SOURCE_SHA256:
             raise ValueError('Required pinned Unicorn source archive missing or changed')
         if manifest['files'].get(package.UNICORN_NOTICE) != package.UNICORN_NOTICE_SHA256:

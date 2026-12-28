@@ -27,7 +27,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOYMENT_TARGET = '11.0'
 PACKAGES = ['pyxbe==1.0.4', 'capstone==5.0.9', 'Pillow==12.3.0', 'numpy==2.5.2', 'cryptography==50.0.2', 'cffi==2.0.0', 'pycparser==2.23',
-            'pyelftools==0.33', 'unicorn==2.1.4']
+            'pyelftools==0.33', 'unicorn==2.1.4', 'imageio-ffmpeg==0.8.2']
 PYTHON_PRUNE = ('bin/idle3', 'bin/idle3.13', 'bin/pip', 'bin/pip3', 'bin/pip3.13', 'bin/pydoc3', 'bin/pydoc3.13',
                 'bin/python3-config', 'bin/python3.13-config', 'bin/python', 'share', 'include', 'lib/pkgconfig',
                 'lib/itcl4.3.8', 'lib/tcl9', 'lib/tcl9.0', 'lib/thread3.0.6', 'lib/tk9.0',
@@ -157,7 +157,9 @@ def stage_python(staging, cache):
     expected = pins()['wheels']
     if not all((wheels / name).is_file() and digest(wheels / name) == sha for name, sha in expected.items()):
         run([sys.executable, '-m', 'pip', 'download', '--only-binary=:all:', '--no-deps', '--dest', wheels,
-             '--platform', 'macosx_11_0_arm64', '--platform', 'macosx_14_0_arm64', '--platform', 'macosx_15_0_arm64',
+             # The optional Takeover decoder requires macOS 12. The game still targets 11.
+             '--platform', 'macosx_11_0_arm64', '--platform', 'macosx_12_0_arm64',
+             '--platform', 'macosx_14_0_arm64', '--platform', 'macosx_15_0_arm64',
              '--python-version', '313', '--implementation', 'cp', '--abi', 'cp313', *PACKAGES])
     provenance = []
     for name, sha in expected.items():

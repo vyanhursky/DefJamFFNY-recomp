@@ -22,13 +22,27 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON_VERSION = '3.13.5'
 PACKAGES = ['pyxbe==1.0.4', 'capstone==5.0.9', 'Pillow==12.3.0', 'numpy==2.5.2', 'cryptography==50.0.2', 'cffi==2.0.0', 'pycparser==2.23',
-            'pyelftools==0.33', 'unicorn==2.1.4']
+            'pyelftools==0.33', 'unicorn==2.1.4', 'imageio-ffmpeg==0.8.2']
 UNICORN_SOURCE = 'python/vendor-sources/unicorn-2.1.4.tar.gz'
 UNICORN_NOTICE = 'python/vendor-sources/Unicorn-GPL-2.0.txt'
 UNICORN_SOURCE_URL = ('https://files.pythonhosted.org/packages/b2/1b/'
                       'b4248aa8422e86de690cf8e85cf8feae4c33405a097d1ebe71570bdaa6f5/unicorn-2.1.4.tar.gz')
 UNICORN_SOURCE_SHA256 = '00567a70e323f749b419cd86bee4f9115beab7ebba32194581c090cbb7c59cff'
 UNICORN_NOTICE_SHA256 = '6f04ae8364d0079a192b14635f4b1da294ce18724c034c39a6a41d1b09df6100'
+FFMPEG_DECODERS = {
+    'windows-x64': (
+        'python/Lib/site-packages/imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v9.0.2.exe',
+        '3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec',
+    ),
+    'linux-x64': (
+        'python/lib/python3.13/site-packages/imageio_ffmpeg/binaries/ffmpeg-linux-x86_64-v9.0.2',
+        '0d709a0bed1a43f24cd2c420878c63afea4580671b6949ad19ed124572f3bc3d',
+    ),
+    'macos-arm64': (
+        'python/lib/python3.13/site-packages/imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0',
+        '591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e',
+    ),
+}
 SAVE_IMPORT_SOURCES = ('scripts/save-import.py', 'scripts/save_import.py',
                        'scripts/xbox_save_format.py', 'scripts/ps2_save_format.py',
                        'scripts/ps2_save_containers.py', 'scripts/ps2_lzari.py')
@@ -310,6 +324,9 @@ def main(argv=None):
         provenance.append(stage_unicorn_source(staging, args.cache))
         (staging / 'dependencies.json').write_text(json.dumps(provenance, indent=2), encoding='utf-8')
         inventory = {p.relative_to(staging).as_posix(): digest(p) for p in sorted(staging.rglob('*')) if p.is_file()}
+        decoder, decoder_sha = FFMPEG_DECODERS[args.platform]
+        if inventory.get(decoder) != decoder_sha:
+            raise ValueError('Pinned Takeover decoder missing or changed: ' + decoder)
         manifest = {'schema': 1, 'platform': args.platform, 'version': version,
                     'source_commit': commit, 'toolkit_commit': pin,
                     'development': args.development, 'updater': {'protocol': 1, 'data_schema': 1}, 'files': inventory}

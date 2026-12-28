@@ -61,3 +61,21 @@ tab. The helper verifies the entire image before extracting selected files to th
 cache. It verifies the resulting inventory and each file before activation. The original disc
 image stays in place. Keep disc files, executable bytes, dialogue, converted media, generated
 archives, save data and caches out of both the package and source control.
+
+## Host adapter integration
+
+Use `campaign_pack.load(folder)` to read a validated definition. For `story-v1`,
+construct `StoryRuntime(definition, roster, venues, progress_root)` from
+`scripts/story_v1_runtime.py` using host-owned ID maps and a profile-specific
+directory. `next_match()` returns a match plan or `None` at the end. Pass the
+same plan and the observed `win` or `loss` to `resolve_match`. Progress is
+isolated by profile, campaign ID, version and graph. The native Story picker
+and engine dispatch for third-party graphs are still in development.
+
+The Takeover worker and its interpreter come from the installed game.
+Enabling Takeover prepares private scenes, speech and venues under the data
+directory. Disabling retains the local installation and campaign saves.
+The packaged narration decoder requires macOS 12 or later. The normal game
+remains compatible with macOS 11. Developers can supply an absolute compatible
+decoder path through `RECOMP_DJTT_FFMPEG`. Converted speech must match the
+accepted frame counts and checksums.
