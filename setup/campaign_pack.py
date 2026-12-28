@@ -63,7 +63,8 @@ def _story(identifier, data):
 ADAPTERS = {'takeover-v1': _takeover, 'story-v1': _story}
 
 
-def receipt(folder):
+def load(folder):
+    """Return a validated data-only definition to the host adapter."""
     manifest = folder / 'campaign.json'
     require(not linked(folder) and not linked(manifest) and manifest.is_file()
             and manifest.stat().st_size <= MAX_MANIFEST, 'Missing or oversized campaign.json')
@@ -82,6 +83,11 @@ def receipt(folder):
     slug(pack['adapter'])
     require(pack['adapter'] in ADAPTERS, 'Unsupported campaign adapter')
     ADAPTERS[pack['adapter']](pack['id'], pack['data'])
+    return pack
+
+
+def receipt(folder):
+    pack = load(folder)
     return dict(category='campaigns', campaign_id=pack['id'], campaign_name=pack['name'],
                 campaign_version=pack['version'], adapter=pack['adapter'],
                 capabilities=[CAPABILITY, 'campaign-' + pack['adapter']], texture_ids=[], wide_ids=[])
