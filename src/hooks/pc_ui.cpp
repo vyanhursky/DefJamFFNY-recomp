@@ -81,8 +81,8 @@ extern "C" {
 #include "pc_speech_subs.h"
 #include "pc_ui.h"
 
-#if defined(_WIN32) && !defined(DEFJAM_APP)
-extern "C" int xa2_output_channels(void);   // XboxRecomp Windows audio backend
+#if !defined(DEFJAM_APP)
+extern "C" int xa2_output_channels(void);
 #endif
 #include "pc_ui_internal.h"
 #include "song_convert.h"
@@ -1800,16 +1800,14 @@ static void page_general(UiMode mode)
                            "example left_stick_click+right_stick_click) is held for half a second. While it is open the game "
                            "sees no input and keeps running.");
     }
-#if defined(_WIN32)
     ImGui::SeparatorText("Sound");
     settings_group("audio", { "output" });
 #if !defined(DEFJAM_APP)
     if (g_mode == UI_OVERLAY) {
         const int channels = xa2_output_channels();
         if (channels)
-            ImGui::Text("Current output: %s", channels == 6 ? "5.1 PCM" : "Stereo");
+            ImGui::Text("Output at launch: %s", channels == 6 ? "5.1 PCM" : "Stereo");
     }
-#endif
 #endif
     ImGui::SeparatorText("Language and subtitles");
     settings_group("language", { "game", "story_subtitles", "voice_subtitles", "subtitle_size" });
