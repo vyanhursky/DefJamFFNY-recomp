@@ -1,20 +1,36 @@
 # Mod management
 
-Making your first pack? See [Texture Modding — Getting Started](texture-modding-getting-started.md).
-This page explains the manager and its implementation details.
+Open **Mods** in the launcher to manage **Textures**, **Languages**, **Fighters**
+and **Clothing**. Use **Browse mods** to find verified catalogue releases, then
+choose **Install and enable** on the mod's card. **Installed mods** shows what
+you have and lets you change which packs are active.
 
-[Fighter Mod Support](fighter-mod-support.md) is planned for v0.15.0, with a
-Fighters category alongside Textures and Languages. Legacy fighter `.mod` files
-are not supported by the current installer; see the linked research and plan.
-The revised design supports single- and multi-fighter packages through the same
-registration system, with several independent packs enabled together.
+## Thunderstore and local packs
 
-The Mods page has installed local/project packs, a curated project catalogue and
-one shared Load Order window. **Highest priority is shown at the top**: use Higher/Lower
+Browse the [Def Jam Recompiled community on Thunderstore](https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/)
+for packages and their install instructions. The launcher's catalogue shows
+thumbnails, descriptions and **View on Thunderstore** links for linked packages.
+Use the launcher to install catalogue mods with its package checks.
+
+- **Textures and translations.** Use the catalogue or follow the package's manual
+  install instructions. See [HD textures](hd-textures.md),
+  [texture pack creation](texture-modding-getting-started.md) and
+  [language packs](language-packs.md).
+- **Custom fighters.** In **Mods → Fighters**, choose **Install or update from ZIP**
+  for a native Fighter ZIP, then enable the pack. You can also
+  [import an FFNY Studio fighter or convert it to a native ZIP](fighter-mod-authoring.md#import-an-installed-ffny-studio-fighter).
+  [Legacy fighter packages require conversion](fighter-mod-authoring.md#legacy-conversion-status).
+- **Custom Story clothing.** Install and enable compatible ZIPs under
+  **Mods → Clothing**. [Clothing packs](custom-clothing.md)
+
+## How the manager works
+
+Local and catalogue-managed texture packs use one shared Load Order window.
+**Highest priority is shown at the top.** Use Higher/Lower
 to choose which pack overrides matching textures. In the underlying semicolon-separated
 INI list, later entries win; the launcher handles that conversion. Downloaded packs are
 separate from locally generated Recomp HD (Faithful HD components). Give HD Widescreen
-Menus higher priority than that optional baseline. Installing a pack does not enable it.
+Menus higher priority than that optional baseline.
 
 The launcher starts `setup/mods.py` with the installed version's retained Python.
 It passes argv directly, polls a bounded atomic INI projection and stays responsive.
@@ -95,9 +111,7 @@ Browse mods shows **View on Thunderstore** beside a mod whose catalogue lists a 
 download (`https://thunderstore.io/package/download/<Team>/<Name>/<X.Y.Z>/`), preferring the
 version on offer and otherwise the newest one. The helper rebuilds the page link from the team
 and package names and writes it to `view.ini` as `page=`. The launcher opens only a link of
-the form `<community>/p/<Team>/<Name>/`, letters, digits and `_` only. **Open the Thunderstore
-community** below the list opens the community page. Installs still go through the launcher,
-which checks every file against the signed catalogue.
+the form `<community>/p/<Team>/<Name>/`, letters, digits and `_` only.
 
 State lives at `<data>/mod-manager/`, outside runtime pack discovery:
 

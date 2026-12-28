@@ -9,11 +9,9 @@
 
 <a href="https://recomplauncher.com/game/defjamffny-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-Bring **Def Jam: Fight for NY** to Windows, macOS and Linux, including the Steam Deck.
+Bring **Def Jam: Fight for NY** to Windows, macOS and Linux, including Steam Deck.
 This unofficial native port recompiles the original Xbox game for your computer,
-with higher rendering resolution, modern controller support, extensive mod support, and other PC-specific enhancements.
-
-**This is the definitive port of the game.** All game functionality is working and we are continuously optimizing, enhancing, and bugfixing based on player feedback. The project's roadmap now focuses on expanding game moddability, gameplay, and presentation.
+with higher rendering resolution, modern controls, local multiplayer and mod support.
 
 You need **your own supported USA Xbox dump**. The app checks your copy and builds
 the game on your computer. PS2 and GameCube copies cannot be used.
@@ -44,7 +42,7 @@ https://github.com/user-attachments/assets/3122b1fa-02f6-4ed0-806b-ad396332bd61
 
 ## One app for everything
 
-![The Def Jam Recompiled Home screen, with Play, Settings, Controls, Mods and Help](docs/media/app-home.png)
+![The Def Jam Recompiled launcher Home screen](docs/media/app-home.png)
 
 **Def Jam Recompiled** sets up the game, then handles Play, settings, controls, mods,
 updates, repair and uninstall. It holds no game files: it checks your own copy and builds
@@ -55,26 +53,35 @@ the game on your computer. See [the app and overlay guide](docs/launcher-and-ove
 - **Native on three platforms.** Windows x64 uses Direct3D 11; Apple Silicon
   Macs and x86-64 Linux use Vulkan. Steam Deck runs the Linux version natively.
 - **60 fps, up to 4× resolution.** The port targets 60 frames per second, with 1×–4×
-  internal resolution in a resizable window or borderless full screen. We're optimizing for
-  low-powered hardware: Steam Deck hits a steady 60 fps in all game modes at 2× render resolution
-  with all HD texture mods enabled. Performance depends on your hardware, settings and the scene.
+  internal resolution in a resizable window or borderless full screen. Performance depends on
+  your hardware, settings and the scene.
 - **Widescreen, up to 32:9.** Windows, macOS and Linux/Steam Deck support 16:9 and 16:10
   ratios, as well as ultrawide up to 32:9. Download the HD Widescreen Menus mod in the app to
-  transform every menu and background to match. Original 4:3 is one setting away.
-- **Play in your language.** Translation mod support is here. Spanish and French are the
-  first additional languages: ZARF's Spanish mod in the catalogue, and the disc's own French
-  as a setting.
-- **Mod support.** Texture and language mods are here, with a curated catalogue in the app.
-  Custom fighters, stages and game modes are coming up on the roadmap.
-- **Your own music.** Add MP3, FLAC, Ogg or WAV songs and play them in the Beatbox, menus and
-  fights. The cut song "Holler If Ya Hear Me" is restored too. Manage your music on the
-  Songs page; see [Custom songs](docs/custom-songs.md).
+  get widescreen menu artwork. Original 4:3 is one setting away.
+- **Play in your language.** Choose the original disc's French in Settings, or install
+  ZARF's Spanish or the Brazilian Portuguese (PT-BR) translation from the launcher.
+  [Language packs](docs/language-packs.md)
+- **Mod support.** Install texture, translation and fighter mods, add custom clothing for
+  your Story fighter, or import fighters from FFNY Studio. [Mod support](#mod-support)
+- **Custom music.** Add MP3, FLAC, Ogg or WAV files to the menu and Beatbox library, build a
+  separate Stage playlist for fights, and assign a custom Blazin' loop to each Stage track.
+  The Beatbox holds up to 127 tracks in total, and the Stage library supports up to 256 custom
+  tracks. [Custom songs](docs/custom-songs.md)
+- **5.1 surround sound on Windows.** Enable discrete 5.1 PCM with a compatible playback device.
+  Stereo is the default. [Sound settings](docs/settings-reference.md#audio)
+- **Story Randomizer.** Enable the experimental option in **Cheats+Hacks** and start a new Story
+  User ID for a campaign with seeded opponents. Enable **Randomize Everything** to include major
+  Story and girlfriend fights.
+  [Story and Battle options](docs/launcher-and-overlay.md#cheats)
+- **CPU vs. CPU in Battle.** Hand control of Player 1 to the CPU during a match, take over again
+  from the overlay, or assign saved created fighters to CPU slots. Choose **Random** on the
+  Battle roster to roll a fighter. [Battle CPU settings](docs/launcher-and-overlay.md#cheats)
 - **Controllers and keyboard.** Xbox, DualSense, Switch Pro and other supported gamepads,
   with remapping, hot-plug and rumble. Keyboard and mouse buttons can supply gameplay bindings;
   the app and settings support a pointer.
-- **One app for everything.** Setup, Play, settings, controls, mods, updates, repair and
-  uninstall all live in Def Jam Recompiled. Press F1 during play, or a configured controller
-  shortcut, to change settings in the game.
+- **In-game overlay and Photo Mode.** Press F1 or use your controller shortcut to change
+  settings during play. Freeze a fight and move the camera with a controller in
+  [Photo Mode](docs/photo-mode.md).
 - **Cheat menu.** Infinite health, max Blazin', giant and tiny fighters, fighter swaps, Story
   cash and development points.
 - **Add to Steam.** On Windows, Linux and Steam Deck, one button beside Play puts the game in
@@ -113,34 +120,12 @@ The [install guide](docs/install-guide.md) covers requirements, unsigned-app pro
 disk space, updates and repairs, with a screenshot of each setup step.
 Upscaled Original Textures need additional disk space and install time.
 
-Already installed with the older setup? Choose **Use an existing installation** in the app, and
-your saves, settings and mods are kept. Releases from v1.1.0 publish only the app packages;
-the older [setup installers](docs/setup-installer.md) remain available on earlier releases. Prefer a manual source build? Use
-[Build and play](docs/build-and-play.md) for Windows or
+Choose **Use an existing installation** to carry over saves, settings and mods from an older
+setup. For a manual source build, see [Build and play](docs/build-and-play.md#manual-build-prerequisites) on Windows or
 [Build on macOS and Linux](docs/build-macos-linux.md).
 
-[v1.4.0](docs/releases/v1.4.0.md) adds FFNY Studio fighter imports, custom Story clothing, expanded custom music, and new Story and Battle options.
-
-[v1.3.2](docs/releases/v1.3.2.md) reduces CPU use with fence waiting and packet batching on all three platforms, adds an opt-in Instant KO shortcut, and fixes dyed hair streaks in Story HD textures.
-
-[v1.3.1](docs/releases/v1.3.1.md) adds a one-second controller shortcut to confirm a Quick Rematch during a fight.
-
-[v1.3.0](docs/releases/v1.3.0.md) removes the Build Tools requirement on Windows, installs into one folder there, reclaims unused save space and adds a controller Photo Mode.
-
-[v1.2.4](docs/releases/v1.2.4.md) adds runtime support for Story customization HD source packs and automatically prunes obsolete installation builds after successful updates.
-
-[v1.2.3](docs/releases/v1.2.3.md) adds Xbox and PS2 save import, adjustable subtitle sizes and launcher mod update notices.
-
-[v1.2.1](docs/releases/v1.2.1.md) adds reviewed custom-fighter victory lip sync and left-finger poses, paired with [Fighter Workshop 0.3.1](https://github.com/vyanhursky/defjam-ffny-fighter-workshop/releases/tag/v0.3.1).
-
-[v1.2.0](docs/releases/v1.2.0.md) brings Fighter Mod Support out of beta, adds voice subtitles
-for language mods and links the launcher's mods to Thunderstore.
-
-[v1.1.2](docs/releases/v1.1.2.md) fixes crashes, silence and a freeze after fights with
-more than a few custom songs.
-
-[v1.1.1](docs/releases/v1.1.1.md) fixes Windows updates blocked by an older launcher
-and improves interrupted-update recovery on all platforms.
+[Latest release notes](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/latest) ·
+[Release history](https://github.com/vyanhursky/DefJamFFNY-recomp/releases)
 
 ## Customize your game
 
@@ -150,30 +135,31 @@ The same options are stored in `settings.ini` in your data folder.
 - [App and overlay](docs/launcher-and-overlay.md)
 - [Controllers, keyboard and mouse](docs/10-input.md)
 - [Settings reference](docs/settings-reference.md)
-- [Texture Modding — Getting Started](docs/texture-modding-getting-started.md)
-- [HD texture packs: generate, install and enable](docs/hd-textures.md)
-- [Language packs](docs/language-packs.md)
 
-### Texture and language mods
+Bring Xbox or PS2 Story profiles into your installation from **Logs + Fix → Saves →
+Import saves…** in the launcher. The importer previews the profiles and backs up matching
+profiles before replacement. [Import Xbox and PS2 saves](docs/importing-saves.md)
 
-**Available now:** texture replacement packs, including the Upscaled Original Textures the app
-generates, language mods, and reviewed catalogue downloads such as HD Widescreen Menus. Enable
-mods and set their priority on the app's Mods page.
+## Mod support
 
-Want to make a pack? Start with **[Texture Modding — Getting Started](docs/texture-modding-getting-started.md)**:
-find an original texture, edit it, write a manifest, test the result and share it.
-The [format reference](docs/hd-textures.md) and [mod-manager reference](docs/mod-manager.md)
-cover the technical details. Language mods have their own
-[delta format](docs/language-packs.md).
+Open **Mods → Browse mods** in the launcher to install from the curated catalogue,
+with Thunderstore thumbnails and descriptions for linked packages. For more downloads and
+package instructions, visit the [Def Jam Recompiled community on Thunderstore](https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/).
 
-**Save import:** bring Xbox or PS2 Story profiles into your
-installation from **Help → Saves → Import saves…** in the launcher. Preview the
-import and back up any matching profiles before replacement; see
-[Import Xbox and PS2 saves](docs/importing-saves.md).
+- **Custom fighters.** Install native Fighter ZIPs to add fighters to the roster. Use
+  **Mods → Fighters** to import an FFNY Studio fighter or convert it to a native Fighter ZIP.
+  [Fighter mod guide](docs/fighter-mod-authoring.md#import-an-installed-ffny-studio-fighter)
+- **Custom Story clothing.** Install Clothing ZIPs for your Story fighter's wardrobe and shops.
+  [Custom clothing](docs/custom-clothing.md)
+- **Textures.** Generate Upscaled Original Textures from your copy or install packs such as
+  HD Widescreen Menus, HD Fighters and Story customization textures.
+  [HD textures](docs/hd-textures.md) · [Make a texture pack](docs/texture-modding-getting-started.md)
+- **Translations.** Find ZARF's Spanish and **Português (Brasil)** in the launcher.
+  The PT-BR pack adapts SanVG's translation with localized menus, subtitles and HD artwork.
+  [Language packs](docs/language-packs.md) · [PT-BR on Thunderstore](https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/p/JJalesTeam/Portuguese_Translation/)
 
-Your own music is supported separately on the Songs page: [add and manage songs](docs/custom-songs.md).
-
-**Coming up:** custom fighters, stages and game modes. See the roadmap below.
+Manage installed packs, texture priority, updates and rollback in the launcher's Mods page.
+[Mod manager guide](docs/mod-manager.md)
 
 ## Where the project is heading
 
@@ -186,8 +172,7 @@ easier to play and customize on modern computers.
 | Port accuracy | Keep the visuals, tone and gameplay feel faithful to the original Xbox game. |
 | Fully unlocked frame rates | Support frame rates above 60 fps while preserving game speed, timing and gameplay feel. Future work; not supported by the current release. |
 | Widescreen refinement | Improve edge cases and broader aspect and venue coverage. |
-| Extensible Custom Fighter Mod support | Add your own fighters to the game. |
-| Additional HD Upscaling mods | Story Fighter customization, plus Stages and Level textures. |
+| Additional HD texture packs | Expand coverage to stages and level textures. |
 | Def Jam: The Takeover expansion | Bring the mechanics and story mode from Def Jam: The Takeover into this game. |
 | Broader mod support | Custom stages and game modes, difficulty changes and restored cut content. |
 | Build and release automation | Improve automation and the gameplay test harness so shipping builds have reliable, repeatable validation. |

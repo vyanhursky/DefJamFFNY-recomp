@@ -6,7 +6,7 @@ release-specific measurements in those guides rather than repeating them.
 
 ## Proposed About description
 
-> Native Def Jam: Fight for NY port for Windows, macOS, Linux and Steam Deck. Static recompilation of the Xbox game, with modern controls and optional HD textures. Bring your own USA Xbox dump.
+> Def Jam: Fight for NY statically recompiled from Xbox for Windows, macOS, Linux and Steam Deck, with modern controls, widescreen and mod support. Bring your own USA Xbox dump.
 
 The repository owner can apply this text in GitHub's About settings after
 review. About is repository metadata, so merging a documentation PR does not
@@ -30,7 +30,7 @@ put additional examples in feature guides.
 | Information | Maintained document | README treatment |
 |---|---|---|
 | Supported dump | [Dump manifest](../config/dump-manifest.json) | USA Xbox requirement and link |
-| Install, update and repair | [Setup installers](setup-installer.md) and platform build guides | Setup choice and link |
+| Install, update and repair | [Install guide](install-guide.md) and platform build guides | Platform downloads and setup link |
 | Setting names and defaults | [Settings reference](settings-reference.md) | Feature benefit and link |
 | Texture formats and load order | [HD textures](hd-textures.md) | Released capability and link |
 | User-visible limits | [GitHub Issues](https://github.com/vyanhursky/DefJamFFNY-recomp/issues) | Material limits and link |
@@ -48,10 +48,9 @@ preserved. Diagnostic timer overrides are not supported higher-frame-rate play.
 
 ## Expanding mod support
 
-Update the existing `Texture packs and mod support` subsection when new
-capabilities ship. Promote it to `## Mod support` in the same position if it
-becomes substantial. Avoid adding a permanent release announcement at the end
-of the README.
+Update the README's **Mod support** section and the
+[mod manager guide](mod-manager.md) when new capabilities ship. Keep release
+announcements in the release notes.
 
 Use a capability table when needed: texture replacements, data overrides,
 managed installation/updates and scripts/code mods. Give each a stage,

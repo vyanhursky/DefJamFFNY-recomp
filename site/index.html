@@ -59,7 +59,7 @@
         <h1 id="hero-title" class="hero__title">Back on the block. <span>Native on your machine.</span></h1>
         <p class="hero__lede">
           An unofficial native port of the 2004 Xbox classic for Windows, macOS, Linux and Steam Deck.
-          This project is the definitive way to play this game.
+          Play with modern controls, widescreen, custom fighters and your own soundtrack.
         </p>
         <div class="hero__actions">
           <a class="btn btn--primary" id="download-primary"
@@ -104,13 +104,14 @@
           <span class="card__num">01</span>
           <h3>Native on three platforms</h3>
           <p>Windows x64 on Direct3D 11. Apple Silicon Macs and x86-64 Linux on Vulkan.
-             Steam Deck runs the Linux build natively. Windows supports discrete 5.1 surround on compatible playback devices.</p>
+             Steam Deck runs the Linux build natively. Windows offers optional discrete 5.1 PCM
+             surround sound on compatible playback devices.</p>
         </li>
         <li class="card">
           <span class="card__num">02</span>
           <h3>60 fps, up to 4× resolution</h3>
-          <p>Targets 60 frames per second with 1×–4× internal resolution. We're optimizing
-             for low-powered hardware, and Steam Deck hits a steady 60 fps at 2×.</p>
+          <p>Targets 60 frames per second with 1×–4× internal resolution.
+             Performance varies with hardware, settings and the scene.</p>
         </li>
         <li class="card">
           <span class="card__num">03</span>
@@ -121,21 +122,20 @@
         <li class="card">
           <span class="card__num">04</span>
           <h3>Play in your language</h3>
-          <p>Translation mod support is here. Spanish and French are the first additional
-             languages: ZARF's Spanish mod in the catalogue, and the disc's own French as a setting.
-             Choose normal, large or extra-large voice subtitles.</p>
+          <p>Get ZARF's Spanish or the Brazilian Portuguese (PT-BR) translation in the launcher,
+             or select the original disc's French in Settings. Voice subtitles have three sizes.</p>
         </li>
         <li class="card">
           <span class="card__num">05</span>
           <h3>Mod support</h3>
-          <p>Browse the curated mod catalogue with Thunderstore previews. Import FFNY Studio fighters,
-             export Fighter ZIPs, and install custom clothing for your Story fighter.</p>
+          <p>Add custom fighters, textures, translations and Story clothing. Browse the curated
+             catalogue in the launcher and find more in the <a href="#mods">Mods section</a>.</p>
         </li>
         <li class="card">
           <span class="card__num">06</span>
           <h3>Custom songs</h3>
-          <p>Use your MP3, FLAC, Ogg and WAV files in separate menu and fight playlists.
-             Pick a Blazin' cue for each custom fight track.</p>
+          <p>Add your own tracks to the Beatbox and menus, build a separate Stage playlist for
+             fights, and assign custom Blazin' loops.</p>
         </li>
         <li class="card">
           <span class="card__num">07</span>
@@ -154,9 +154,10 @@
         </li>
         <li class="card">
           <span class="card__num">09</span>
-          <h3>Cheats, Story and Battle</h3>
-          <p>Open Cheats+Hacks for the optional Story Randomizer and other cheats. In Battle,
-             roll a random fighter or give a saved created fighter to the CPU.</p>
+          <h3>Story Randomizer and CPU battles</h3>
+          <p>Enable the experimental Story Randomizer in Cheats+Hacks before starting a new Story
+             User ID. In Battle, roll a random fighter, assign saved created fighters to CPU slots,
+             or hand Player 1 over to the CPU for a CPU vs. CPU match.</p>
         </li>
         <li class="card">
           <span class="card__num">10</span>
@@ -292,8 +293,8 @@
       <p class="fine">
         Allow about 12&nbsp;GiB of working space plus your copy, and up to 15&nbsp;GiB more for Upscaled
         Original Textures. Each release ships a SHA-256 and provenance file beside every download.
-        From v1.1.0, releases publish only the app packages. Prefer building by hand? See
-        <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/build-and-play.md">Build and play</a> (Windows) or
+        For a manual source build, see
+        <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/build-and-play.md#manual-build-prerequisites">Build and play</a> (Windows) or
         <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/build-macos-linux.md">Build on macOS and Linux</a>.
       </p>
     </section>
@@ -304,10 +305,9 @@
           <p class="kicker">Mods</p>
           <h2 id="mods-title">Make it yours.</h2>
           <p>
-            The app's <strong>Mods</strong> page has two tabs. <strong>Browse</strong> is a curated,
-            signed catalogue. <strong>Installed</strong> holds everything you have, with one shared
-            load order where later packs win. Nothing downloads or switches on by itself, and an
-            update can be rolled back to the previous version.
+            Open <strong>Mods → Browse mods</strong> in the launcher to install from the curated
+            catalogue. Linked packages show Thunderstore thumbnails and descriptions.
+            Manage enabled packs, texture priority and rollback under <strong>Installed mods</strong>.
           </p>
           <ul class="ticks">
             <li><b>Upscaled Original Textures</b>: generated on your computer from your own copy.</li>
@@ -316,13 +316,13 @@
             <li><b><a href="hd-textures/">Story Mode Customization HD Textures</a></b>: 4,961 clothing, tattoo, jewelry and hair textures. Medium, High (recommended) and Ultra editions require recomp 1.2.4 or newer. <a href="hd-textures/#compare">Compare the detail ↗</a></li>
             <li><b><a href="hd-fighter-portraits/">HD Fighter Portraits</a></b>: restored 2D full-body portraits, heads and roster artwork. <a href="hd-fighter-portraits/#comparisons">Compare before and after ↗</a></li>
             <li><b>ZARF's Spanish Translation</b>: text, subtitles, fonts and recreated HD images.</li>
-            <li><b>Your own packs</b>: the getting-started guide takes you through your first one.</li>
+            <li><b><a href="https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/p/JJalesTeam/Portuguese_Translation/">Brazilian Portuguese (PT-BR)</a></b>: SanVG's translation adapted with localized menus, Story and speech subtitles, and HD artwork.</li>
+            <li><b>Custom fighters</b>: install native Fighter ZIPs, import FFNY Studio fighters, or convert them to native ZIPs from <strong>Mods → Fighters</strong>.</li>
+            <li><b><a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/custom-clothing.md">Custom Story clothing</a></b>: install Clothing ZIPs to add items to your Story fighter's wardrobe and shops.</li>
           </ul>
-          <p class="fine">
-            Mods today change textures and language. Custom fighters, stages and game modes
-            are coming up on the roadmap.
-          </p>
           <p class="links">
+            <a href="https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/">Browse Thunderstore</a>
+            <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/fighter-mod-authoring.md#import-an-installed-ffny-studio-fighter">Fighter mods</a>
             <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/texture-modding-getting-started.md">Make a texture pack</a>
             <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/language-packs.md">Language packs</a>
             <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/mod-manager.md">Mod manager</a>
@@ -337,28 +337,24 @@
     <section class="section" id="songs" aria-labelledby="songs-title">
       <div class="split split--flip">
         <div>
-          <p class="kicker">New in v1.1.0</p>
-          <h2 id="songs-title">In-engine custom songs.</h2>
+          <h2 id="songs-title">Custom songs</h2>
           <p>
-            Drop in your own MP3, FLAC, Ogg or WAV files and they play <em>inside</em> the game, as if
-            they shipped on the disc: in the Beatbox, behind the menus with the song banner, and through
-            every fight, start to end. When the game jumps around its music (the opening bell, Blazin',
-            knock-downs), your song carries on where it was.
+            Open <strong>Songs</strong> in the launcher's Advanced view to manage your MP3, FLAC,
+            Ogg or WAV files. Menu and fight music have separate libraries, so you can use the
+            original mix in the Beatbox and an instrumental mix in fights.
           </p>
           <ul class="ticks">
-            <li><b>Up to 27 of your songs</b> next to the game's own, with 35 on in the Beatbox at once.</li>
-            <li><b>Straight or Interactive</b>: play a song as it is, or (experimental) let the game switch it between muffled, bass-heavy and bright versions as the fight goes.</li>
-            <li><b>Songs page in the app</b>: add folders, choose what is in the game and how each song plays, and order each profile's Beatbox.</li>
-            <li><b>Next song, or restart it</b>: R3 + D-pad right or left, or F8 and F7, in menus and fights.</li>
-            <li><b>"Holler If Ya Hear Me" is back</b>: 2Pac's song, cut from the original release, is restored from the disc.</li>
+            <li><b>Menu, Crib and Beatbox.</b> Enable and order up to 127 tracks, including up to 94 of your own with the restored song enabled, or 95 with it disabled.</li>
+            <li><b>Stage music.</b> Add up to 256 custom fight tracks. Story fights still open with their opponent's theme where one is assigned.</li>
+            <li><b>Blazin' loops.</b> Assign a stock or custom cue to each Stage track. The Stage track resumes after Blazin' ends.</li>
+            <li><b>Skip or restart a track.</b> Use R3 + D-pad right or left, or F8 and F7, in menus and fights.</li>
           </ul>
           <p class="fine">
-            The port ships no music. Songs are converted once on your computer, and the files never leave it.
-            Titles and artists come from each file's tags.
+            The game converts and caches your files on your computer. Titles and artists are read
+            from the file tags when available.
           </p>
           <p class="links">
             <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/custom-songs.md">Custom songs guide</a>
-            <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.1.0">v1.1.0 release notes</a>
           </p>
         </div>
         <figure class="split__media">
@@ -392,7 +388,7 @@
         <div class="road"><h3>Port accuracy</h3><p>Keep the visuals, tone and feel of the original Xbox game.</p></div>
         <div class="road"><h3>Unlocked frame rates</h3><p>Above 60 fps without changing game speed or timing. Future work.</p></div>
         <div class="road"><h3>Widescreen refinement</h3><p>Edge cases and broader aspect and venue coverage.</p></div>
-        <div class="road"><h3>Additional HD Upscaling mods</h3><p>Story Fighter customization, plus Stages and Level textures.</p></div>
+        <div class="road"><h3>Additional HD texture packs</h3><p>Expand coverage to stages and level textures.</p></div>
         <div class="road"><h3>Def Jam: The Takeover expansion</h3><p>Bring the mechanics and story mode from Def Jam: The Takeover into this game.</p></div>
         <div class="road"><h3>Broader mods</h3><p>Custom stages and game modes, difficulty changes and restored cut content.</p></div>
         <div class="road"><h3>Deeper decompilation</h3><p>A long-term stretch goal.</p></div>
@@ -461,10 +457,9 @@
         </details>
         <details>
           <summary>Can I play my own music in the game?</summary>
-          <p>Yes, from v1.1.0. Put MP3, FLAC, Ogg or WAV files in the <code>songs</code> folder of your
-             data folder, or add folders on the app's <strong>Songs</strong> page. They are converted once,
-             then play in the Beatbox, the menus and fights, up to 27 songs beside the game's own.
-             See the <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/blob/main/docs/custom-songs.md">custom songs guide</a>.</p>
+          <p>Yes. In your data folder, use <code>songs</code> for the Beatbox and menus,
+             <code>stage-songs</code> for fights, and <code>blazin-loops</code> for custom cues.
+             See <a href="#songs">custom songs</a> for formats and library limits.</p>
         </details>
         <details>
           <summary>Can I play online?</summary>
@@ -486,10 +481,10 @@
              under <strong>Logs + Fix</strong>.</p>
         </details>
         <details>
-          <summary>Is it finished?</summary>
-          <p>All game functionality works, and the port keeps improving based on player feedback. Open
-             bugs are in <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/issues">GitHub Issues</a>,
-             and each release's notes list its known limits.</p>
+          <summary>Where can I check known issues?</summary>
+          <p>See <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/issues">GitHub Issues</a>
+             for open reports and the <a href="https://github.com/vyanhursky/DefJamFFNY-recomp/releases/latest">latest release notes</a>
+             for version-specific fixes and limits.</p>
         </details>
         <details>
           <summary>Something's broken. Where do I report it?</summary>
