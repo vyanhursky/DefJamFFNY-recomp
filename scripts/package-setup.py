@@ -26,6 +26,7 @@ SAVE_IMPORT_SOURCES = ('scripts/save-import.py', 'scripts/save_import.py',
                        'scripts/xbox_save_format.py', 'scripts/ps2_save_format.py',
                        'scripts/ps2_save_containers.py', 'scripts/ps2_lzari.py')
 MOD_SOURCES = ('setup/mods.py', 'setup/safe_fs.py', 'setup/mod_catalogue.py', 'setup/clothing_pack.py',
+               'setup/campaign_pack.py', 'setup/takeover_source.py',
                'config/mods/catalogue-keys.json')
 HD_SOURCES = ('scripts/build-hd-pack.py', 'scripts/hd_assets.py',
               'scripts/hd_corpus.py', 'scripts/hd_corpus.html',
