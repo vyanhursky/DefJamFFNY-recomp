@@ -230,8 +230,10 @@ static bool start_job(const std::string &requested, const std::string &id,
     const bool studio = preview || command == "install-studio" || command == "convert-studio";
     if (!studio && command != "status" && command != "refresh" && command != "check-updates" && command != "install" && command != "remove" && command != "rollback" && command != "recover"
         && command != "install-local" && command != "fighter-enable" && command != "fighter-disable" && command != "fighter-prepare"
+        && command != "campaign-enable" && command != "campaign-disable" && command != "takeover-import"
         && command != "clothing-enable" && command != "clothing-disable") return false;
-    if (!id.empty() && command != "install-local" && !studio && !pack_name(id)) return false;
+    const bool archive = command == "install-local" || command == "takeover-import";
+    if (!id.empty() && !archive && !studio && !pack_name(id)) return false;
     const char *override_root = getenv("RECOMP_TEXTURE_ROOT");
     if (override_root && *override_root && command != "status" && command != "refresh" && command != "check-updates" && command != "fighter-prepare") {
         status = "Managed installs use the data folder's mods directory; unset RECOMP_TEXTURE_ROOT first."; return false;
@@ -287,8 +289,10 @@ static bool start_job(const std::string &requested, const std::string &id,
     args.insert(args.end(), {"--capability", "fighters-v1", "--game-dir", path_utf8(fs::current_path() / "game")});
     // Custom Story clothing (src/patches/clothing.c): every build with this launcher loads it.
     args.insert(args.end(), {"--capability", "clothing-v1"});
+    args.insert(args.end(), {"--capability", "campaigns-v1", "--capability", "campaign-story-v1",
+                              "--capability", "campaign-takeover-v1"});
     if (testing_versions) args.push_back("--prerelease");
-    if (!id.empty()) args.insert(args.end(), {studio ? "--studio-folder" : command == "install-local" ? "--archive" : "--id",id});
+    if (!id.empty()) args.insert(args.end(), {studio ? "--studio-folder" : archive ? "--archive" : "--id",id});
     if (!output.empty()) args.insert(args.end(), {"--zip-output-folder", output});
     if (standalone) args.push_back("--studio-standalone");
     if (donor_fallback) args.push_back("--studio-donor-fallback");
@@ -381,6 +385,11 @@ bool mod_poll() {
     else if (progress["progress"]["message"].empty()) status = "Mod helper failed. Local packs are unchanged; see the launcher log.";
     if (ok && !enable_after_install.empty()) {
         auto managed = view.installed.find(enable_after_install);
+        if (managed != view.installed.end() && managed->second.category == "campaigns") {
+            enable_after_install.clear();
+            status = "Installed. Open Campaigns to enable this story.";
+            return true;
+        }
         if (managed != view.installed.end() && managed->second.category == "fighters") {
             // Fighter activation validates resources and publishes its own
             // ledger transaction. It must never enter the texture-pack setting.

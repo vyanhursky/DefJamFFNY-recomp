@@ -328,8 +328,7 @@ bool setup_poll()
     picked.clear();
     return true;
 }
-// A Fighter ZIP chosen with the system file dialog or dropped on the launcher window. Either way it only
-// fills in the "ZIP to install" line; the player still presses Install (page_fighters in pc_ui.cpp).
+// Picking or dropping a file fills a field. The player still confirms the import.
 static std::string archive_pending;
 static bool archive_has = false;
 static std::string studio_output_pending;
@@ -383,7 +382,7 @@ void archive_drop(const std::string &path)
     archive_pending = path;
     archive_has = !path.empty();
 }
-void archive_choose()
+void archive_choose(bool iso)
 {
 #if defined(_WIN32)
     wchar_t file[32768] = {};
@@ -392,14 +391,15 @@ void archive_choose()
     chooser.hwndOwner = GetActiveWindow();
     chooser.lpstrFile = file;
     chooser.nMaxFile = 32768;
-    chooser.lpstrFilter = L"Fighter packs (*.zip)\0*.zip\0All files\0*.*\0\0";
-    chooser.lpstrTitle = L"Choose a Fighter ZIP";
+    chooser.lpstrFilter = iso ? L"Disc image (*.iso)\0*.iso\0\0" : L"Mod packs (*.zip)\0*.zip\0All files\0*.*\0\0";
+    chooser.lpstrTitle = iso ? L"Choose your Takeover ISO" : L"Choose a mod ZIP";
     chooser.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (GetOpenFileNameW(&chooser))
         archive_drop(narrow(file));
 #else
-    static const SDL_DialogFileFilter filters[] = {{"Fighter packs (*.zip)", "zip"}, {"All files", "*"}};
-    SDL_ShowOpenFileDialog(archive_dialog_done, nullptr, nullptr, filters, 2, nullptr, false);
+    static const SDL_DialogFileFilter filters[] = {{"Mod packs (*.zip)", "zip"}, {"All files", "*"}};
+    static const SDL_DialogFileFilter discs[] = {{"Disc image (*.iso)", "iso"}};
+    SDL_ShowOpenFileDialog(archive_dialog_done, nullptr, nullptr, iso ? discs : filters, iso ? 1 : 2, nullptr, false);
 #endif
 }
 bool archive_take(std::string &path)

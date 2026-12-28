@@ -76,6 +76,12 @@ updating or removing an enabled pack compiles the enabled packs into `<data>/cac
 (`mods.py clothing-enable` / `clothing-disable --id <pack>`; `clothing-prepare` rebuilds it). With none
 enabled the cache is removed and the game has its own clothes only.
 
+### Campaign packages
+
+**Mods → Campaigns** manages [campaign definitions](campaign-packages.md). The manager records
+each enabled ID independently of texture priority. Install and enable are separate actions. Removing
+the definition preserves campaign saves and locally prepared inputs.
+
 ### Thunderstore packages
 
 A [Thunderstore](https://thunderstore.io/c/def-jam-fight-for-ny-recompiled/) upload is the

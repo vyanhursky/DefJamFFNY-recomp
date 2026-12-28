@@ -170,6 +170,22 @@ def test_async_status_and_space_paths(bridge,tmp_path):
     assert (data/'mod-manager/view.ini').exists()
 
 
+def test_campaign_activation_via_native_helper(bridge, tmp_path):
+    from test_campaign_packages import archive, campaign
+    data = tmp_path / 'campaign data'
+    env = {**os.environ, 'DEFJAM_MOD_PYTHON': sys.executable}
+    env.pop('DEFJAM_INSTALL_DIR', None)
+    source, _ = archive(tmp_path, campaign())
+    for command, arg, enabled in [('install-local', str(source), False),
+                                  ('campaign-enable', 'harbor', True), ('campaign-disable', 'harbor', False)]:
+        result = subprocess.run([str(bridge), str(data), command, arg], cwd=ROOT, env=env,
+                                capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0, result.stdout + result.stderr
+        state = json.loads((data / 'mod-manager/state.json').read_bytes())
+        assert state['installed']['harbor']['category'] == 'campaigns'
+        assert ('harbor' in state.get('campaigns', [])) == enabled
+
+
 def test_helper_preserves_verified_payload_after_importing_modules(bridge, tmp_path):
     # Real GUI helpers run from the inspected app payload. Importing a module
     # must not add bytecode that makes the next Repair reject its inventory.

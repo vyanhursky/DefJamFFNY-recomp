@@ -997,10 +997,11 @@ static void mod_catalogue_card(const pcui::ModRow &mod, bool launcher)
         else ImGui::TextWrapped("No compatible version for this runtime and selected channel.");
         if (mod.channel == "prerelease") ImGui::TextWrapped("Testing version: please report problems before the final release.");
         ImGui::BeginDisabled(!launcher || pcui::mod_busy() || !mod.compatible || (!mod.installed.empty() && !mod.update));
-        const char *action = mod.installed.empty() ? "Install and enable" : mod.update ? "Update" : "Installed";
+        const bool auto_enable = mod.installed.empty() && mod.category != "campaigns";
+        const char *action = mod.installed.empty() ? (auto_enable ? "Install and enable" : "Install") : mod.update ? "Update" : "Installed";
         float remaining = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(action).x -
                           ImGui::GetStyle().FramePadding.x * 4 - ImGui::GetStyle().ItemSpacing.x;
-        if (ImGui::Button(action)) mod_job(mod.installed.empty() ? "install-enable" : "install", mod.id);
+        if (ImGui::Button(action)) mod_job(auto_enable ? "install-enable" : "install", mod.id);
         ui_target(("mod.install." + mod.id).c_str());
         ImGui::EndDisabled();
         if (!mod.page.empty()) {
@@ -1053,7 +1054,8 @@ static void mod_catalogue(int category)
     if (!pcui::mod_view().catalogue.empty()) ImGui::TextWrapped("%s",pcui::mod_view().catalogue.c_str());
     bool category_available = false;
     for (const auto &mod : pcui::mod_view().catalogue_mods) {
-        if ((category == 2) != (mod.category == "fighters") || (category == 1) != (mod.category == "language")) continue;
+        if ((category == 2) != (mod.category == "fighters") || (category == 1) != (mod.category == "language")
+            || (category == 3) != (mod.category == "campaigns")) continue;
         category_available = true;
         mod_catalogue_card(mod, launcher);
     }
@@ -1539,6 +1541,66 @@ static void page_clothing()
     if (!any) ImGui::TextWrapped("No Clothing packs installed. Install a Clothing pack ZIP above.");
 }
 
+static void page_campaigns()
+{
+    const bool locked = g_mode != UI_LAUNCHER || pcui::mod_busy();
+    ImGui::SeparatorText("Story campaigns");
+    ImGui::TextWrapped("Each campaign keeps separate saves. Disabling or removing a campaign preserves its progress.");
+    static char archive[2048] = "", iso[2048] = "";
+    std::string arrived;
+    if (pcui::archive_take(arrived) && arrived.size() < sizeof archive) {
+        auto ext = arrived.size() >= 4 ? arrived.substr(arrived.size() - 4) : std::string();
+        for (auto &c : ext) c = (char)tolower((unsigned char)c);
+        memcpy(ext == ".iso" ? iso : archive, arrived.c_str(), arrived.size() + 1);
+    }
+    ImGui::BeginDisabled(locked);
+    ImGui::InputText("Campaign ZIP file", archive, sizeof archive);
+    ui_target("mods.campaigns.archive");
+    if (ImGui::Button("Browse for ZIP...")) pcui::archive_choose();
+    ui_target("mods.campaigns.browse");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!archive[0]);
+    if (ImGui::Button("Install or update from ZIP")) mod_job("install-local", archive);
+    ui_target("mods.campaigns.import");
+    ImGui::EndDisabled();
+    for (const auto &entry : pcui::mod_view().installed) {
+        const auto &pack = entry.second;
+        if (pack.category != "campaigns") continue;
+        ImGui::PushID(entry.first.c_str());
+        ImGui::Separator();
+        if (entry.first == "djtt" && !pack.enabled) {
+            ImGui::TextWrapped("Before enabling The Takeover for the first time, import your USA PSP disc image. Files stay on this computer.");
+            ImGui::InputText("Takeover ISO", iso, sizeof iso);
+            ui_target("mods.campaigns.iso");
+            if (ImGui::Button("Browse for ISO...")) pcui::archive_choose(true);
+            ui_target("mods.campaigns.iso.browse");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!iso[0]);
+            if (ImGui::Button("Import disc image")) mod_job("takeover-import", iso);
+            ui_target("mods.campaigns.iso.import");
+            ImGui::EndDisabled();
+        }
+        bool enabled = pack.enabled;
+        if (ImGui::Checkbox(pack.name.c_str(), &enabled))
+            mod_job(enabled ? "campaign-enable" : "campaign-disable", entry.first);
+        ui_target(("mods.campaigns.enable." + entry.first).c_str());
+        ImGui::Text("Version %s", pack.version.c_str());
+        if (pack.rollback) {
+            if (ImGui::Button("Restore previous version")) mod_job("rollback", entry.first);
+            ui_target(("mods.campaigns.rollback." + entry.first).c_str());
+        }
+        ImGui::BeginDisabled(pack.enabled);
+        if (ImGui::Button("Remove campaign")) mod_job("remove", entry.first);
+        ui_target(("mods.campaigns.remove." + entry.first).c_str());
+        ImGui::EndDisabled();
+        if (pack.enabled) ImGui::TextDisabled("Disable before removing.");
+        ImGui::PopID();
+    }
+    ImGui::EndDisabled();
+    ImGui::SeparatorText("Browse campaigns");
+    mod_catalogue(3);
+}
+
 static void page_mods()
 {
     static bool requested = false;
@@ -1556,6 +1618,9 @@ static void page_mods()
         selected = ImGui::BeginTabItem("Clothing");
         ui_target("mods.clothing.tab");
         if (selected) { page_clothing(); ImGui::EndTabItem(); }
+        selected = ImGui::BeginTabItem("Campaigns");
+        ui_target("mods.campaigns.tab");
+        if (selected) { page_campaigns(); ImGui::EndTabItem(); }
         ImGui::EndTabBar();
     }
 }
