@@ -598,6 +598,7 @@ int main()
 
 STORY_CAF = r'''
 #include "hooks/guest_call.h"
+#include "stock_campaign_stubs.h"
 #include "patches/fighter_caf_layout.h"
 #define XBOX_PTR(va) (memory + GUEST(va))
 #define MANAGERS 0x002FB148u
@@ -763,7 +764,7 @@ def cheats_tool(tmp_path_factory):
                                                definition(manual, 'sub_0003E170'))))
     driver.write_text(DRIVER.replace('@STORY_CAF@', story))
     exe = folder / ('cheats.exe' if os.name == 'nt' else 'cheats')
-    includes = [folder, ROOT / 'src', ROOT / 'src/patches', ROOT / 'tools/xboxrecomp/src/settings']
+    includes = [folder, ROOT / 'tests/unit', ROOT / 'src/hooks', ROOT / 'src', ROOT / 'src/patches', ROOT / 'tools/xboxrecomp/src/settings']
     sources = [driver, ROOT / 'src/patches/cheats.c', ROOT / 'src/patches/cheats_settings.c',
                ROOT / 'src/patches/battle_cpu.c', ROOT / 'tools/xboxrecomp/src/settings/recomp_settings.c']
     if os.name == 'nt':
