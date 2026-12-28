@@ -24,6 +24,8 @@ bool setup_poll();
 void archive_choose();
 void archive_drop(const std::string &path);
 bool archive_take(std::string &path);
+void studio_folder_choose(bool output);
+bool studio_output_take(std::string &path);
 std::string setup_path();
 bool setup_ready();
 // Called after launcher teardown. Never starts installation; opens the setup wizard.

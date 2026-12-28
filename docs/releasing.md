@@ -143,7 +143,9 @@ last release plus docs), with the same gate.
    publish the draft. Version tags are immutable; use a new version to correct a
    published release.
 6. A beta for player play-testing uses the tag `vMAJOR.MINOR.PATCH-beta.N` with the CMake
-   version it leads up to and `docs/releases/<tag>.md`. The workflow drafts it as a prerelease
+   version it leads up to and `docs/releases/<tag>.md`. Tag a qualified commit on the pushed
+   `release/vMAJOR.MINOR.PATCH` branch while the release PR is open. The workflow verifies
+   ancestry against that branch or `main`, then drafts it as a prerelease
    that is never Latest, and the app and setup never offer prereleases as updates. A beta
    reports the final version number, so its testers download the next beta or the final release
    themselves. The final release is tagged `vMAJOR.MINOR.PATCH` later, from `main`.

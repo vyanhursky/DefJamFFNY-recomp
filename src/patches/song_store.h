@@ -21,17 +21,23 @@ void song_store_build_playlist(void (*builder)(void), int shuffled);
 
 /* In place of sub_0003CFF0 (SetMusicPlaylist); set is the generated body. */
 void song_store_set_playlist(void (*set)(void));
+/* Feed the existing music tick from the wider host playlist. */
+void song_playlist_tick(void);
+uint32_t song_playlist_count(void);
+uint32_t song_playlist_shortcut_index(int skip, int hold);
+void song_playlist_frontend_stop(void (*stop)(void));
+void song_playlist_frontend_start(void);
 
 /* After sub_0003CFF0 (the music playlist is built): a trace with RECOMP_SONGS_TRACE. */
 void song_store_playlist_built(void);
 
-/* In place of sub_0004FD80 (the Beatbox list) and sub_00050E00 (EnableSong); original is the
- * generated body, used when no song was added. */
+/* The expanded Beatbox, with the original body used when no song was added. */
+typedef enum {
+    SONG_JUKEBOX_ENABLE, SONG_JUKEBOX_DISABLE, SONG_JUKEBOX_UP, SONG_JUKEBOX_DOWN
+} SongJukeboxEdit;
 void song_jukebox_build(void (*original)(void));
-void song_jukebox_enable(void (*original)(void));
 void song_jukebox_play(void (*original)(void));
-/* Whether songs were added (the store is ours). */
-int song_store_active(void);
+void song_jukebox_edit(void (*original)(void), SongJukeboxEdit edit);
 
 /* RECOMP_TEST_SONGS_ONLY (a test aid). */
 void song_store_test_only(void);

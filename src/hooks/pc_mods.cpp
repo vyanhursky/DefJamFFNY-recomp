@@ -123,6 +123,17 @@ static bool store_page(const std::string &url) {
     }
     return slashes == 2 && empty;
 }
+bool mod_thumbnail_pixels(const ModRow &mod, unsigned char *pixels) {
+    if (mod.thumbnail.empty() || !pack_name(mod.id)) return false;
+    const auto folder = root() / "thunderstore-thumbnails";
+    const auto file = folder / (mod.id + ".rgba");
+    constexpr auto size = mod_thumbnail_side * mod_thumbnail_side * 4;
+    std::error_code error;
+    if (fs::is_symlink(folder, error) || fs::is_symlink(file, error) || !fs::is_regular_file(file, error) ||
+        fs::file_size(file, error) != size) return false;
+    std::ifstream input(file, std::ios::binary);
+    return !!input.read(reinterpret_cast<char *>(pixels), size);
+}
 static void read_view() {
     ModView next;
     auto saved = projection(root() / "view.ini");
@@ -135,7 +146,10 @@ static void read_view() {
             mod.id = row["id"]; mod.name = row["name"]; mod.authors = row["authors"]; mod.description = row["description"];
             mod.installed = row["installed"]; mod.latest = row["latest"]; mod.load_after = row["load_after"]; mod.channel = row["channel"];
             mod.category = row["category"];
-            if (store_page(row["page"])) mod.page = row["page"];
+            if (store_page(row["page"])) {
+                mod.page = row["page"];
+                mod.thumbnail = row["thumbnail"];
+            }
             mod.bytes = strtoull(row["bytes"].c_str(), nullptr, 10);
             mod.compatible = row["compatible"] == "1"; mod.revoked = row["revoked"] == "1"; mod.update = row["update"] == "1";
             if (pack_name(mod.id)) next.catalogue_mods.push_back(mod);
@@ -194,7 +208,8 @@ void mod_cancel() {
     std::ofstream cancel(job_root / "cancel"); cancel << "cancel\n";
     status = "Cancelling; the previous installation will be kept.";
 }
-static bool start_job(const std::string &requested, const std::string &id);
+static bool start_job(const std::string &requested, const std::string &id,
+                      const std::string &output = {}, bool donor_fallback = false, bool standalone = false, bool preview = false);
 bool mod_start(const std::string &requested, const std::string &id) {
     // A start-up check says nothing in the status line, even when it cannot start (no helper, no Python).
     if (requested != "check-updates") return start_job(requested, id);
@@ -203,14 +218,20 @@ bool mod_start(const std::string &requested, const std::string &id) {
     status = saved;
     return started;
 }
-static bool start_job(const std::string &requested, const std::string &id) {
+bool mod_start_studio(const std::string &source, const std::string &output, bool donor_fallback, bool standalone, bool preview) {
+    return start_job(preview ? "preview-studio" : output.empty() ? "install-studio" : "convert-studio", source, output, donor_fallback, standalone, preview);
+}
+static bool start_job(const std::string &requested, const std::string &id,
+                      const std::string &output, bool donor_fallback, bool standalone, bool preview) {
     std::string command = requested == "install-enable" ? "install" : requested;
     if (running && !background) return false;
     if (command == "check-updates" && running) return false;
     stop_background();
-    if (command != "status" && command != "refresh" && command != "check-updates" && command != "install" && command != "remove" && command != "rollback" && command != "recover"
-        && command != "install-local" && command != "fighter-enable" && command != "fighter-disable" && command != "fighter-prepare") return false;
-    if (!id.empty() && command != "install-local" && !pack_name(id)) return false;
+    const bool studio = preview || command == "install-studio" || command == "convert-studio";
+    if (!studio && command != "status" && command != "refresh" && command != "check-updates" && command != "install" && command != "remove" && command != "rollback" && command != "recover"
+        && command != "install-local" && command != "fighter-enable" && command != "fighter-disable" && command != "fighter-prepare"
+        && command != "clothing-enable" && command != "clothing-disable") return false;
+    if (!id.empty() && command != "install-local" && !studio && !pack_name(id)) return false;
     const char *override_root = getenv("RECOMP_TEXTURE_ROOT");
     if (override_root && *override_root && command != "status" && command != "refresh" && command != "check-updates" && command != "fighter-prepare") {
         status = "Managed installs use the data folder's mods directory; unset RECOMP_TEXTURE_ROOT first."; return false;
@@ -264,8 +285,13 @@ static bool start_job(const std::string &requested, const std::string &id) {
     args.insert(args.end(), {"--capability", "language-v1"});
     args.insert(args.end(), {"--capability", "story-caf-v1"});
     args.insert(args.end(), {"--capability", "fighters-v1", "--game-dir", path_utf8(fs::current_path() / "game")});
+    // Custom Story clothing (src/patches/clothing.c): every build with this launcher loads it.
+    args.insert(args.end(), {"--capability", "clothing-v1"});
     if (testing_versions) args.push_back("--prerelease");
-    if (!id.empty()) args.insert(args.end(), {command == "install-local" ? "--archive" : "--id",id});
+    if (!id.empty()) args.insert(args.end(), {studio ? "--studio-folder" : command == "install-local" ? "--archive" : "--id",id});
+    if (!output.empty()) args.insert(args.end(), {"--zip-output-folder", output});
+    if (standalone) args.push_back("--studio-standalone");
+    if (donor_fallback) args.push_back("--studio-donor-fallback");
     // Fighter builds are composed for the chosen language: set by the launcher before a Mods
     // command (mod_set_language) and by pc_fighters_prepare before Play. A status or refresh
     // never builds, so it needs none.

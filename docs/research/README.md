@@ -127,6 +127,7 @@ confidence labels and disproved hypotheses remain distinct from measured facts.
 
 ## Game state, saves and determinism
 
+- [Retail Story fight stats](story-fight-stats.md) — all 95 match definitions, their fixed and drawn opponents, and the CPU stat rows on Easy, Normal, and Hard.
 - [Simulation tick of Def Jam: Fight for NY (static read of the lifted code)](simulation-tick.md)
 - [Fighter record fields for the test harness](fighter-record-fields.md)
 - [Match-end state in Def Jam: Fight for NY (read-only RE notes)](match-end-state.md)

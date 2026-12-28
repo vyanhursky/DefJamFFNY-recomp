@@ -38,7 +38,8 @@ def action_tool(tmp_path_factory, request):
     actions = ROOT / 'src/hooks/pc_ui_actions.cpp'
     if msvc:
         cmd = [compiler, '/nologo', '/std:' + request.param, '/EHsc', '/I' + str(ROOT / 'src/hooks'),
-               str(source), str(actions), '/Fe:' + str(exe), '/link', 'shell32.lib', 'comdlg32.lib', 'user32.lib']
+               str(source), str(actions), '/Fe:' + str(exe), '/link',
+               'shell32.lib', 'comdlg32.lib', 'user32.lib', 'ole32.lib']
     else:
         if not shutil.which('pkg-config'):
             pytest.skip('SDL3 development package required')

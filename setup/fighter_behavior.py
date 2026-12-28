@@ -187,7 +187,11 @@ class BehaviorPlan:
         cinematic_resources = {}
         blazin_keys, blazin_resources = {}, {}
         pair_keys, pair_resources = {}, {}
+        logical_voices = set()
         slot_bindings = any('slots' in source for source in typed.values())
+        # A cosmetic standalone group must keep the same donor core when an
+        # unrelated pack enables behavior compilation. The child may sort first.
+        outfit_owners = {row.get('outfit_of') for row in snapshot['fighters'].values()} - {None}
         for fighter, components in sorted(added.items()):
             if fighter in caf:
                 if not any(components.get(group) in typed for group in ('voice','ai','intro','victory')):
@@ -244,6 +248,27 @@ class BehaviorPlan:
             require(donor_key in catalog.rows, 'Unknown moveset donor')
             donor = catalog.rows[donor_key]['native_binding']['core_id'] - 1
             self.donors[fighter] = donor_key
+            # Preserve the native core for cosmetic looks and participant
+            # combat choices. E3 Hero also needs his special core for native
+            # audio, and has no standard cinematic to clone.
+            parent = snapshot['fighters'][fighter].get('outfit_of')
+            keep_donor = (parent is not None or fighter in outfit_owners or 'combat' in components
+                          or donor_key == 'retail/e3-hero')
+            if keep_donor and not authored and not any(
+                    components.get(k) in typed for k in ('voice', 'ai', 'intro', 'victory', 'blazin')):
+                self.character_cores[fighter] = donor + 1
+                continue
+            # A voice alone must not change moves, AI or native special-ID checks.
+            if (ledger is not None and not authored and not any(
+                    k in components for k in ('ai', 'intro', 'victory', 'blazin'))
+                    and components['voice'] in typed and 'banks' in typed[components['voice']]):
+                voice = components['voice']
+                require(snapshot['resources'][voice]['compatibility']['events'] ==
+                        'retail/binding-' + donor_key.split('/')[1], 'Voice event family differs')
+                logical_voices.add(fighter)
+                voice_keys[fighter] = voice
+                self.character_cores[fighter] = donor + 1
+                continue
             motion_resources[fighter] = donor
             if authored:
                 resource = snapshot['resources'][moveset]
@@ -365,11 +390,11 @@ class BehaviorPlan:
             motion, receipt, table = compose_selected_cores(templates, motion_resources)
             self.files.update({'motion/main_all.dat': motion, 'fighter-motion.bin': table})
             self.receipts['motion'] = receipt
-            self.character_cores = {key: row['character_core'] for key, row in receipt['bindings'].items()}
+            self.character_cores.update({key: row['character_core'] for key, row in receipt['bindings'].items()})
 
         def cores(mapping):
             from fighter_behavior_identity import caf_key
-            return {(caf_key(ledger['fighters'][key]['selection']) if key in caf else self.character_cores[key] - 1): value for key, value in mapping.items()}
+            return {(caf_key(ledger['fighters'][key]['selection']) if key in caf or key in logical_voices else self.character_cores[key] - 1): value for key, value in mapping.items()}
 
         if animation_resources:
             data, receipt = AnimationArchive(animation_source, pins['animation_sha256']).compose(animation_resources)
@@ -380,7 +405,7 @@ class BehaviorPlan:
             source = original('audio/speech2.viv', 'speech_sha256')
             data, receipt = VoiceCompiler(source, pins['speech_sha256']).compose({key: typed[key] for key in set(voice_keys.values())})
             self.files.update({'audio/speech2.viv': data,
-                               'fighter-voices.bin': encode_voice_bindings(data, receipt, cores(voice_keys))})
+                               'fighter-voices.bin': encode_voice_bindings(data, receipt, cores(voice_keys), logical=bool(logical_voices))})
             self.receipts['voice'] = receipt
             self.voice_ids = {key: row['voice_id'] for key, row in receipt['bindings'].items()}
         if ai_keys:

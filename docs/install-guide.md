@@ -200,6 +200,9 @@ Open **Help** on Home.
   its desktop shortcut. Only the app's own files go: a folder that still holds your data or any other file
   stays. On macOS and Linux, you then delete the app file yourself.
 
+Starting in v1.4.0, Windows Setup keeps a local compiler cache in the data folder to speed up repeat builds. Clean
+Rebuild bypasses it. For troubleshooting, launch Setup with `DEFJAM_DISABLE_COMPILER_CACHE=1` to bypass it on any build.
+
 ## If something goes wrong
 
 If setup stops, it tells you why and offers **Try again**, **Change setup options** and **Open log**. Your installed

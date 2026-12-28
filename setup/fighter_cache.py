@@ -1,7 +1,7 @@
 """Reuse only locally authenticated results of a complete fighter composition.
 
 Packs never supply this receipt or its key. Inputs are freshly checked, output
-bytes are rehashed, and the existing native-cache validator still runs on hits.
+bytes are rehashed, and the native-cache validator checks those bytes on hits.
 No size/mtime-only trust and no fallback from a damaged authenticated entry.
 """
 import hashlib
@@ -15,9 +15,11 @@ import secrets
 import sys
 
 from fighter_build import MAX_REPORT, non_finite, unique, write_preview
+from fighter_archive import MAX_ARCHIVE
 from fighter_registry import fingerprint
 from mods import atomic_bytes, check, ordinary_path, safe_dir, safe_relative, sync_directory, MAX_FILES
 import fighter_base
+from safe_fs import ordinary_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = 'fighter-verified-cache-1'
@@ -46,21 +48,25 @@ def file_hash(path, maximum=MAX_OUTPUT):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def inventory(root):
+def inventory(root, *, resources=None):
     """Hash exact ordinary leaves; reject redirection before descending."""
     root = ordinary_path(root)
     check(root.is_dir(), 'Missing Fighter cache directory: ' + str(root))
     files, used = {}, 0
-    for parent, dirs, names in os.walk(root, followlinks=False):
-        for name in dirs:
-            check(ordinary_path(Path(parent) / name).is_dir(), 'Invalid Fighter cache directory')
-        for name in names:
-            path = ordinary_path(Path(parent) / name)
-            relative = path.relative_to(root).as_posix()
-            safe_relative(relative)
-            used += path.stat().st_size
-            check(len(files) < MAX_FILES and used <= MAX_OUTPUT, 'Fighter cache file/byte budget exceeded')
-            files[relative] = file_hash(path)
+    for path, info in ordinary_files(root):
+        relative = path.relative_to(root).as_posix()
+        safe_relative(relative)
+        used += info.st_size
+        check(len(files) < MAX_FILES and used <= MAX_OUTPUT, 'Fighter cache file/byte budget exceeded')
+        with path.open('rb') as stream:
+            if resources is not None and relative in resources:
+                check(0 < info.st_size <= MAX_ARCHIVE, 'Invalid Fighter cache resource size')
+                data = stream.read(info.st_size + 1)
+                check(len(data) == info.st_size, 'Verified Fighter cache output is corrupt or changed')
+                resources[relative] = data
+                files[relative] = hashlib.sha256(data).hexdigest()
+            else:
+                files[relative] = hashlib.file_digest(stream, 'sha256').hexdigest()
     return files
 
 
@@ -84,13 +90,17 @@ def compiler_identity():
                         'libraries': versions})
 
 
-def request(game, sources, packs, ledger, language, composed):
+def original_hashes(game):
     originals = {}
     for name in ORIGINALS:
         path = ordinary_path(fighter_base.path(game, name))
         originals[name] = file_hash(path) if path.exists() else None
+    return originals
+
+
+def request(game, sources, packs, ledger, language, composed):
     return fingerprint({'schema': SCHEMA, 'compiler': compiler_identity(),
-                        'originals': originals, 'packs': packs, 'sources': sources,
+                        'originals': original_hashes(game), 'packs': packs, 'sources': sources,
                         'ledger': ledger, 'mode': 'participant-window',
                         'language': inventory(language) if language else None,
                         'language_base': composed[1] if composed else None})
@@ -118,11 +128,8 @@ class VerifiedCache:
         check(type(key) is str and re.fullmatch('[0-9a-f]{64}', key), 'Invalid Fighter cache request')
         return ordinary_path(self.root / (key + '.json'))
 
-    def read(self, key, snapshot, ledger):
-        path = self.path(key)
-        if not path.exists():
-            return None
-        with path.open('rb') as stream:
+    def read_receipt(self, path):
+        with ordinary_path(path).open('rb') as stream:
             raw = stream.read(MAX_REPORT + 1)
         check(len(raw) <= MAX_REPORT, 'Fighter cache receipt exceeds budget')
         value = json.loads(raw, object_pairs_hook=unique, parse_constant=non_finite)
@@ -131,6 +138,19 @@ class VerifiedCache:
         check(type(value['mac']) is str and re.fullmatch('[0-9a-f]{64}', value['mac'])
               and hmac.compare_digest(value['mac'], hmac.new(self.key, encoded(receipt), 'sha256').hexdigest()),
               'Fighter cache receipt authentication failed')
+        return receipt
+
+    def write_receipt(self, path, receipt):
+        mac = hmac.new(self.key, encoded(receipt), 'sha256').hexdigest()
+        raw = encoded({'receipt': receipt, 'mac': mac})
+        check(len(raw) <= MAX_REPORT, 'Fighter cache receipt exceeds budget')
+        atomic_bytes(ordinary_path(path), raw)
+
+    def read(self, key, snapshot, ledger, *, progress=lambda message: None):
+        path = self.path(key)
+        if not path.exists():
+            return None
+        receipt = self.read_receipt(path)
         check(type(receipt) is dict and set(receipt) == {'schema', 'request', 'cache', 'screens', 'native_files', 'ui_files'}
               and receipt['schema'] == SCHEMA and receipt['request'] == key, 'Fighter cache request differs')
         for name in ('cache', 'screens'):
@@ -140,7 +160,9 @@ class VerifiedCache:
         # Partial/tampered results remain hard errors, just as write_preview.
         if not native.exists() or not ui.exists():
             return None
-        check(inventory(native) == receipt['native_files'] and inventory(ui) == receipt['ui_files'],
+        progress('Verifying compiled Fighter resources and menus')
+        resources = dict.fromkeys(name for name in receipt['native_files'] if name not in BASE_FILES)
+        check(inventory(native, resources=resources) == receipt['native_files'] and inventory(ui) == receipt['ui_files'],
               'Verified Fighter cache output is corrupt or changed')
         with (native / 'report.json').open('rb') as stream:
             raw = stream.read(MAX_REPORT + 1)
@@ -148,9 +170,9 @@ class VerifiedCache:
         report = json.loads(raw, object_pairs_hook=unique, parse_constant=non_finite)
         check(report['snapshot_sha256'] == snapshot and report['binding_ledger'] == ledger
               and report['cache_key'] == receipt['cache'], 'Fighter cache bindings differ from current inputs')
-        resources = {name: (native / name).read_bytes() for name in receipt['native_files'] if name not in BASE_FILES}
         # Retain the existing exact resource/receipt/ledger/name/window checks.
-        checked = write_preview((native / 'assets/djv2.sod').read_bytes(), report, resources, cache_root=self.native)
+        checked = write_preview((native / 'assets/djv2.sod').read_bytes(), report, resources,
+                                cache_root=self.native, verified_resources=True)
         check(Path(checked) == native, 'Fighter cache validator selected another result')
         screens = ordinary_path(ui / 'screens/screens.viv')
         check(set(receipt['ui_files']) == {'screens/screens.viv'}, 'Invalid Fighter presentation cache')
@@ -164,7 +186,4 @@ class VerifiedCache:
               'Fighter cache outputs must belong to this manager')
         receipt = {'schema': SCHEMA, 'request': key, 'cache': native.name, 'screens': screens.parent.parent.name,
                    'native_files': inventory(native), 'ui_files': inventory(screens.parent.parent)}
-        mac = hmac.new(self.key, encoded(receipt), 'sha256').hexdigest()
-        raw = encoded({'receipt': receipt, 'mac': mac})
-        check(len(raw) <= MAX_REPORT, 'Fighter cache receipt exceeds budget')
-        atomic_bytes(self.path(key), raw)
+        self.write_receipt(self.path(key), receipt)
