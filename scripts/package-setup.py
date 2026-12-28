@@ -168,6 +168,7 @@ def stage_macos(args, staging, source, toolkit):
     provenance = macos.stage_python(staging, cache)
     tool_provenance, tools = macos.stage_tools(staging, cache)
     provenance += tool_provenance
+    provenance += macos.stage_ccache(staging, cache, 'darwin')
     prefix = args.runtime or (cache / 'runtime')
     if not (prefix / 'lib/libMoltenVK.dylib').is_file():
         provenance_runtime = macos.build_runtime_prefix(cache, prefix, tools)

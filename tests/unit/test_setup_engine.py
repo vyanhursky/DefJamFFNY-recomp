@@ -200,7 +200,7 @@ def test_windows_compiler_cache_uses_local_storage_and_the_payload_toolchain(tmp
     stats = setup.version_root / 'compiler-cache.stats'
     stats.write_text('previous attempt')
 
-    actual_program, env = setup.windows_compiler_cache()
+    actual_program, env = setup.compiler_cache()
 
     assert actual_program == program
     assert env['CCACHE_DIR'] == str(setup.data / 'cache' / 'compiler')
@@ -227,7 +227,41 @@ def test_windows_compiler_cache_bypasses_clean_operations_and_other_toolchains(
     if inventoried:
         setup.manifest['files'][engine.windows_contract().CCACHE_EXE] = 'b' * 64
     setup.env['DEFJAM_DISABLE_COMPILER_CACHE'] = '1' if disabled else '0'
-    assert setup.windows_compiler_cache() == (None, setup.env)
+    assert setup.compiler_cache() == (None, setup.env)
+
+
+@pytest.mark.parametrize('platform_name', ['macos', 'linux'])
+def test_posix_cache_changes_identity_with_the_toolchain(tmp_path, monkeypatch, platform_name):
+    setup = installer(tmp_path)
+    monkeypatch.setattr(engine, 'IS_MACOS', platform_name == 'macos')
+    monkeypatch.setattr(engine, 'IS_LINUX', platform_name == 'linux')
+    setup.bundled = False
+    setup.operation = 'repair'
+    setup.env.pop('DEFJAM_DISABLE_COMPILER_CACHE', None)
+    setup.manifest['files']['engine/ccache/ccache'] = 'a' * 64
+    if platform_name == 'linux':
+        assert setup.compiler_cache() == (None, setup.env)
+        setup.bundled = True
+        setup.manifest['files']['tools/zig/zig'] = 'b' * 64
+    else:
+        clang = tmp_path / 'clang'
+        clang.write_text('Apple compiler 1')
+        sdk = tmp_path / 'sdk'
+        sdk.mkdir()
+        (sdk / 'SDKSettings.json').write_text('{}')
+        setup.env['SDKROOT'] = str(sdk)
+        monkeypatch.setattr(setup, 'run', lambda argv, capture: str(clang))
+
+    program, first = setup.compiler_cache()
+    assert program == setup.payload / 'engine/ccache/ccache'
+    if platform_name == 'linux':
+        assert first['CCACHE_COMPILERTYPE'] == 'clang'
+        setup.manifest['files']['tools/zig/zig'] = 'c' * 64
+    else:
+        clang.write_text('Apple compiler 2')
+    assert setup.compiler_cache()[1]['CCACHE_COMPILERCHECK'] != first['CCACHE_COMPILERCHECK']
+    setup.operation = 'rebuild'
+    assert setup.compiler_cache() == (None, setup.env)
 
 
 @pytest.mark.parametrize('code', [4, 6])
@@ -236,7 +270,7 @@ def test_cached_compile_retries_once_without_cache_and_leaves_cancellation_alone
     setup.windows_bundled = True
     launcher = tmp_path / 'ccache.exe'
     cache_env = {**setup.env, 'CCACHE_STATSLOG': str(tmp_path / 'stats')}
-    monkeypatch.setattr(setup, 'windows_compiler_cache', lambda: (launcher, cache_env))
+    monkeypatch.setattr(setup, 'compiler_cache', lambda: (launcher, cache_env))
     commands = []
 
     def run(argv, *, cwd, env):

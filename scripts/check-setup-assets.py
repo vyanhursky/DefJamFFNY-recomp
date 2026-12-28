@@ -100,6 +100,8 @@ def inspect_payload(archive):
         # Probe the actual embedded runtime without generating new payload files.
         if manifest.get('windows_toolchain'):
             check_windows_tool_imports(folder)
+        elif manifest['platform'] in ('macos-arm64', 'linux-x64'):
+            check_posix_compiler_cache(folder, manifest)
         if manifest['platform'] == 'linux-x64':
             if sys.platform.startswith('linux'):
                 import subprocess
@@ -139,6 +141,26 @@ def inspect_payload(archive):
             save_import_probe(folder,folder/'python/python.exe')
             fighter_import_probe(folder,folder/'python/python.exe')
         return manifest
+
+
+def check_posix_compiler_cache(folder, manifest):
+    import subprocess
+
+    prefix = 'engine/ccache/'
+    names = {name for name in manifest['files'] if name.startswith(prefix)}
+    if not names:  # historical payload
+        return
+    version = load('asset_posix_cache', ROOT / 'scripts/macos_payload.py').CCACHE_VERSION
+    expected = {prefix + name for name in
+                ('ccache', 'LICENSE.md', 'GPL-3.0.txt', f'ccache-{version}.tar.xz')}
+    if names != expected:
+        raise ValueError('Unexpected POSIX compiler cache inventory')
+    if manifest['platform'] == engine.HOST_PLATFORM:
+        launcher = folder / prefix / 'ccache'
+        launcher.chmod(0o755)
+        output = subprocess.check_output([launcher, '--version'], text=True)
+        if not output.startswith(f'ccache version {version}\n'):
+            raise ValueError('Unexpected POSIX compiler cache version')
 
 
 def check_linux_toolchain(folder):
