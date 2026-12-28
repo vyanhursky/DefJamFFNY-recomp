@@ -123,3 +123,27 @@ def test_required_bundle_cannot_omit_a_member_or_the_proof_file(tool,files,missi
                'missing-required' if missing else 'required']
     result=subprocess.run([str(tool),*arguments],capture_output=True,text=True)
     assert result.returncode==0,result.stdout+result.stderr
+
+
+@pytest.mark.parametrize('profile,rig_count,face_frames,accept',[
+    (3,1,2,True),
+    (4,2,2,True),
+    (3,2,2,False),
+    (4,1,2,False),
+    (3,1,256,False),
+])
+def test_authored_proof_rig_counts_and_palette_capacities(tool,files,profile,rig_count,face_frames,accept):
+    header,rows=complete_proof(files)
+    header[:8]=struct.pack('<4sI',b'FCP2',2)
+    extra=struct.pack('<4I',profile,0,face_frames,rig_count)
+    extra+=bytes.fromhex('bb'*32) if rig_count==2 else bytes(32)
+    # Authored graphs may populate either palette independently.
+    authored=[]
+    for row in rows:
+        row=bytearray(row)
+        struct.pack_into('<2I',row,48,0,1)
+        authored.append(row[:128]+extra+row[128:])
+    files[0].write_bytes(header+b''.join(sorted(authored)))
+    result=subprocess.run([str(tool),*map(str,files),'required' if accept else 'reject'],
+                          capture_output=True,text=True)
+    assert result.returncode==0,result.stdout+result.stderr

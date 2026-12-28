@@ -22,6 +22,7 @@ from fighter_cinematic_compile import CinematicArchive, bind_cinematics
 from fighter_blazin_compile import BlazinArchive, encode_blazin_bindings
 from fighter_blazin_pairs import BlazinPairs, encode_pair_bindings
 from fighter_cinematics import Cinematics
+from fighter_cinematic_graphs import AUTHORED, FORMATS
 from fighter_elf import Model
 from fighter_rig import Skeleton
 from fighter_face import FacePalettes
@@ -132,24 +133,50 @@ class BehaviorPlan:
                                                       if group not in ('stats', 'tier')),
                     'Authored retail behavior overrides need a separate identity adapter')
         rigs = {}
+        visual_models = None
+
+        def visual_part(key,suffix):
+            nonlocal visual_models
+            if key in appearances:
+                appearance=appearances[key]
+                return unpack(appearance.files[appearance.name+suffix])
+            require(key in catalog.bindings,'Behavior needs a validated appearance rig')
+            if visual_models is None:
+                visual_models=Archive(original('assets/v2ip.viv','v2ip_sha256'))
+            donor=catalog.rows[catalog.bindings[key]['donor']]
+            token=donor['fields']['Model']['symbol']
+            return unpack(visual_models.read(token+suffix))
 
         def rig_for(components):
-            key = components['appearance']
+            key=components['appearance']
             if key not in rigs:
-                if key in appearances:
-                    appearance = appearances[key]
-                    model = unpack(appearance.files[appearance.name + '.o'])
-                else:
-                    require(key in catalog.bindings, 'Behavior needs a validated appearance rig')
-                    donor = catalog.rows[catalog.bindings[key]['donor']]
-                    archive = Archive(original('assets/v2ip.viv', 'v2ip_sha256'))
-                    model = unpack(archive.read(donor['fields']['Model']['symbol'] + '.o'))
-                rigs[key] = Skeleton(Model(model))
+                body=visual_part(key,'.o')
+                rigs[key]=Skeleton(Model(body))
             return rigs[key]
+
+        def authored_film(tracks):
+            return type(tracks) is dict and tracks.get('format')==AUTHORED
+
+        def check_category(token, tracks, role):
+            intro=role=='intro'
+            require((token is None and authored_film(tracks))
+                    or isinstance(token,str) and token.startswith('CI_' if intro else 'CE_'),
+                    'Cinematic resource has the wrong category')
+            if authored_film(tracks):
+                require(tracks.get('layout')==('intro' if intro else 'single-camera'),
+                        'Authored layout differs from cinematic category')
+
+        def check_dialogue(source,components,role):
+            expected=source.get('voice_sha256')
+            if expected is not None:
+                voice=snapshot['resources'].get(components.get('voice'),{}).get('source',{})
+                clip=voice.get('intro' if role=='intro' else 'extro')
+                require(type(clip) is dict and clip.get('sha256')==expected,
+                        'Authored cinematic dialogue changed after lip sync')
 
         graph_contexts=None
         film_graphs=None;film_hands=None;film_tags={}
-        if any(type(source.get('tracks')) is dict and source['tracks'].get('format')=='fighter-cinematic-graph-1'
+        if any(type(source.get('tracks')) is dict and source['tracks'].get('format') in FORMATS
                or any(type(shot.get('tracks')) is dict for shot in source.get('shots',[]))
                for source in typed.values()):
             from fighter_cinematic_graphs import CinematicGraphs
@@ -221,24 +248,38 @@ class BehaviorPlan:
                     pair={}
                     for role in ('intro','victory'):
                         ref=components.get(role);source=typed.get(ref)
-                        require(ref is None or source is not None and (source.get('tracks') is None or type(source.get('tracks')) is dict and source['tracks'].get('format') in ('fighter-caf-cinematic-1','fighter-caf-cinematic-2')),'CAF presentation needs a validated donor profile')
-                        token=source['template'] if source else getattr(inherited,role)
-                        require(token.startswith('CI_' if role=='intro' else 'CE_'),'CAF cinematic category differs')
                         tracks=source.get('tracks') if source else None
-                        identity = [token, rig.pose_sha256, tracks]
+                        authored=authored_film(tracks)
+                        require(ref is None or source is not None and (tracks is None or authored
+                                or type(tracks) is dict and tracks.get('format') in
+                                ('fighter-caf-cinematic-1','fighter-caf-cinematic-2')),
+                                'CAF presentation needs a validated cinematic profile')
+                        token=source['template'] if source else getattr(inherited,role)
+                        check_category(token,tracks,role)
+                        identity=[token,rig.pose_sha256,tracks]
                         if context:
                             identity.append(digest(context['output_context'][1]))
+                        if authored:
+                            identity.append(source['tags'])
                         internal='@caf-retail/'+fingerprint(identity)
-                        cinematic_resources[internal]=dict(template=token,tracks=tracks,rig_sha256=rig.pose_sha256,
-                                                           bone_count=len(rig.rows), **context)
-                        from fighter_timelines import TagTimelines
-                        library=TagTimelines(original('audio/animtags.dat','tags_sha256'),pins['tags_sha256'])
-                        timeline=library.library.export(library.by_name[token]['events']) if token in library.by_name else None
-                        if tracks and tracks.get('format')=='fighter-caf-cinematic-2':
-                            from fighter_caf_mouth import speech_timeline
-                            timeline=speech_timeline(library,token,tracks['speech_tick'])
-                        film_tags[internal]=(timeline,'cinematic-intro-1' if role=='intro' else 'cinematic-victory-1')
+                        resource=dict(template=token,tracks=tracks,rig_sha256=rig.pose_sha256,
+                                      bone_count=len(rig.rows),**context)
+                        profile='cinematic-intro-1' if role=='intro' else 'cinematic-victory-1'
+                        if authored:
+                            check_dialogue(source,components,role)
+                            resource['rig_sha256']=tracks.get('rig_sha256') if not context else rig.pose_sha256
+                            resource['created']=not context
+                            timeline=source['tags']
+                        else:
+                            from fighter_timelines import TagTimelines
+                            library=TagTimelines(original('audio/animtags.dat','tags_sha256'),pins['tags_sha256'])
+                            timeline=library.library.export(library.by_name[token]['events']) if token in library.by_name else None
+                            if tracks and tracks.get('format')=='fighter-caf-cinematic-2':
+                                from fighter_caf_mouth import speech_timeline
+                                timeline=speech_timeline(library,token,tracks['speech_tick'])
+                        cinematic_resources[internal]=resource
                         pair[role]=internal
+                        film_tags[internal]=timeline,profile
                     cinematic_keys[fighter]=pair
                 continue
             moveset = components['moveset']
@@ -364,7 +405,7 @@ class BehaviorPlan:
             nis = Archive(original('assets/nis.viv', 'nis_sha256'))
             inherited = Cinematics(unpack(nis.read('assets/IntroExtro.xml')), pins['intro_extro_sha256']).inherit(model, model)
             pair = {}
-            for category, prefix in (('intro', 'CI_'), ('victory', 'CE_')):
+            for category in ('intro','victory'):
                 resource_key = components.get(category)
                 if resource_key is not None:
                     require(resource_key in typed, 'Cinematic needs a validated source')
@@ -372,17 +413,22 @@ class BehaviorPlan:
                     token, tracks = source['template'], source['tracks']
                 else:
                     token, tracks = getattr(inherited, category), None
-                require(token.startswith(prefix), 'Cinematic resource has the wrong category')
+                check_category(token,tracks,category)
                 # Shared pack resources compile once. The inherited namespace
                 # contains a character forbidden in package identity slugs.
                 internal = resource_key or '@inherited/' + fingerprint([token, rig.pose_sha256])
-                if type(tracks) is dict:film_tags[internal]=(source['tags'],'cinematic-'+category+'-1')
-                if internal in cinematic_resources:
-                    require(cinematic_resources[internal]['rig_sha256'] == rig.pose_sha256,
-                            'Shared cinematic is bound to different appearance rigs')
-                else:
-                    cinematic_resources[internal] = {'template': token, 'tracks': tracks,
-                        'rig_sha256': rig.pose_sha256, 'bone_count': len(rig.rows)}
+                resource={'template':token,'tracks':tracks,'rig_sha256':rig.pose_sha256,'bone_count':len(rig.rows)}
+                if authored_film(tracks):
+                    check_dialogue(source,components,category)
+                    body,face=(visual_part(appearance,suffix) for suffix in ('.o','_F.o'))
+                    internal='@authored/'+fingerprint([resource_key,rig.pose_sha256,digest(face)])
+                    resource['output_context']=body,face
+                require(internal not in cinematic_resources
+                        or cinematic_resources[internal]['rig_sha256']==rig.pose_sha256,
+                        'Shared cinematic is bound to different appearance rigs')
+                if type(tracks) is dict:
+                    film_tags[internal]=(source['tags'],'cinematic-'+category+'-1')
+                cinematic_resources[internal]=resource
                 pair[category] = internal
             cinematic_keys[fighter] = pair
 

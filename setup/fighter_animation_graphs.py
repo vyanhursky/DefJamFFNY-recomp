@@ -226,15 +226,21 @@ class Writer:
             return at
         if kind == 13:
             bits = leaf['bits']
-            data = bytearray(struct.pack('<HBB', 4, bits, 0))
+            destinations = leaf['destinations']
+            count = 4 * len(destinations)
+            data = bytearray(struct.pack('<HBB', count, bits, 0))
             data.extend(b''.join(struct.pack('<3f', *c) for c in leaf['coefficients']))
             for row in leaf['deltas']:
-                data.extend(bytes([row[0] | (row[1] << 4), row[2] | (row[3] << 4)]) if bits == 4
-                            else struct.pack('<' + ('B' if bits == 8 else 'H') * 4, *row))
+                if bits == 4:
+                    data.extend(bytes(row[i] | row[i+1] << 4 for i in range(0, count, 2)))
+                else:
+                    data.extend(struct.pack('<' + ('B' if bits == 8 else 'H') * count, *row))
             descriptor = self.append(data)
             stamps = self.append(struct.pack('<' + 'H' * len(leaf['times']), *leaf['times']))
-            at = self.append(struct.pack('<HHIIHH', 13, control, 0, 0, len(leaf['deltas']) + 1, 4))
-            self.pointer(at + 4, descriptor); self.pointer(at + 8, stamps)
+            at = self.append(struct.pack('<HHIIH', 13, control, 0, 0, len(leaf['deltas']) + 1)
+                             + struct.pack('<' + 'H' * len(destinations), *destinations))
+            self.pointer(at + 4, descriptor)
+            self.pointer(at + 8, stamps)
             return at
         samples_at = self.append(bytes(samples))
         stamps = self.append(struct.pack('<' + 'H' * len(leaf['times']), *leaf['times']))

@@ -6,12 +6,13 @@ import struct
 from fighter_animation import AnimationEnvelope, AnimationIndex, require
 from fighter_archive import Archive
 from fighter_assets import unpack
+from fighter_cinematic_graphs import AUTHORED_STANDALONE, AUTHORED_CAF
 
 
 def encode_film_proofs(archive_data,resources):
     """resources: assigned-token -> {graph, rig_sha256, bone_count, tags}."""
     archive=Archive(archive_data);records=[]
-    version=2 if any(r.get('caf_profile') in (1, 2) for r in resources.values()) else 1
+    version=2 if any(r.get('caf_profile') for r in resources.values()) else 1
     for token,resource in sorted(resources.items()):
         require(re.fullmatch(r'(?:FI|FV)[0-9]{5}|B[0-9]{5}',token),'Invalid cinematic proof name')
         bundle=Archive(archive.read(token+'.viv'));hand_need=resource['hand_frames']
@@ -30,10 +31,12 @@ def encode_film_proofs(archive_data,resources):
                 profile=resource.get('caf_profile', 0)
                 rigs=resource.get('rig_sha256s',[resource['rig_sha256']])
                 face=resource.get('face_frames',[0,0])
-                require(profile in (0, 1, 2) and len(rigs)==(2 if profile==1 else 1) and rigs==sorted(set(rigs))
-                        and rigs[0]==resource['rig_sha256'] and (not profile or resource['bone_count']==94),
-                        'CAF film needs its two verified rig contexts')
-                data+=struct.pack('<4I',profile,*face,len(rigs))+(bytes.fromhex(rigs[1]) if profile==1 else bytes(32))
+                require(profile in (0,1,2,AUTHORED_STANDALONE,AUTHORED_CAF)
+                        and len(rigs)==(2 if profile in (1,AUTHORED_CAF) else 1)
+                        and rigs==sorted(set(rigs)) and rigs[0]==resource['rig_sha256']
+                        and (not 0<profile<AUTHORED_STANDALONE or resource['bone_count']==94),
+                        'Cinematic proof has inconsistent actor contexts')
+                data+=struct.pack('<4I',profile,*face,len(rigs))+(bytes.fromhex(rigs[1]) if len(rigs)==2 else bytes(32))
             data+=b''.join(struct.pack('<2I',*row) for row in relocations)
             records.append((entry.name,data))
     require(0<len(records)<=8192,'Cinematic proof population exceeds budget')
