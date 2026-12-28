@@ -108,6 +108,11 @@ version, or updates to a newer one; downgrade always requires an explicit choice
 Clean Update, Downgrade and Clean Rebuild use fresh analysis, lifted code and
 compiler objects in a separate attempt directory. Repair may reuse verified
 analysis/lift work. Every successful attempt gets a distinct build directory.
+Packaged Setup can reuse matching compiler objects on Windows, Apple Silicon
+macOS and Linux (including Steam Deck). The cache lives under the data folder's
+`cache/compiler` and Setup logs its hits and compile/link timings. Clean Rebuild
+and Downgrade bypass the cache. Setup retries an unsuccessful cached build with
+fresh objects and caching disabled.
 The stable launcher and receipts switch through a recoverable activation journal.
 
 On Windows, starting setup from an older installed shortcut briefly restarts the app

@@ -100,6 +100,7 @@ def stage(staging, cache):
     shutil.copyfile(ROOT / 'setup/linux/launcher.sh', staging / 'launcher/launcher.sh')
     provenance = stage_python(staging, cache)
     provenance += stage_toolchain(staging, cache)
+    provenance += _shared.stage_ccache(staging, cache, 'linux-x86_64-musl-static')
     container = pins()['container']
     provenance.append({'container_image': container['image'], 'archive_date': container['archive_date'],
                        'packages': container['packages'], 'note': 'fetched on the player\'s computer only '
