@@ -80,6 +80,14 @@ started without the launcher. An interrupted commit is recovered before Play; if
 recognize files, it preserves them and offers Retry recovery. A saved skip-launcher preference is
 bypassed for recovery without changing the preference. Old installations without the helper keep local
 mod controls and Play. The signed project catalogue provides compatible reviewed downloads.
+
+From the launcher, open **Mods → Fighters → Repair Fighter packs** to verify the enabled packs and
+rebuild their generated resources and startup manifest. Repair works offline and preserves the pack
+selection, installed source files and saves. If an installed pack is missing or edited, the status
+identifies the pack to restore or disable. **Retry recovery** resumes an interrupted commit if the
+launcher could not recover it automatically. When a mod job is running, the launcher waits for it
+to finish before closing or starting Play.
+
 For authoring, see [Texture Modding — Getting Started](texture-modding-getting-started.md);
 for helper behavior, see [mod management](mod-manager.md).
 

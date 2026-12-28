@@ -24,6 +24,7 @@ extern "C" {
 #include "pc_input.h"
 #include "pc_settings.h"
 #include "pc_startup_trace.h"
+#include "pc_mods.h"
 #include "pc_ui.h"
 #include "pc_ui_actions.h"
 #include "pc_ui_internal.h"
@@ -35,6 +36,7 @@ ID3D11DeviceContext *g_ctx;
 IDXGISwapChain *g_swap;
 ID3D11RenderTargetView *g_rtv;
 bool g_done;
+bool g_close_after_mods;
 int g_result;
 
 void make_rtv()
@@ -126,6 +128,10 @@ LRESULT CALLBACK launcher_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_CLOSE:
+        if (pcui::mod_busy()) {
+            g_close_after_mods = true;
+            return 0;
+        }
         g_done = true;
         g_result = 0;
         return 0;
@@ -194,6 +200,7 @@ extern "C" int pc_launcher_run(void)
 
     bool open_setup = false;
     g_done = false;
+    g_close_after_mods = false;
     g_result = 1;
     while (!g_done) {
         MSG msg;
@@ -203,6 +210,10 @@ extern "C" int pc_launcher_run(void)
             if (msg.message == WM_QUIT) { g_done = true; g_result = 0; }
         }
         if (g_done) break;
+        if (g_close_after_mods) {
+            pcui::mod_poll();
+            if (!pcui::mod_busy()) { g_result = 0; break; }
+        }
         if (IsIconic(window)) { Sleep(50); continue; }
 
         ui_lock();
@@ -223,6 +234,7 @@ extern "C" int pc_launcher_run(void)
         if (res.play) { g_done = true; g_result = 1; }
         if (res.leave)
         {
+            if (pcui::mod_busy()) { g_close_after_mods = true; continue; }
             g_done = true;
             g_result = 0;
             open_setup = res.setup;

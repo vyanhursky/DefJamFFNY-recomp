@@ -7,7 +7,7 @@ import shutil
 
 import pytest
 
-from test_fighter_packages import manager, archive
+from test_fighter_packages import manager, archive, run_cli
 from test_fighter_native import pack
 import fighter_cache as cache
 import fighter_packages as fighters
@@ -49,6 +49,60 @@ def test_cold_install_enable_and_warm_play_share_one_validated_composition(ready
     assert key.stat().st_size == 32
     if os.name != 'nt':
         assert key.stat().st_mode & 0o777 == 0o600
+
+
+def test_repair_rebuilds_damaged_generated_cache_without_changing_the_pack(ready, monkeypatch, capsys):
+    manager, calls, result = ready
+    cache, _, screens, _ = result
+    native = cache / 'fighter-names.bin'
+    original_native, original_screens = native.read_bytes(), screens.read_bytes()
+    native.write_bytes(b'interrupted native output')
+    screens.write_bytes(b'interrupted menu output')
+    (manager.root / 'fighter-manifest.ini').write_bytes(b'incomplete manifest')
+    state = (manager.root / 'state.json').read_bytes()
+    pack = (manager.mods / 'alpha/fighters.json').read_bytes()
+    saves = manager.data / 'save'
+    saves.mkdir()
+    (saves / 'marker').write_bytes(b'save data')
+
+    code, events = run_cli(monkeypatch, capsys, 'fighter-repair', '--data-dir', str(manager.data),
+                           '--runtime', manager.runtime, '--game-dir', str(manager.game), '--capability', 'fighters-v1')
+
+    assert code == 0 and events[-1]['message'] == 'Fighter packs repaired. Applies on Play.'
+    assert calls == {'compile': 2, 'presentation': 2}
+    assert native.read_bytes() == original_native and screens.read_bytes() == original_screens
+    assert 'packs=alpha' in (manager.root / 'fighter-manifest.ini').read_text()
+    assert '[installed.alpha]' in (manager.root / 'view.ini').read_text()
+    assert (manager.root / 'state.json').read_bytes() == state
+    assert (manager.mods / 'alpha/fighters.json').read_bytes() == pack
+    assert (saves / 'marker').read_bytes() == b'save data'
+    assert next(cache.parent.glob(f'.{cache.name}.before-repair-*')).joinpath(native.name).read_bytes() == b'interrupted native output'
+    assert not manager.fighter_rebuild_pending.exists()
+
+
+def test_recover_replays_interruption_after_saving_fighter_selection(ready, monkeypatch, capsys):
+    import fighter_manifest
+    manager, _, _ = ready
+    args = ['--data-dir', str(manager.data), '--runtime', manager.runtime,
+            '--game-dir', str(manager.game), '--capability', 'fighters-v1']
+    assert run_cli(monkeypatch, capsys, 'recover', *args)[0] == 0
+    assert not manager.fighter_rebuild_pending.exists()
+    with monkeypatch.context() as interrupted:
+        def stop(*args, **kwargs):
+            raise KeyboardInterrupt
+        interrupted.setattr(fighter_manifest, 'write', stop)
+        with pytest.raises(KeyboardInterrupt):
+            run_cli(interrupted, capsys, 'fighter-disable', '--id', 'alpha', *args)
+    assert manager.fighter_rebuild_pending.exists()
+    assert manager.state()['fighters'] == []
+    assert (manager.root / 'fighter-manifest.ini').exists()
+
+    code, events = run_cli(monkeypatch, capsys, 'recover', *args)
+
+    assert code == 0 and events[-1]['event'] == 'complete'
+    assert not manager.fighter_rebuild_pending.exists()
+    assert not (manager.root / 'fighter-manifest.ini').exists()
+    assert 'enabled=0' in (manager.root / 'view.ini').read_text()
 
 
 def test_changed_pack_bytes_are_rejected_even_with_preserved_timestamp(ready):

@@ -31,6 +31,7 @@
 
 #include "imgui.h"
 #include "imgui_impl_sdlrenderer3.h"
+#include "pc_mods.h"
 
 extern "C" {
 #include "recomp_settings.h"
@@ -203,6 +204,7 @@ extern "C" int pc_launcher_window(int *open_setup_out)
     unsigned frames = 0;
     bool open_setup = false;
     bool done = false;
+    bool close_after_mods = false;
     std::string shot_file;
     *result = 1;
     while (!done) {
@@ -215,6 +217,10 @@ extern "C" int pc_launcher_window(int *open_setup_out)
                     continue;
                 }
 #endif
+                if (pcui::mod_busy()) {
+                    close_after_mods = true;
+                    continue;
+                }
                 done = true;
                 *result = 0;
             } else if (e.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED || e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
@@ -231,6 +237,10 @@ extern "C" int pc_launcher_window(int *open_setup_out)
             ui_unlock();
         }
         if (done) break;
+        if (close_after_mods) {
+            pcui::mod_poll();
+            if (!pcui::mod_busy()) { *result = 0; break; }
+        }
         if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) { SDL_Delay(50); continue; }
 
         // Scripted input: a click is a pointer move, a press a moment later and a release a tenth of a
@@ -321,7 +331,8 @@ extern "C" int pc_launcher_window(int *open_setup_out)
             }
             else if (st.kind == ScriptStep::QUIT)
             {
-                done = true; *result = 0;
+                if (pcui::mod_busy()) close_after_mods = true;
+                else { done = true; *result = 0; }
             }
             else if (st.kind == ScriptStep::SHOT)
             {
@@ -364,6 +375,7 @@ extern "C" int pc_launcher_window(int *open_setup_out)
         if (res.play) { done = true; *result = 1; }
         if (res.leave)
         {
+            if (pcui::mod_busy()) { close_after_mods = true; continue; }
             done = true;
             *result = 0;
             open_setup = res.setup;
