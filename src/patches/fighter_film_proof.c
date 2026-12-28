@@ -13,6 +13,8 @@
 #include "hooks/mod_sha256.h"
 #include <stdlib.h>
 #define FILM_LIMIT 8192u
+#define FILM_AUTHORED_STANDALONE 3u
+#define FILM_AUTHORED_CAF 4u
 static struct {const uint8_t *record;uint32_t bank;} s_films[FILM_LIMIT];
 static uint8_t *s_data;
 static unsigned s_count,s_logs,s_version=1;
@@ -62,14 +64,18 @@ int defjam_fighter_film_start(void) {
         size_t record_bytes=prefix+8u*relocs;
         if (!length || length>=32 || (previous && memcmp(previous,p,32)>=0) || record_bytes>bytes-at
             || size<24 || size>(32u<<20) || root>size-24 || !relocs || relocs>65536 || !bones || bones>256
-            || word(p+48)>32 || word(p+52)>32 || (!word(p+48)!=!word(p+52)) || role<1 || role>4 || tags>1) {valid=0;break;}
+            || word(p+48)>32 || word(p+52)>32 || role<1 || role>4 || tags>1) {valid=0;break;}
         if (s_version==2) {
             uint32_t profile=word(p+128),f0=word(p+132),f1=word(p+136),rigs=word(p+140);
-            if (profile>2 || rigs!=(profile==1?2u:1u) || (profile && (bones!=94 || p[0]=='B' || !f0 || !f1 || f0>13 || f1>15))
-                || (!profile && (f0 || f1)) || (rigs==1 && memcmp(p+144,(const uint8_t[32]){0},32))
+            unsigned legacy=profile>0 && profile<FILM_AUTHORED_STANDALONE;
+            if (profile>FILM_AUTHORED_CAF || rigs!=((profile==1 || profile==FILM_AUTHORED_CAF)?2u:1u)
+                || (profile && p[0]=='B') || (legacy && (bones!=94 || !f0 || !f1 || f0>13 || f1>15))
+                || (profile<FILM_AUTHORED_STANDALONE && (!word(p+48)!=!word(p+52)))
+                || f0>255 || f1>255 || (!profile && (f0 || f1))
+                || (rigs==1 && memcmp(p+144,(const uint8_t[32]){0},32))
                 || (profile && !memcmp(p+64,(const uint8_t[32]){0},32))
                 || (rigs==2 && memcmp(p+64,p+144,32)>=0)) {valid=0;break;}
-        }
+        } else if (!word(p+48)!=!word(p+52)) {valid=0;break;}
         for (unsigned c=0;c<32;++c) if (c>=length ? p[c]!=0 : !((p[c]>='A'&&p[c]<='Z')||(p[c]>='a'&&p[c]<='z')||(p[c]>='0'&&p[c]<='9')||p[c]=='_'||p[c]=='.')) valid=0;
         size_t stem=token_width((const char *)p);
         if (p[0]!='B' && !(p[0]=='F' && (p[1]=='I'||p[1]=='V'))) valid=0;
@@ -182,12 +188,13 @@ int defjam_fighter_film_bind(const char *name,uint32_t entry,uint32_t visual,uin
     } else if (MEM32(descriptor+0xA4)!=2 || MEM32(descriptor+0xD4)!=3) return 0;
     uint32_t hand_need[2]={word(p+48),word(p+52)};
     if (s_version==2 && word(p+128)) {
-        /* Profile 1 proves a native CAF visual. Profile 2 proves a standalone visual. */
+        uint32_t profile=word(p+128);
         int created=(MEM8(visual+0xABB4)&1)!=0;
-        if (created!=(word(p+128)==1) || !defjam_fighter_film_caf(name)) return 0;
+        if (created!=(profile==1 || profile==FILM_AUTHORED_CAF) || !defjam_fighter_film_caf(name)) return 0;
         uint8_t rigs[64];memcpy(rigs,p+64,32);memcpy(rigs+32,p+144,32);
         uint32_t face_need[2]={word(p+132),word(p+136)};
-        return defjam_fighter_graph_visual(visual,94,rigs,word(p+140),face_need,hand_need);
+        return defjam_fighter_graph_visual(visual,word(p+44),rigs,word(p+140),
+                                           (face_need[0] || face_need[1])?face_need:NULL,hand_need);
     }
     return defjam_fighter_graph_visual(visual,word(p+44),p+64,1,NULL,hand_need);
 }
