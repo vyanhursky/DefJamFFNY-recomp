@@ -8,8 +8,9 @@
  * for too, by handing the same handler a string of its own -- on the same thread,
  * at a moment the front end itself was making a call:
  *
- *     RECOMP_FE_INJECT=<anchor>[#N]=><command>[;<command>...][|<anchor>=>...]
+ *     RECOMP_FE_INJECT=<anchor>[#N|#*]=><command>[;<command>...][|<anchor>=>...]
  *
+ * #* repeats at every matching call, with synchronous reentry suppressed.
  * After the Nth front-end call containing <anchor> (case-insensitive, N defaults
  * to 1) has run, each <command> is dispatched in turn, once. For example
  *
@@ -31,6 +32,8 @@
 #include "fe_inject.h"
 #include "guest_call.h"
 #include "recorder.h"
+#include "djtt_story_capture.h"
+#include "djtt_native_shop_probe.h"
 
 extern void sub_00068BA0(void);
 
@@ -60,8 +63,8 @@ int fe_inject_parse(const char *spec, FeInjectRule *rules, int max)
             for (p = spec; p < arrow; p++)
                 if (*p == '#') hash = p;
             lower(r->anchor, sizeof r->anchor, spec, (size_t)((hash ? hash : arrow) - spec));
-            r->want = hash ? atoi(hash + 1) : 1;
-            if (r->want < 1) r->want = 1;
+            r->want = hash && hash+2 == arrow && hash[1]=='*' ? 0 : hash ? atoi(hash + 1) : 1;
+            if (r->want < 1 && !(hash && hash+2 == arrow && hash[1]=='*')) r->want = 1;
             {
                 size_t n = (size_t)(spec + len - (arrow + 2));
                 if (n >= sizeof r->commands) n = sizeof r->commands - 1;
@@ -92,8 +95,18 @@ static void dispatch(const char *command)
     guest_regs_restore(&saved);
 }
 
+int fe_inject_command(const char *command)
+{
+    if (!command || !*command || strlen(command)>=sizeof s_rules[0].commands) return 0;
+    fprintf(stderr,"[FE-INJECT-DIRECT] %s\n",command);
+    recorder_event_text("fe_inject", "command", command);
+    dispatch(command);
+    return 1;
+}
+
 void fe_inject_after_call(const char *text)
 {
+    djtt_story_capture_summary(text);
     char low[192];
     int i;
     if (s_count < 0) {
@@ -108,7 +121,7 @@ void fe_inject_after_call(const char *text)
         FeInjectRule *r = &s_rules[i];
         char commands[sizeof r->commands], *cmd, *next;
         if (r->fired || !strstr(low, r->anchor) || ++r->seen < r->want) continue;
-        r->fired = 1;
+        r->fired = 1; /* Also blocks recursive reentry of an every-call rule. */
         memcpy(commands, r->commands, sizeof commands);
         for (cmd = commands; cmd && *cmd; cmd = next) {
             next = strchr(cmd, ';');
@@ -118,7 +131,13 @@ void fe_inject_after_call(const char *text)
             fprintf(stderr, "[FE-INJECT] after \"%s\" #%d: %s\n", r->anchor, r->want, cmd);
             fflush(stderr);
             recorder_event_text("fe_inject", "command", cmd);
-            dispatch(cmd);
+            if (!strcmp(cmd, "Campaign.TestGymDeparture()")) {
+                if (!djtt_native_shop_probe_test_departure())
+                    fprintf(stderr, "[FE-INJECT] Gym departure test scope refused\n");
+            } else {
+                dispatch(cmd);
+            }
         }
+        if (!r->want) r->fired = 0;
     }
 }

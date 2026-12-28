@@ -1,3 +1,4 @@
+#include "djtt_native_session_owner.h"
 // The settings screen, shared by the launcher and the in-game overlay, and the overlay itself.
 //
 // One screen edits settings.ini through the settings library, so a change made here is the value
@@ -35,10 +36,13 @@
 #include <SDL3/SDL.h>
 #endif
 #include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <algorithm>
 #include <array>
+#include <thread>
+#include <chrono>
 #include <atomic>
 #include <string>
 #include <vector>
@@ -55,6 +59,10 @@
 
 #include "imgui.h"
 #include "imgui_internal.h" // ImGui renderer-managed thumbnails on SDL, D3D11 and Vulkan.
+#if !defined(DEFJAM_APP)
+#include "djtt_narration_scene.h"
+#include "djtt_narration_audio.h"
+#endif
 #if defined(PCUI_WIN32)
 #include "imgui_impl_win32.h"
 #include "imgui_impl_dx11.h"
@@ -70,6 +78,10 @@ extern "C" {
 #include "dev_module.h"
 #include "patches/song_cursor.h"
 #include "patches/photo_mode.h"
+#include "djtt_story_preview.h"
+#include "djtt_story_capture.h"
+#include "djtt_native_hub.h"
+#include "djtt_transition_ui.h"
 #endif
 #include "patches/cheats.h"
 #include "patches/battle_cpu.h"
@@ -126,6 +138,539 @@ static UiTick ui_ticks()
 static std::recursive_mutex g_mutex;
 void ui_lock() { g_mutex.lock(); }
 void ui_unlock() { g_mutex.unlock(); }
+#endif
+
+#if !defined(DEFJAM_APP)
+// Private story research cards use the existing presentation overlay. The
+// external experiment owns sequencing; this reader cannot issue game actions.
+static DjttStoryPreview g_story_preview;
+static std::atomic<bool> g_story_input(false);
+static bool g_story_test_ready;
+static ImTextureData *g_story_picture;
+static char g_story_picture_token[65],g_story_picture_announced[65];
+static unsigned g_story_picture_revision;
+static void story_picture_update(ImTextureData *texture)
+{
+#if defined(PCUI_WIN32)
+    ImGui_ImplDX11_UpdateTexture(texture);
+#else
+    ImGui_ImplVulkan_UpdateTexture(texture);
+#endif
+}
+#include "djtt_typeface_ui.h"
+static void story_picture_retire()
+{
+    if(!g_story_picture)return;
+    g_story_test_ready=false;
+    // The Vulkan presenter waits all frame slots before this callback; DX11
+    // retains resources referenced by its queued commands. Retire before a
+    // backend generation is shut down, or on the first cleanup-only present.
+    g_story_picture->WantDestroyNextFrame=true;
+    g_story_picture->UnusedFrames=INT_MAX;
+    g_story_picture->SetStatus(ImTextureStatus_WantDestroy);
+    story_picture_update(g_story_picture);
+    delete g_story_picture;g_story_picture=nullptr;
+    fprintf(stderr,"[DJTT-PICTURE-RESOURCE] token=%s action=destroy alive=0\n",g_story_picture_token);fflush(stderr);
+    g_story_picture_token[0]=0;
+}
+static void story_picture_sync(bool active)
+{
+    bool needed=active&&g_story_preview.picture_width>0&&!g_story_preview.narration_scene;
+    if(!needed) { story_picture_retire();return; }
+    if(g_story_picture&&!strcmp(g_story_picture_token,g_story_preview.page_token)&&
+       g_story_picture->Width==g_story_preview.picture_width&&g_story_picture->Height==g_story_preview.picture_height)return;
+    story_picture_retire();
+    static char attempted[65];static UiTick last_attempt;
+    UiTick now=ui_ticks();
+    if(!strcmp(attempted,g_story_preview.page_token)&&now-last_attempt<1000)return;
+    memcpy(attempted,g_story_preview.page_token,sizeof attempted);last_attempt=now;
+    ImTextureData *texture=new ImTextureData();
+    texture->Create(ImTextureFormat_RGBA32,g_story_preview.picture_width,g_story_preview.picture_height);
+    if(!djtt_story_preview_read_picture(getenv("RECOMP_DJTT_STORY_PREVIEW"),&g_story_preview,
+            texture->Pixels,(size_t)texture->GetSizeInBytes())) {
+        delete texture;
+        fprintf(stderr,"[DJTT-PICTURE-RESOURCE] token=%s action=read-refused alive=0\n",attempted);fflush(stderr);return;
+    }
+    // Public backend upload helpers use their own transfer command buffer.
+    // The toolkit's Vulkan overlay buffer is already inside its render pass.
+    story_picture_update(texture);
+    if(texture->Status!=ImTextureStatus_OK||texture->GetTexID()==ImTextureID_Invalid) {
+        g_story_picture=texture;memcpy(g_story_picture_token,attempted,sizeof attempted);story_picture_retire();return;
+    }
+    texture->DestroyPixels();g_story_picture=texture;
+    memcpy(g_story_picture_token,attempted,sizeof attempted);++g_story_picture_revision;g_story_test_ready=false;
+    fprintf(stderr,"[DJTT-PICTURE-RESOURCE] token=%s action=upload width=%d height=%d alive=1\n",
+        attempted,texture->Width,texture->Height);fflush(stderr);
+}
+static DjttNarrationScene g_story_scene_data;
+static std::vector<ImTextureData *> g_story_scene_textures;
+static char g_story_scene_token[65],g_story_scene_announced[65];
+static char g_story_scene_media_hash[65],g_story_scene_voice_hash[65],g_story_audio_fault[65];
+struct StorySceneClock {
+    char token[65]={};UiTick since=0,paused=0,paused_total=0;bool ended=false,stopped=false;
+};
+static StorySceneClock g_story_scene_clock;
+static void story_scene_retire()
+{
+    if(g_story_scene_textures.empty())return;
+    UiTick prior_pause=g_story_scene_clock.paused;
+    g_story_test_ready=false;
+    if(!strcmp(g_story_scene_clock.token,g_story_scene_token)&&!g_story_scene_clock.paused)
+        g_story_scene_clock.paused=ui_ticks();
+    if(g_story_preview.narration_voice&&!strcmp(g_story_preview.page_token,g_story_scene_token)&&
+       g_story_scene_voice_hash[0]&&!g_story_scene_clock.ended&&!g_story_scene_clock.stopped&&
+       !strcmp(g_story_scene_clock.token,g_story_scene_token)) {
+        if(!djtt_narration_audio_pause(getenv("RECOMP_DJTT_STORY_PREVIEW"),g_story_scene_token,g_story_scene_voice_hash)) {
+            memcpy(g_story_audio_fault,g_story_scene_token,65);
+            djtt_narration_audio_request(getenv("RECOMP_DJTT_STORY_PREVIEW"),g_story_scene_token,g_story_scene_voice_hash,3);
+            fprintf(stderr,"[DJTT-NARRATION-VOICE] token=%s action=refused; pause barrier failed; page blocked\n",g_story_scene_token);fflush(stderr);
+        }
+        if(!prior_pause)g_story_scene_clock.paused=ui_ticks();
+    }
+    unsigned count=(unsigned)g_story_scene_textures.size();
+    for(auto *t:g_story_scene_textures) {
+        t->WantDestroyNextFrame=true;t->UnusedFrames=INT_MAX;t->SetStatus(ImTextureStatus_WantDestroy);
+        story_picture_update(t);delete t;
+    }
+    g_story_scene_textures.clear();g_story_scene_data=DjttNarrationScene{};
+    fprintf(stderr,"[DJTT-NARRATION-RESOURCE] token=%s action=destroy textures=%u alive=0\n",g_story_scene_token,count);fflush(stderr);
+    g_story_scene_token[0]=0;g_story_scene_media_hash[0]=g_story_scene_voice_hash[0]=0;
+}
+static void story_scene_sync(bool active)
+{
+    if(!active||!g_story_preview.narration_scene) { story_scene_retire();return; }
+    bool test_reload=false;
+    if(!g_story_scene_textures.empty()&&!strcmp(g_story_scene_token,g_story_preview.page_token)&&
+       !strcmp(g_story_scene_media_hash,g_story_preview.media_sha256)&&!strcmp(g_story_scene_voice_hash,g_story_preview.voice_sha256)) {
+        static char reloaded[65];const char *request=getenv("RECOMP_DJTT_UI_RELOAD_MS");
+        unsigned delay=request?(unsigned)strtoul(request,nullptr,10):0;
+        if(!request||delay<1||delay>30000||!g_story_scene_clock.since||g_story_scene_clock.ended||g_story_scene_clock.stopped||
+           !strcmp(reloaded,g_story_scene_token)||(g_story_scene_clock.paused?g_story_scene_clock.paused:ui_ticks())-g_story_scene_clock.since-g_story_scene_clock.paused_total<delay)return;
+        memcpy(reloaded,g_story_scene_token,65);test_reload=true;
+        fprintf(stderr,"[DJTT-NARRATION-RELOAD] token=%s; test retirement at shared generation boundary\n",reloaded);fflush(stderr);
+    }
+    story_scene_retire();
+    if(test_reload) {
+        const char *e=getenv("RECOMP_DJTT_UI_RELOAD_DELAY_MS");unsigned delay=e?(unsigned)strtoul(e,nullptr,10):0;
+        if(delay&&delay<=500)std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+    }
+    static char attempted[65];static UiTick last_attempt;
+    UiTick now=ui_ticks();
+    if(!strcmp(attempted,g_story_preview.page_token)&&now-last_attempt<1000)return;
+    memcpy(attempted,g_story_preview.page_token,sizeof attempted);last_attempt=now;
+    DjttNarrationScene scene;
+    if(!djtt_scene_load(getenv("RECOMP_DJTT_STORY_PREVIEW"),attempted,g_story_preview.media_sha256,scene)) {
+        fprintf(stderr,"[DJTT-NARRATION-RESOURCE] token=%s action=read-refused alive=0\n",attempted);fflush(stderr);return;
+    }
+    memcpy(g_story_scene_token,attempted,sizeof attempted);
+    for(auto &source:scene.textures) {
+        auto *texture=new ImTextureData();texture->Create(ImTextureFormat_RGBA32,(int)source.width,(int)source.height);
+        memcpy(texture->Pixels,source.pixels.data(),source.pixels.size());story_picture_update(texture);
+        g_story_scene_textures.push_back(texture);
+        if(texture->Status!=ImTextureStatus_OK||texture->GetTexID()==ImTextureID_Invalid) { story_scene_retire();return; }
+        texture->DestroyPixels();source.pixels.clear();source.pixels.shrink_to_fit();
+    }
+    memcpy(g_story_scene_media_hash,g_story_preview.media_sha256,65);memcpy(g_story_scene_voice_hash,g_story_preview.voice_sha256,65);
+    if(strcmp(g_story_audio_fault,attempted))g_story_audio_fault[0]=0;
+    g_story_scene_data=std::move(scene);++g_story_picture_revision;g_story_test_ready=false;
+    fprintf(stderr,"[DJTT-NARRATION-RESOURCE] token=%s action=upload textures=%u alive=%u load_upload_ms=%u\n",attempted,
+        (unsigned)g_story_scene_textures.size(),(unsigned)g_story_scene_textures.size(),(unsigned)(ui_ticks()-now));fflush(stderr);
+}
+static void story_audio_sync(bool active,bool runnable)
+{
+    const char *card=getenv("RECOMP_DJTT_STORY_PREVIEW");
+    if(!card)return;
+    if(!active||!g_story_preview.narration_voice) {
+        djtt_narration_audio_request(card,"","",3);return;
+    }
+    const auto &c=g_story_scene_clock;
+    if(!strcmp(c.token,g_story_preview.page_token)&&(c.ended||c.stopped))
+        djtt_narration_audio_request(card,g_story_preview.page_token,g_story_preview.voice_sha256,3);
+    else if(!runnable||g_story_scene_textures.empty())
+        djtt_narration_audio_request(card,g_story_preview.page_token,g_story_preview.voice_sha256,2);
+    // The visible canvas requests play. Hidden/invalid graphics never start a voice.
+}
+static void story_scene_pause(bool runnable)
+{
+    auto &c=g_story_scene_clock;
+    if(!c.since||strcmp(c.token,g_story_preview.page_token))return;
+    runnable=runnable&&g_story_preview.narration_scene&&!g_story_scene_textures.empty()&&!c.stopped;
+    if(g_story_preview.narration_voice&&!c.ended&&!c.stopped)runnable=runnable&&djtt_narration_audio_playing(g_story_preview.page_token);
+    if(!runnable&&!c.paused) {
+        if(g_story_preview.narration_voice&&!c.ended&&!c.stopped&&
+           !djtt_narration_audio_pause(getenv("RECOMP_DJTT_STORY_PREVIEW"),c.token,g_story_preview.voice_sha256)) {
+            memcpy(g_story_audio_fault,c.token,65);
+            djtt_narration_audio_request(getenv("RECOMP_DJTT_STORY_PREVIEW"),c.token,g_story_preview.voice_sha256,3);
+            fprintf(stderr,"[DJTT-NARRATION-VOICE] token=%s action=refused; pause barrier failed; page blocked\n",c.token);fflush(stderr);
+        }
+        c.paused=ui_ticks();g_story_test_ready=false;
+    }
+    else if(runnable&&c.paused) {
+        c.paused_total+=ui_ticks()-c.paused;c.paused=0;++g_story_picture_revision;g_story_test_ready=false;
+    }
+}
+static bool story_scene_draw(const ImVec2 &display,bool fullscreen=false)
+{
+    if(g_story_scene_textures.empty()||strcmp(g_story_scene_token,g_story_preview.page_token)||!strcmp(g_story_audio_fault,g_story_preview.page_token))return false;
+    auto &clock=g_story_scene_clock;
+    float available=fullscreen?display.x:ImGui::GetContentRegionAvail().x;
+    float h=std::min(display.y*(fullscreen?1.f:0.38f),available*272.0f/480.0f),w=h*480.0f/272.0f;
+    if(fullscreen)ImGui::SetCursorScreenPos(ImVec2((display.x-w)*.5f,(display.y-h)*.5f));
+    else ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.0f,(available-w)*0.5f));
+    ImVec2 origin=ImGui::GetCursorScreenPos(),end(origin.x+w,origin.y+h);ImGui::Dummy(ImVec2(w,h));
+    if(!ImGui::IsItemVisible()) {
+        if(g_story_preview.narration_voice&&!clock.ended&&!clock.stopped)
+            djtt_narration_audio_request(getenv("RECOMP_DJTT_STORY_PREVIEW"),g_story_scene_token,g_story_scene_voice_hash,2);
+        return false;
+    }
+    bool fresh=strcmp(clock.token,g_story_scene_token)!=0;
+    if(g_story_preview.narration_voice&&(fresh||(!clock.ended&&!clock.stopped))) {
+        djtt_narration_audio_request(getenv("RECOMP_DJTT_STORY_PREVIEW"),g_story_scene_token,g_story_scene_voice_hash,1);
+        if(!djtt_narration_audio_playing(g_story_scene_token))return false;
+    }
+    UiTick now=ui_ticks();
+    if(fresh) {
+        clock=StorySceneClock{};memcpy(clock.token,g_story_scene_token,sizeof clock.token);clock.since=now;
+    }
+    if(clock.paused&&!clock.stopped) { clock.paused_total+=now-clock.paused;clock.paused=0;++g_story_picture_revision;g_story_test_ready=false; }
+    if(clock.paused)now=clock.paused;
+    double seconds=g_story_preview.narration_voice ? djtt_narration_audio_elapsed(g_story_scene_token) :
+        (double)(now-clock.since-clock.paused_total)/1000.;
+    if(seconds<0)return false;
+    std::size_t index=djtt_scene_frame(g_story_scene_data,seconds);
+    ImDrawList *draw=ImGui::GetWindowDrawList();draw->PushClipRect(origin,end,true);
+    draw->AddRectFilled(origin,end,IM_COL32(0,0,0,255));
+    auto &platform=ImGui::GetPlatformIO();
+    if(platform.DrawCallback_SetSamplerNearest)draw->AddCallback(platform.DrawCallback_SetSamplerNearest,nullptr);
+    for(const auto &q:g_story_scene_data.frames[index].quads) {
+        ImVec2 p[4],uv[4];
+        for(unsigned n=0;n<4;++n) {
+            p[n]=ImVec2(origin.x+q.vertices[n].x*w/480.0f,origin.y+q.vertices[n].y*h/272.0f);
+            uv[n]=ImVec2(q.vertices[n].u,q.vertices[n].v);
+        }
+        draw->AddImageQuad(g_story_scene_textures[q.texture]->GetTexRef(),p[0],p[1],p[2],p[3],uv[0],uv[1],uv[2],uv[3],q.color);
+    }
+    if(platform.DrawCallback_SetSamplerLinear)draw->AddCallback(platform.DrawCallback_SetSamplerLinear,nullptr);
+    draw->PopClipRect();
+    unsigned duration_ms=(unsigned)(g_story_scene_data.duration*1000.+.5);
+    if(strcmp(g_story_scene_announced,g_story_scene_token)) {
+        memcpy(g_story_scene_announced,g_story_scene_token,sizeof g_story_scene_announced);
+        fprintf(stderr,"[DJTT-SCENE-ANIMATION] token=%s frames=%u textures=%u duration_ms=%u; source keys playing\n",
+            g_story_scene_token,(unsigned)g_story_scene_data.frames.size(),(unsigned)g_story_scene_textures.size(),duration_ms);fflush(stderr);
+    }
+    if(!clock.ended&&seconds>=g_story_scene_data.duration) {
+        clock.ended=true;
+        if(g_story_preview.narration_voice)djtt_narration_audio_request(getenv("RECOMP_DJTT_STORY_PREVIEW"),g_story_scene_token,g_story_scene_voice_hash,3);
+        fprintf(stderr,"[DJTT-SCENE-END] token=%s frame=%u duration_ms=%u elapsed_ms=%u; awaiting confirmation\n",
+            g_story_scene_token,(unsigned)index,duration_ms,(unsigned)(seconds*1000));fflush(stderr);
+    }
+    return true;
+}
+static bool story_media_live() { return g_story_picture||g_story_typeface||!g_story_scene_textures.empty(); }
+static DjttTransitionView g_transition_view;
+static float g_transition_alpha;
+static unsigned g_transition_drawn,g_transition_retired;
+static bool story_transition_active()
+{
+    g_transition_alpha=djtt_transition_alpha(&g_transition_view,djtt_native_transition_state(),ui_ticks());
+    if(g_transition_drawn&&g_transition_alpha<=0&&g_transition_retired!=g_transition_drawn) {
+        fprintf(stderr,"[DJTT-TRANSITION-UI] RETIRED serial=%u; presentation only\n",g_transition_drawn);fflush(stderr);
+        g_transition_retired=g_transition_drawn;
+    }
+    return g_transition_alpha>0;
+}
+static void story_transition_draw()
+{
+    if(g_transition_alpha<=0)return;
+    ImGuiIO &io=ImGui::GetIO();ImDrawList *bg=ImGui::GetBackgroundDrawList();
+    unsigned alpha=(unsigned)(255.0f*g_transition_alpha);
+    bg->AddRectFilled(ImVec2(0,0),io.DisplaySize,IM_COL32(0,0,0,alpha));
+    const char *label="LOADING...";ImVec2 text=ImGui::CalcTextSize(label);
+    bg->AddText(ImVec2(io.DisplaySize.x-text.x-32,io.DisplaySize.y-text.y-28),IM_COL32(225,217,191,alpha),label);
+    if(g_transition_drawn!=g_transition_view.serial) {
+        g_transition_drawn=g_transition_view.serial;
+        fprintf(stderr,"[DJTT-TRANSITION-UI] DRAW serial=%u alpha=%u; opaque lifecycle cover\n",g_transition_drawn,alpha);fflush(stderr);
+    }
+}
+static char g_story_visible_token[65];
+// Research-only key event queue, independent of the guest pad script. It uses
+// the same ImGui input/gating path as Enter and cannot write an acknowledgment.
+static void story_preview_test_input(bool active)
+{
+    static ImGuiKey release=ImGuiKey_None;static char used[65],navigation_token[65],toggle_used[65];static unsigned navigation_sequence;
+    ImGuiIO &io=ImGui::GetIO();
+    if(release!=ImGuiKey_None){io.AddKeyEvent(release,false);release=ImGuiKey_None;return;}
+    const char *directory=getenv("RECOMP_DJTT_UI_INPUT_DIR");
+    const char *toggle_qa=getenv("RECOMP_DJTT_UI_TOGGLE_QA");
+    if(toggle_qa&&!strcmp(toggle_qa,"1")&&active&&g_story_test_ready&&
+       !strcmp(g_story_visible_token,g_story_preview.page_token)&&strcmp(toggle_used,g_story_preview.page_token)&&
+       djtt_story_preview_toggle_requested(&g_story_preview,directory)) {
+        memcpy(toggle_used,g_story_preview.page_token,sizeof toggle_used);
+        io.AddKeyEvent(ImGuiKey_Space,true);release=ImGuiKey_Space;
+        fprintf(stderr,"[DJTT-UI-INPUT] token=%s key=Toggle; test input event queued\n",toggle_used);fflush(stderr);return;
+    }
+    if(active&&g_story_preview.interactive&&g_story_test_ready&&!strcmp(g_story_visible_token,g_story_preview.page_token)) {
+        if(strcmp(navigation_token,g_story_preview.page_token)){memcpy(navigation_token,g_story_preview.page_token,sizeof navigation_token);navigation_sequence=0;}
+        int key=djtt_story_preview_navigation_requested(&g_story_preview,directory,navigation_sequence+1);
+        if(key) {
+            const ImGuiKey keys[]={ImGuiKey_DownArrow,ImGuiKey_UpArrow,ImGuiKey_LeftArrow,ImGuiKey_RightArrow,ImGuiKey_Q,ImGuiKey_E,ImGuiKey_Escape};
+            const char *names[]={"Down","Up","Left","Right","PreviousArea","NextArea","Back"};
+            release=keys[key-1];io.AddKeyEvent(release,true);++navigation_sequence;
+            fprintf(stderr,"[DJTT-UI-INPUT] token=%s key=%s; test input event queued\n",navigation_token,names[key-1]);fflush(stderr);return;
+        }
+    }
+    if(active&&g_story_preview.interactive&&g_story_test_ready&&
+       !strcmp(g_story_visible_token,g_story_preview.page_token)&&strcmp(used,g_story_preview.page_token)&&
+       djtt_story_preview_input_requested(&g_story_preview,directory)) {
+        memcpy(used,g_story_preview.page_token,sizeof used);io.AddKeyEvent(ImGuiKey_Enter,true);release=ImGuiKey_Enter;
+        fprintf(stderr,"[DJTT-UI-INPUT] token=%s key=Enter; test input event queued\n",used);fflush(stderr);
+    }
+}
+namespace { static void story_input_changed(bool active); }
+static bool story_preview_active()
+{
+    const char *path = getenv("RECOMP_DJTT_STORY_PREVIEW");
+    const char *campaign = getenv("RECOMP_DJTT_CAMPAIGN_CAPTURE_DIR");
+    if ((!path || !*path) && (!campaign || !*campaign)) return false;
+    if (!djtt_native_source_presentation_enabled()) return false;
+    static UiTick last;
+    static bool active;
+    UiTick now = ui_ticks();
+    if (!last || now-last >= 200) {
+        last = now;
+        djtt_story_campaign_poll();
+        active = path && *path && djtt_story_preview_load(path, &g_story_preview) != 0;
+        const char *ack=getenv("RECOMP_DJTT_SCENE_ACK_DIR");
+        if(active && g_story_preview.interactive && (!ack||!*ack))active=false;
+        // Scripted report input continues below the host layer, while physical
+        // controls and keyboard cannot steer the automated stock menu route.
+    }
+    story_input_changed((active && (g_story_preview.interactive || g_story_preview.input_guard)) || story_transition_active());
+    if(!active||!g_story_preview.narration_voice)djtt_narration_audio_request(path?path:"","","",3);
+    return active;
+}
+
+#include "djtt_comic_ui.h"
+#include "djtt_phone_ui.h"
+#include "djtt_map_ui.h"
+#include "djtt_crib_ui.h"
+#include "djtt_results_ui.h"
+#include "djtt_cinematic_ui.h"
+
+static void story_preview_draw()
+{
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    g_story_test_ready=false;
+    if(!story_typeface_ready()) {
+        ImGui::SetNextWindowPos(ImVec2(20,20));
+        ImGui::Begin("##djtt-font-loading",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize);
+        ImGui::TextUnformatted("Loading verified source typeface...");ImGui::End();return;
+    }
+    if(story_cinematic_draw(size)||story_results_draw(size)||story_comic_draw(size)||story_phone_draw(size)||story_map_draw(size)||story_crib_draw(size))return;
+    if (g_story_preview.compact) {
+        ImGui::SetNextWindowPos(ImVec2(12, size.y-12), ImGuiCond_Always, ImVec2(0, 1));
+        ImGui::SetNextWindowSize(ImVec2(std::min(size.x-24, ImGui::GetStyle().FontSizeBase*45), 0), ImGuiCond_Always);
+        ImGui::SetNextWindowBgAlpha(0.85f);
+        ImGui::Begin("##djtt-story-notice", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                     ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoFocusOnAppearing);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextColored(ImVec4(0.92f, 0.74f, 0.36f, 1), "%s", g_story_preview.subtitle);
+        ImGui::TextUnformatted(g_story_preview.body);
+        ImGui::PopTextWrapPos();
+        ImGui::End();
+        return;
+    }
+    const char *presentation=getenv("RECOMP_DJTT_UI_STYLE");
+    const bool takeover=presentation&&!strcmp(presentation,"takeover");
+    const bool comic=takeover&&g_story_preview.dialogue;
+    const bool phone=takeover&&!strcmp(g_story_preview.title,"MESSAGE CENTER");
+    if(takeover) {
+        ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0,0),size,IM_COL32(13,16,18,comic?125:249));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg,comic?ImVec4(.91f,.84f,.66f,1):phone?ImVec4(.84f,.90f,.95f,1):ImVec4(.07f,.09f,.10f,1));
+        ImGui::PushStyleColor(ImGuiCol_Text,comic||phone?ImVec4(.07f,.07f,.06f,1):ImVec4(.94f,.93f,.87f,1));
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled,comic||phone?ImVec4(.29f,.30f,.30f,1):ImVec4(.66f,.69f,.67f,1));
+        ImGui::PushStyleColor(ImGuiCol_Header,phone?ImVec4(.34f,.54f,.72f,.8f):ImVec4(.55f,.15f,.10f,.85f));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered,phone?ImVec4(.30f,.50f,.70f,1):ImVec4(.65f,.20f,.12f,1));
+        ImGui::PushStyleColor(ImGuiCol_Button,comic?ImVec4(.72f,.64f,.46f,1):phone?ImVec4(.37f,.57f,.74f,1):ImVec4(.40f,.14f,.10f,1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,comic?ImVec4(.82f,.74f,.56f,1):phone?ImVec4(.47f,.67f,.84f,1):ImVec4(.55f,.20f,.14f,1));
+    }
+    // Retain the other speaker's last text within this conversation. Source
+    // portraits are currently drawn only for the active panel; no substitute
+    // portrait or venue background is invented for an unqualified asset.
+    static char conversation[65];static std::string previous_text[2],previous_name[2];
+    if(comic) {
+        if(strcmp(conversation,g_story_preview.conversation_token)) {
+            memcpy(conversation,g_story_preview.conversation_token,sizeof conversation);
+            previous_text[0].clear();previous_text[1].clear();previous_name[0].clear();previous_name[1].clear();
+        }
+        int side=g_story_preview.dialogue_side,other=1-side;
+        previous_text[side]=g_story_preview.body;previous_name[side]=g_story_preview.subtitle;
+        if(!previous_text[other].empty()) {
+            ImVec2 origin(other?size.x*.19f:size.x*.025f,other?size.y*.03f:size.y*.60f);
+            ImVec2 end(origin.x+size.x*.78f,origin.y+size.y*.34f);
+            ImDrawList *draw=ImGui::GetBackgroundDrawList();
+            draw->AddRectFilled(origin,end,IM_COL32(119,112,95,245));
+            draw->AddRect(origin,end,IM_COL32(40,37,30,255),0.0f,2.0f);
+            float font=ImGui::GetFontSize()*1.2f;
+            ImVec4 clip(origin.x+24,origin.y+20,end.x-24,end.y-16);
+            draw->AddText(ImGui::GetFont(),font,ImVec2(clip.x,clip.y),IM_COL32(35,33,28,255),previous_text[other].c_str(),nullptr,end.x-origin.x-48,&clip);
+        }
+    } else {conversation[0]=0;previous_text[0].clear();previous_text[1].clear();}
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase*1.2f);
+    ImGui::SetNextWindowPos(comic?ImVec2(size.x*(g_story_preview.dialogue_side?.19f:.025f),size.y*(g_story_preview.dialogue_side?.03f:.60f)):ImVec2(size.x*.5f,size.y*(takeover?.52f:.58f)),ImGuiCond_Always,comic?ImVec2(0,0):ImVec2(.5f,.5f));
+    ImGui::SetNextWindowSize(ImVec2(comic?size.x*.78f:std::min(size.x*.84f,ImGui::GetFontSize()*(takeover?46:34)),0),ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.96f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 20));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, takeover?0:6);
+    ImGui::Begin("##djtt-story-preview", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+                 (g_story_preview.interactive ? 0 : ImGuiWindowFlags_NoInputs) | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoFocusOnAppearing);
+    if(!comic)ImGui::TextColored(phone?ImVec4(.08f,.22f,.35f,1):ImVec4(.92f,.74f,.36f,1),"%s",g_story_preview.title);
+    if(!comic) {
+        ImGui::TextUnformatted(g_story_preview.subtitle);
+        ImGui::Spacing();ImGui::Separator();ImGui::Spacing();
+    }
+    bool picture_drawn=false;
+    float body_x=ImGui::GetCursorPosX(),body_y=ImGui::GetCursorPosY(),portrait_w=0,portrait_h=0;
+    if(g_story_preview.picture_width) {
+        if(g_story_preview.narration_scene) {
+            picture_drawn=story_scene_draw(size);
+            if(!picture_drawn)ImGui::TextDisabled(g_story_preview.narration_voice ? "Waiting for the story narration..." : "Waiting for the story animation...");
+        } else if(g_story_picture&&!strcmp(g_story_picture_token,g_story_preview.page_token)) {
+            float available=ImGui::GetContentRegionAvail().x;
+            // ANM geometry0 occupies the authored480x272 viewport. The PSP
+            // texture's512x256 storage extent is not its displayed aspect.
+            float aspect=g_story_preview.portrait ? (float)g_story_preview.picture_width/g_story_preview.picture_height : 480.0f/272.0f;
+            float h=std::min(size.y*(g_story_preview.portrait ? .22f : .38f),available/aspect),w=h*aspect;
+            if(comic) {
+                h=std::min(size.y*.245f,available*.24f/aspect);w=h*aspect;portrait_w=w;portrait_h=h;
+                ImGui::SetCursorPosX(body_x+(g_story_preview.dialogue_side?available-w:0));
+            } else ImGui::SetCursorPosX(ImGui::GetCursorPosX()+std::max(0.0f,(available-w)*0.5f));
+            ImGui::Image(g_story_picture->GetTexRef(),ImVec2(w,h));
+            picture_drawn=ImGui::IsItemVisible();
+        } else ImGui::TextDisabled("Waiting for the story illustration...");
+        if(picture_drawn&&strcmp(g_story_picture_announced,g_story_preview.page_token)) {
+            memcpy(g_story_picture_announced,g_story_preview.page_token,sizeof g_story_picture_announced);
+            fprintf(stderr,"[DJTT-SCENE-PICTURE] token=%s width=%d height=%d; source RGBA drawn\n",
+                g_story_preview.page_token,g_story_preview.picture_width,g_story_preview.picture_height);fflush(stderr);
+        }
+        ImGui::Spacing();
+    }
+    if(comic&&portrait_w)ImGui::SetCursorPos(ImVec2(body_x+(g_story_preview.dialogue_side?0:portrait_w+24),body_y));
+    ImGui::PushTextWrapPos(comic&&portrait_w&&g_story_preview.dialogue_side?ImGui::GetWindowWidth()-portrait_w-48:0);
+    ImGui::TextUnformatted(g_story_preview.body);
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    if(comic&&portrait_w)ImGui::SetCursorPos(ImVec2(body_x,std::max(ImGui::GetCursorPosY(),body_y+portrait_h+8)));
+    if(!takeover)ImGui::TextDisabled(g_story_preview.portrait ? "Story portrait preview" : g_story_preview.narration_voice ? "Narrated story preview" : g_story_preview.narration_scene ? "Animated narration preview" : g_story_preview.picture_width ? "Illustrated narration preview" : g_story_preview.interactive ? "Story text prototype" : "Research preview / DJFFNY combat");
+    if(g_story_preview.interactive&&(!g_story_preview.picture_width||picture_drawn)) {
+        static char token[65];static UiTick since;static unsigned frames,selected_mask,picture_revision;static int crew_cursor,fighter_cursor;static bool armed,sent;
+        if(strcmp(token,g_story_preview.page_token)) {
+            memcpy(token,g_story_preview.page_token,sizeof token);memcpy(g_story_visible_token,token,sizeof token);since=ui_ticks();frames=selected_mask=0;crew_cursor=fighter_cursor=0;armed=sent=false;picture_revision=g_story_picture_revision;
+            fprintf(stderr,"[DJTT-SCENE-PAGE] token=%s; awaiting UI confirmation\n",token);
+            fflush(stderr);
+        }
+        if(g_story_preview.picture_width&&picture_revision!=g_story_picture_revision&&!sent) {
+            picture_revision=g_story_picture_revision;since=ui_ticks();frames=0;armed=false;
+        }
+        ++frames;
+        bool held=ImGui::IsKeyDown(ImGuiKey_Enter)||ImGui::IsKeyDown(ImGuiKey_GamepadStart)||
+            (g_story_preview.selection_count&&(ImGui::IsKeyDown(ImGuiKey_Space)||ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown)));
+        if(!held)armed=true;
+        bool ready=armed&&!sent&&frames>=3&&ui_ticks()-since>=250;
+        g_story_test_ready=ready;
+        if(g_story_preview.selection_count) {
+            ImGui::TextUnformatted("Up / Down: choose row. Space / A: toggle. Enter / Start: confirm.");
+            // Own row navigation explicitly. ImGui's first gamepad activation
+            // can otherwise just enter navigation mode and discard a toggle.
+            ImGui::PushItemFlag(ImGuiItemFlags_NoNav,true);
+            if(ready) {
+                if(ImGui::IsKeyPressed(ImGuiKey_UpArrow)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadUp))
+                    crew_cursor=(crew_cursor+g_story_preview.selection_count-1)%g_story_preview.selection_count;
+                if(ImGui::IsKeyPressed(ImGuiKey_DownArrow)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown))
+                    crew_cursor=(crew_cursor+1)%g_story_preview.selection_count;
+                if(ImGui::IsKeyPressed(ImGuiKey_Space,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown,false)) {
+                    unsigned count=0;for(unsigned bits=selected_mask;bits;bits>>=1)count+=bits&1;
+                    if(selected_mask&(1u<<crew_cursor))selected_mask&=~(1u<<crew_cursor);
+                    else if(count<(unsigned)g_story_preview.selection_maximum)selected_mask|=1u<<crew_cursor;
+                }
+            }
+            ImGui::BeginDisabled(!ready);
+            for(int i=0;i<g_story_preview.selection_count;++i) {
+                bool chosen=(selected_mask&(1u<<i))!=0;
+                ImGui::PushID(i);
+                ImGui::TextUnformatted(i==crew_cursor ? ">" : " ");ImGui::SameLine();
+                if(ImGui::Checkbox(g_story_preview.selection_labels[i],&chosen)) {
+                    crew_cursor=i;
+                    unsigned count=0;for(unsigned bits=selected_mask;bits;bits>>=1)count+=bits&1;
+                    if(!chosen)selected_mask&=~(1u<<i);
+                    else if(count<(unsigned)g_story_preview.selection_maximum)selected_mask|=1u<<i;
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndDisabled();
+        }
+        if(g_story_preview.fighter_count) {
+            ImGui::TextUnformatted(g_story_preview.menu ? "Up / Down: choose. Enter / Start: confirm." : "Up / Down: choose fighter. Enter / Start: confirm.");
+            ImGui::PushItemFlag(ImGuiItemFlags_NoNav,true);
+            bool moved=false;
+            if(ready) {
+                if(ImGui::IsKeyPressed(ImGuiKey_UpArrow)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadUp)) {
+                    fighter_cursor=(fighter_cursor+g_story_preview.fighter_count-1)%g_story_preview.fighter_count;moved=true;
+                }
+                if(ImGui::IsKeyPressed(ImGuiKey_DownArrow)||ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown)) {
+                    fighter_cursor=(fighter_cursor+1)%g_story_preview.fighter_count;moved=true;
+                }
+            }
+            float list_height=std::min(size.y*.30f,ImGui::GetTextLineHeightWithSpacing()*(g_story_preview.fighter_count+1));
+            ImGui::BeginChild("##crew-fighter-list",ImVec2(0,list_height),ImGuiChildFlags_Borders);
+            ImGui::BeginDisabled(!ready);
+            for(int i=0;i<g_story_preview.fighter_count;++i) {
+                ImGui::PushID(i);
+                if(ImGui::Selectable(g_story_preview.fighter_labels[i],i==fighter_cursor))fighter_cursor=i;
+                if(moved&&i==fighter_cursor)ImGui::SetScrollHereY(.5f);
+                ImGui::PopID();
+            }
+            ImGui::EndDisabled();ImGui::EndChild();
+            ImGui::Text("Selected: %s",g_story_preview.fighter_labels[fighter_cursor]);
+        }
+        ImGui::BeginDisabled(!ready);
+        bool clicked=ImGui::Button(comic ? "NEXT (Enter / Start)" : g_story_preview.menu ? "Confirm (Enter / Start)" : g_story_preview.fighter_count ? "Use fighter (Enter / Start)" : g_story_preview.selection_count ? "Confirm crew (Enter / Start)" : "Continue (Enter / Start)");
+        ImGui::EndDisabled();
+        if(g_story_preview.selection_count||g_story_preview.fighter_count)ImGui::PopItemFlag();
+        bool pressed=ImGui::IsKeyPressed(ImGuiKey_Enter,false)||ImGui::IsKeyPressed(ImGuiKey_GamepadStart,false);
+        bool confirmed=false;
+        if(ready&&(clicked||pressed)) {
+            confirmed=g_story_preview.fighter_count ?
+                djtt_story_preview_pick(&g_story_preview,getenv("RECOMP_DJTT_SCENE_ACK_DIR"),(unsigned)fighter_cursor)!=0 : g_story_preview.selection_count ?
+                djtt_story_preview_choose(&g_story_preview,getenv("RECOMP_DJTT_SCENE_ACK_DIR"),selected_mask)!=0 :
+                djtt_story_preview_confirm(&g_story_preview,getenv("RECOMP_DJTT_SCENE_ACK_DIR"))!=0;
+        }
+        if(confirmed) {
+            sent=true;
+            if(g_story_preview.narration_voice) {
+                g_story_scene_clock.stopped=true;
+                if(!g_story_scene_clock.paused)g_story_scene_clock.paused=ui_ticks();
+                fprintf(stderr,"[DJTT-NARRATION-CONFIRM] token=%s; voice confirmation accepted\n",token);fflush(stderr);
+                djtt_narration_audio_request(getenv("RECOMP_DJTT_STORY_PREVIEW"),token,g_story_preview.voice_sha256,3);
+            }
+            if(g_story_preview.fighter_count)
+                fprintf(stderr,g_story_preview.menu ? "[DJTT-MENU-SELECTION] token=%s row=%d; UI row only\n" : "[DJTT-FIGHTER-SELECTION] token=%s row=%d; UI row only\n",token,fighter_cursor);
+            if(g_story_preview.selection_count)
+                fprintf(stderr,"[DJTT-CREW-SELECTION] token=%s mask=%u; UI rows only\n",token,selected_mask);
+            fprintf(stderr,"[DJTT-SCENE-ACK] token=%s drawn_frames=%u; UI confirmation only\n",token,frames);
+            fflush(stderr);
+        }
+        if(sent)ImGui::TextDisabled("Continuing...");
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopFont();
+    if(takeover)ImGui::PopStyleColor(7);
+}
 #endif
 
 // ---- small helpers --------------------------------------------------------------------------
@@ -3432,13 +3977,24 @@ void set_open(bool open)
     if (g_open.load() == open) return;
     g_open = open;
     g_just_opened = open;
-    xbox_HostInputSetUiActive(open ? 1 : 0);
+    bool any=open||g_story_input.load();
+    xbox_HostInputSetUiActive(any ? 1 : 0);
 #if !defined(_WIN32)
-    host_posix_overlay_changed(open ? 1 : 0);       // the pointer shows, and typing is delivered
+    host_posix_overlay_changed(any ? 1 : 0);       // the pointer shows, and typing is delivered
 #endif
     fprintf(stderr, "[UI] overlay %s\n", open ? "opened" : "closed");
     fflush(stderr);
     recorder_event("overlay", open ? "\"open\":true" : "\"open\":false");
+}
+
+static void story_input_changed(bool active)
+{
+    if(g_story_input.exchange(active)==active)return;
+    bool any=active||g_open.load();
+    xbox_HostInputSetUiActive(any?1:0);
+#if !defined(_WIN32)
+    host_posix_overlay_changed(any?1:0);
+#endif
 }
 
 } // namespace
@@ -3520,7 +4076,7 @@ static void draw_speech_subtitle(const char *sub_text)
 extern "C" void pc_ui_set_window(HWND window) { g_window = window; }
 #endif
 
-extern "C" int pc_ui_overlay_open(void) { return g_open.load() ? 1 : 0; }
+extern "C" int pc_ui_overlay_open(void) { return g_open.load() || g_story_input.load() ? 1 : 0; }
 
 extern "C" void pc_ui_apply_settings(void)
 {
@@ -3570,12 +4126,15 @@ extern "C" int pc_ui_window_message(HWND window, UINT msg, WPARAM wp, LPARAM lp)
             return 1;
         }
     }
-    if (!g_open.load()) return 0;
+    if (!g_open.load() && !g_story_input.load()) return 0;
     ui_lock();
     int handled = 0;
     if (g_ready) {
         if (ui_capture_message(window, msg, wp, lp)) handled = 1;
-        else ImGui_ImplWin32_WndProcHandler(window, msg, wp, lp);
+        else {
+            ImGui_ImplWin32_WndProcHandler(window,msg,wp,lp);
+            if(g_story_input.load()&&((msg>=WM_KEYFIRST&&msg<=WM_KEYLAST)||(msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)))handled=1;
+        }
     }
     ui_unlock();
     return handled;
@@ -3594,11 +4153,13 @@ extern "C" void pc_ui_overlay(void *device, void *context, void *window_rtv, uns
     if (!ui_capturing() && !g_open.load() && !photo_mode_active()) song_pad_poll();
     if (!ui_capturing() && !g_chords.empty() && pad_toggle_pressed()) toggled = true;
     if (toggled) set_open(!g_open.load());
+    bool story_preview = story_preview_active();
+    bool transition = story_transition_active();
     bool open = g_open.load();
     char sub_text[256] = "";
     bool has_sub = !photo_mode_active() && pc_speech_subs_current(sub_text, sizeof(sub_text)) != 0;
     const bool has_story_result = !open && !story_result_names.empty();
-    if (!open && !has_sub && !has_story_result && !photo_mode_active()) { ui_unlock(); return; }
+    if (!story_preview && !story_media_live() && !transition && !open && !has_sub && !has_story_result && !photo_mode_active()) { ui_unlock(); return; }
 
     ID3D11Device *dev = (ID3D11Device *)device;
     ID3D11DeviceContext *ctx = (ID3D11DeviceContext *)context;
@@ -3618,7 +4179,11 @@ extern "C" void pc_ui_overlay(void *device, void *context, void *window_rtv, uns
         g_extra_scale = h < 1.0f ? 1.0f : h > 2.4f ? 2.4f : h;
     }
     ui_apply_scale(g_window);
-    if (open) ui_feed_gamepad();
+    if (open || story_preview) ui_feed_gamepad();
+    story_picture_sync(story_preview);story_typeface_sync(story_preview);story_scene_sync(story_preview);
+    story_audio_sync(story_preview,story_preview&&!g_open.load());
+    story_scene_pause(story_preview&&!g_open.load());
+    story_preview_test_input(story_preview&&!g_open.load());
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
@@ -3630,7 +4195,9 @@ extern "C" void pc_ui_overlay(void *device, void *context, void *window_rtv, uns
         draw_story_opponents();
 
     bool close_request = false;
-    if (open) {
+    if (transition && !g_open.load()) story_transition_draw();
+    if (story_preview && !g_open.load()) story_preview_draw();
+    if (g_open.load()) {
         // Dim the game and put the settings in a panel in the middle.
         ImGuiIO &io = ImGui::GetIO();
         if (g_just_opened) {
@@ -3794,7 +4361,7 @@ int overlay_active(void *)
     if (!ui_capturing() && !g_open.load() && !photo_mode_active()) song_pad_poll();
     if (!ui_capturing() && !g_chords.empty() && pad_toggle_pressed()) toggled = true;
     if (toggled) set_open(!g_open.load());
-    bool open = g_open.load();
+    bool open = g_open.load() || story_preview_active() || story_media_live() || story_transition_active();
     char sub_text[256] = "";
     bool has_sub = !photo_mode_active() && pc_speech_subs_current(sub_text, sizeof(sub_text)) != 0;
     const bool has_story_result = !open && !story_result_names.empty();
@@ -3811,7 +4378,8 @@ void overlay_init_backend(const D3D8VkOverlayFrame *f)
     info.Device = (VkDevice)f->device;
     info.QueueFamily = f->queue_family;
     info.Queue = (VkQueue)f->queue;
-    info.DescriptorPoolSize = IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE;
+    // A converted narration owns at most64 textures beside the font atlases.
+    info.DescriptorPoolSize = 128;
     info.MinImageCount = 2;
     info.ImageCount = f->image_count < 2 ? 2 : f->image_count;
     info.PipelineInfoMain.RenderPass = (VkRenderPass)f->render_pass;
@@ -3822,13 +4390,16 @@ void overlay_init_backend(const D3D8VkOverlayFrame *f)
 void overlay_draw(const D3D8VkOverlayFrame *f, void *)
 {
     ui_lock();
+    bool story_preview = story_preview_active();
+    bool transition = story_transition_active();
     bool open = g_open.load();
     char sub_text[256] = "";
     bool has_sub = !photo_mode_active() && pc_speech_subs_current(sub_text, sizeof(sub_text)) != 0;
     const bool has_story_result = !open && !story_result_names.empty();
-    if (!open && !has_sub && !has_story_result && !photo_mode_active()) { ui_unlock(); return; }
+    if (!story_preview && !story_media_live() && !transition && !open && !has_sub && !has_story_result && !photo_mode_active()) { ui_unlock(); return; }
     if (g_ready && f->generation != g_vk_generation) {
         // The window's image has another format: the pipelines were built for the old pass.
+        story_picture_retire();story_typeface_retire();story_scene_retire();
         ImGui_ImplVulkan_Shutdown();
         overlay_init_backend(f);
     }
@@ -3848,7 +4419,11 @@ void overlay_draw(const D3D8VkOverlayFrame *f, void *)
         ui_set_extra_scale(h < 1.0f ? 1.0f : h > 2.4f ? 2.4f : h);
     }
     ui_apply_scale(nullptr);
-    if (open) ui_feed_gamepad();
+    if (open || story_preview) ui_feed_gamepad();
+    story_picture_sync(story_preview);story_typeface_sync(story_preview);story_scene_sync(story_preview);
+    story_audio_sync(story_preview,story_preview&&!g_open.load());
+    story_scene_pause(story_preview&&!g_open.load());
+    story_preview_test_input(story_preview&&!g_open.load());
     ImGui_ImplVulkan_NewFrame();
     ui_sdl_frame((float)f->width, (float)f->height, 1.0f);
     ImGui::NewFrame();
@@ -3860,7 +4435,9 @@ void overlay_draw(const D3D8VkOverlayFrame *f, void *)
         draw_story_opponents();
 
     bool close_request = false;
-    if (open) {
+    if (transition && !g_open.load()) story_transition_draw();
+    if (story_preview && !g_open.load()) story_preview_draw();
+    if (g_open.load()) {
         // Dim the game and put the settings in a panel in the middle (as the Direct3D overlay does).
         ImGuiIO &io = ImGui::GetIO();
         if (g_just_opened) {
@@ -3929,7 +4506,7 @@ extern "C" int pc_ui_sdl_event(const void *event, float window_width, float wind
             return 1;
         }
     }
-    if (!g_open.load()) return 0;
+    if (!g_open.load() && !g_story_input.load()) return 0;
     ui_lock();
     int handled = 0;
     if (g_ready) {
@@ -3941,7 +4518,8 @@ extern "C" int pc_ui_sdl_event(const void *event, float window_width, float wind
             float fw = (float)g_frame_w.load(), fh = (float)g_frame_h.load();
             float sx = window_width > 0 && fw > 0 ? fw / window_width : 1.0f;
             float sy = window_height > 0 && fh > 0 ? fh / window_height : 1.0f;
-            ui_sdl_event(e, sx, sy);
+            bool used=ui_sdl_event(e,sx,sy);
+            if(g_story_input.load()&&used)handled=1;
         }
     }
     ui_unlock();

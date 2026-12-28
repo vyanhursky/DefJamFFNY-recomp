@@ -762,6 +762,136 @@ extern "C" void pc_fighters_restart_without_packs(const char *const *argv) {
 #endif
 }
 
+
+#if !defined(DEFJAM_APP)
+namespace {
+namespace fs = std::filesystem;
+
+fs::path game_executable()
+{
+#if defined(_WIN32)
+    wchar_t path[32768];
+    const auto length = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+    if (!length || length >= std::size(path)) return {};
+    return fs::path(path);
+#else
+    char path[4096];
+#if defined(__APPLE__)
+    uint32_t length = sizeof path;
+    if (_NSGetExecutablePath(path, &length)) return {};
+#else
+    ssize_t length = readlink("/proc/self/exe", path, sizeof path - 1);
+    if (length <= 0 || static_cast<size_t>(length) >= sizeof path - 1) return {};
+    path[length] = 0;
+#endif
+    return fs::path(path);
+#endif
+}
+
+bool takeover_environment_present(const char *key)
+{
+#if defined(_WIN32)
+    return GetEnvironmentVariableW(pcui::wide(key).c_str(), nullptr, 0) > 1;
+#else
+    const char *value = getenv(key);
+    return value && *value;
+#endif
+}
+
+bool takeover_environment_set(const char *key, const std::string &value)
+{
+#if defined(_WIN32)
+    // Game hooks read the CRT environment and the worker inherits the Windows environment.
+    return _putenv_s(key, value.c_str()) == 0 &&
+            SetEnvironmentVariableW(pcui::wide(key).c_str(), pcui::wide(value).c_str());
+#else
+    return setenv(key, value.c_str(), 1) == 0;
+#endif
+}
+
+bool takeover_installed_helpers(fs::path &python, fs::path &worker)
+{
+    std::error_code error;
+    const auto program = game_executable();
+    if (program.empty()) return false;
+    const auto executable = fs::canonical(program, error);
+    if (error) return false;
+    const auto build = executable.parent_path().parent_path();
+    const auto source = build.parent_path();
+    const auto version = source.parent_path();
+    // The installer places both helpers beside the source that built this executable.
+    // Installed mods, the process working directory and PATH cannot select either helper.
+    if (build.filename() != "build" || source.filename() != "source" ||
+        version.parent_path().filename() != "versions") return false;
+    const auto python_root = version / "python";
+#if defined(_WIN32)
+    python = python_root / "python.exe";
+#else
+    python = python_root / "bin/python3";
+#endif
+    worker = source / "scripts/djtt_native_runtime.py";
+    if (!fs::is_regular_file(worker, error) || fs::canonical(worker, error) != worker || error ||
+        !fs::is_regular_file(python, error)) return false;
+    auto interpreter = fs::canonical(python, error);
+    if (error) return false;
+    // Bundled POSIX Python may use a symlink within its own Python distribution.
+    for (auto parent = interpreter.parent_path(); parent != parent.root_path(); parent = parent.parent_path())
+        if (parent == python_root) return true;
+    return false;
+}
+
+bool takeover_enabled()
+{
+    const auto selected = pcui::projection(pcui::root() / "view.ini");
+    const auto found = selected.find("installed.djtt");
+    if (found == selected.end()) return false;
+    auto row = found->second;
+    if (row["id"] != "djtt" || row["folder"] != "djtt" ||
+        row["category"] != "campaigns" || row["enabled"] != "1") return false;
+    const auto data = fs::u8path(pcui::folder_path(pcui::Folder::Data));
+    std::error_code error;
+    const auto manifest = data / "mods/djtt/campaign.json";
+    if (fs::is_symlink(manifest.parent_path(), error) || fs::is_symlink(manifest, error) ||
+        !fs::is_regular_file(manifest, error)) return false;
+    const auto selector = data / "campaigns/djtt/runtime.ini";
+    if (fs::is_symlink(selector, error) || !fs::is_regular_file(selector, error)) {
+        fprintf(stderr, "[DJTT-OWNED-RUNTIME] Enabled campaign has no installed runtime selector\n");
+        return false;
+    }
+    return true;
+}
+}
+
+extern "C" int pc_mods_prepare_takeover(void)
+{
+    try {
+        const char *disabled = getenv("RECOMP_DJTT_RUNTIME_DISABLE");
+        if ((disabled && !strcmp(disabled, "1")) || !takeover_enabled()) return 0;
+        const bool dev_python = takeover_environment_present("RECOMP_DJTT_TRUSTED_PYTHON");
+        const bool dev_worker = takeover_environment_present("RECOMP_DJTT_TRUSTED_WORKER");
+        if (dev_python != dev_worker) {
+            fprintf(stderr, "[DJTT-OWNED-RUNTIME] Both development helper paths are required\n");
+            return 0;
+        }
+        if (!dev_python) {
+            fs::path python, worker;
+            if (!takeover_installed_helpers(python, worker)) {
+                fprintf(stderr, "[DJTT-OWNED-RUNTIME] Installed campaign helpers could not be located\n");
+                return 0;
+            }
+            if (!takeover_environment_set("RECOMP_DJTT_TRUSTED_PYTHON", pcui::path_utf8(python)) ||
+                !takeover_environment_set("RECOMP_DJTT_TRUSTED_WORKER", pcui::path_utf8(worker))) return 0;
+        }
+        return takeover_environment_set("RECOMP_DJTT_DEVELOPMENT_COMBAT", "1") &&
+               takeover_environment_set("RECOMP_DJTT_DEVELOPMENT_COMPOUND", "1") &&
+               takeover_environment_set("RECOMP_DJTT_DEVELOPMENT_GYM", "1");
+    } catch (const std::exception &error) {
+        fprintf(stderr, "[DJTT-OWNED-RUNTIME] Cannot check managed campaign: %s\n", error.what());
+        return 0;
+    }
+}
+#endif
+
 extern "C" int pc_mods_needs_recovery(void) { return pcui::mod_recovery_needed() ? 1 : 0; }
 
 extern "C" int pc_mods_game_lock(void) {

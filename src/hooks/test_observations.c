@@ -14,6 +14,7 @@
 #include <math.h>
 #include "recomp/gen/recomp_types.h"
 #include "test_observations.h"
+#include "djtt_damage_capture.h"
 
 #define ACTORS 0x003B92E0u
 #define STRIDE 0x12E8u
@@ -58,6 +59,7 @@ void defjam_test_hit(uint32_t attacker, uint32_t defender, uint32_t caller)
     int a = slot(attacker), d = slot(defender);
     if (!defjam_test_observations_enabled()) return;
     if (a < 0 || d < 0 || InterlockedIncrement(&hits) > 10000) return;
+    djtt_damage_capture_current(1);
     fprintf(stderr, "[TEST-OBSERVATION] {\"kind\":\"hit_resolution\",\"update\":%lld,\"host_ms\":%llu,\"attacker_slot\":%d,\"defender_slot\":%d,\"caller\":%u}\n",
             (long long)updates, (unsigned long long)GetTickCount64(), a, d, caller);
     defjam_test_attack(a, d);
@@ -67,6 +69,7 @@ void defjam_test_health_begin(uint32_t actor, uint32_t caller)
 {
     pending_actor = 0;
     if (!defjam_test_observations_enabled() || slot(actor) < 0) return;
+    djtt_damage_capture_current(2);
     pending_health = health(actor);
     if (!isfinite(pending_health) || pending_health < 0) return;
     pending_actor = actor;
