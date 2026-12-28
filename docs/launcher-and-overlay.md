@@ -12,9 +12,10 @@ button and the common choices: display mode, window size, picture shape, render 
 HD textures. The live controller summary has **Configure controls**. **Quit** or closing the window
 exits without starting the game. Startup-only settings apply to this launch when you press Play.
 
-**Advanced** opens all settings in the same window. **Mods** opens its texture-pack page directly.
+**Settings** opens the full settings view in the same window. **Mods**, **Songs** and
+**Cheats+Hacks** open their respective pages from Home.
 **Back to launcher**, Escape or the pad's B button returns to Home, except while capturing a binding
-or using a popup. **Open Logs**, **Open Folder** and **Update / Repair** are directly available on Home.
+or using a popup. **Logs + Fix** opens logs, folders and repair options.
 Enlarged text/narrow windows use a compact title and a category selector. The body scrolls; footer
 actions remain available. Short windows with large text use a compact footer; the skip preference
 remains in Interface. Display DPI and the existing text/control size setting still apply.
@@ -50,11 +51,12 @@ Home, Advanced and the overlay share the same controls and `settings.ini`. Envir
 the effective value, name the variable and disable editing for that run. On a wide window an explanation
 pane follows the focused or hovered setting. Existing INI names and saved values are retained.
 
-### Texture packs
+### Mods
 
-Mods separates **Textures**, **Languages** and **Fighters**. Fighter Mod Support
-is under local development for v0.15.0; its current contract and acceptance are
-recorded in [the feature plan](fighter-mod-support.md).
+The launcher supports **Textures**, **Languages**, **Fighters** and **Clothing**.
+Use **Mods → Browse mods** to see the curated catalogue and open linked packages
+on Thunderstore. For Fighter ZIPs, FFNY Studio imports and Clothing ZIPs, see
+the [mod manager guide](mod-manager.md).
 
 Mods lists selected packs first, including missing selections, then other local folders. The origin badge
 distinguishes manually installed packs from catalogue-managed downloads. Refresh local mods finds new
@@ -64,11 +66,11 @@ the overlap readout names which final pack wins the same texture ID. Changes app
 Place HD Widescreen Menus above the optional Recomp HD baseline in the priority window. The advanced pack-list field and
 `RECOMP_TEXTURE_PACKS` environment locks remain available; overly long lists are rejected visibly.
 
-The **Project catalogue** uses a separate Python helper for network operations. Refresh verifies the
+The **project catalogue** uses a separate Python helper for network operations. Refresh verifies the
 signed catalogue; Install and Update verify archive size/hash and layout, then switch complete pack
 folders with recoverable rollback. Installed updates retain the same stable folder and load order.
-Installation does not enable a pack. Updates are your choice. A missing/expired catalogue never blocks
-offline Play; expired metadata cannot authorize new installs. Incompatible or revoked versions cannot
+Choose **Install and enable** to activate a catalogue pack when downloading it. Offline Play
+works with a missing or expired catalogue. New installs require current metadata. Incompatible or revoked versions cannot
 be newly installed. **Restore previous version** retains one intact managed version. Disable a mod
 before **Remove download**; local folders and edited managed files are never silently overwritten.
 

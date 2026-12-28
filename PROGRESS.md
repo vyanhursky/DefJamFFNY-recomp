@@ -875,6 +875,8 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-27 — Integrated #395 at `508987dd` and #396 at `a199d5c7` with toolkit `446b9ef`. The Windows `win-x64-release` build passed fingerprint verification. The focused suite passed 208 with nine skips and the source audit passed with zero violations. Targeted live results are recorded on #394.
 - 2026-12-27 — Merged #394 at `4fbfee28`. All 40 PR checks passed and GitHub marked all 19 constituent PRs merged. The annotated release tag points to the same tree as `03d4e300`. [Source release run](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/52218954311) passed 41/41. Verified all nine assets against GitHub's SHA-256 digests and checked the sidecars, source and toolkit provenance, and game-free inventories (Windows x64 11,641 files, macOS arm64 5,516, Linux x86-64 10,071). Published stable/Latest at 2026-12-28T04:11:50Z and closed milestone 21.
 
+- 2026-12-28 — Refreshed the README, GitHub Pages and mod guides for v1.4.0. Added the Photo Mode shortcut, current feature summaries, and four player-facing release blurbs. The site build, source audit and 166 link checks passed. Scoped unit checks reported 80 passed and three skipped.
+
 ## 7. Hand-off
 
 ### v1.4.0 release
@@ -944,3 +946,9 @@ compiler cache follow-ups open. Battle Random #327, Windows 5.1 #308 and Battle 
 and are closed. The separate #399 display experiment and #400 moveset atlas remain open.
 
 Decisions are read by number or keyword with `scripts/progress.py decision D<n>` or `decisions --grep TEXT`.
+
+### Player-facing documentation
+
+The README and GitHub Pages cover the released v1.4.0 features. Follow the
+[site guide](site/README.md) to keep release highlights current and deploy
+documentation changes through the Pages workflow on `main`.

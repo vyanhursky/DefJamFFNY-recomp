@@ -1,17 +1,14 @@
 # Fighter Mod Support: runtime authoring contract
 
-Experimental ordinary-format support is available in **v1.2.0-beta.1**;
-the original **v0.15.0** target is historical. Ordinary Fighter ZIP installation,
-whole-pack activation, native menus and managed profile persistence are implemented.
-This is the runtime contract reference. The beginner-first creator guide lives in
-`DefJam-Modding-Tools/docs/fighter-modding-guide.md`; offline creator commands are
-maintained in that repository. The owner authorized source-only PR publication
-on November 8; converted packs and assets remain local. See the
-[review notes](fighter-mod-review-notes.md) for base-game/resource/save effects,
-known limits, and the [integration checkpoint](research/fighter-mod-main-integration-2026-11-08.md)
-for current-main source/build and outstanding acceptance.
+Install and enable native Fighter ZIPs in **Mods → Fighters**. The launcher can
+also import supported FFNY Studio fighter folders or convert them to native ZIPs.
+See [Mod management](mod-manager.md) for installation and catalogue downloads.
 
-The Workshop companion adds a development `caf` resource, format `caf-fighter-1`:
+This page documents the runtime format. The creator guide and offline commands
+are maintained in `DefJam-Modding-Tools`. See the
+[review notes](fighter-mod-review-notes.md) for resource and save behavior.
+
+The Workshop companion exports a `caf` resource in the `caf-fighter-1` format:
 a hash-bound fighter-only recipe, original retail style combinations and optional
 PNG-derived native portraits. It uses this same ZIP and installation workflow
 without importing a Story container.
@@ -34,13 +31,10 @@ sculpts. Every offset and width is defined once in `setup/fighter_caf_layout.py`
 `scripts/gen-fighter-caf-layout.py` writes the C header the game reads, and a unit
 test fails if the two differ.
 
-CAF is **not in v1.2.0-beta.1**. On the development branches, CAF fighters can
-compile alongside independent packs with owned appearance, voice, AI, motion and
+CAF fighters can compile alongside independent packs with owned appearance, voice, AI, motion and
 cinematic resources. Each CAF uses retail behavior and voice donors, its
-recipe-built appearance and optional sourced portraits; giving the CAF itself an
-owned appearance or Blazin' resource is refused. Mixed pack gameplay, Rematch
-and cleanup need qualification with actual CAF packs before this development
-feature can ship.
+recipe-built appearance and optional sourced portraits. Use the independent
+fighter format for owned appearance or Blazin' resources.
 
 ## Package shape and identity
 

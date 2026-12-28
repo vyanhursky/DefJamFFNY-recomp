@@ -13,7 +13,9 @@
 | [Photo Mode](photo-mode.md) | Freeze a fight, fly the camera with a controller and save PNG photos |
 | [settings.ini and keybinds](settings-reference.md) | Every setting, the default keys and key names, with examples |
 | [HD textures](hd-textures.md) | Optional texture packs on Windows, macOS and Linux: generation, settings and fallback |
-| [Custom songs](custom-songs.md) | Your own music files (MP3, FLAC, Ogg, WAV) in the Beatbox, the menus and fights; how many the game holds |
+| [Custom songs](custom-songs.md) | Menu and Beatbox tracks, separate Stage music for fights, custom Blazin' loops and library limits |
+| [Mod manager](mod-manager.md) | Browse the launcher catalogue and Thunderstore, install and manage supported packs |
+| [Custom fighters and FFNY Studio imports](fighter-mod-authoring.md#import-an-installed-ffny-studio-fighter) | Install fighters or convert an FFNY Studio fighter to a native ZIP |
 | [Custom clothing](custom-clothing.md) | Clothing packs for your Story fighter: using them, making one from the game's own clothes, and how saves stay readable |
 | [Language packs](language-packs.md) | Playing in another language with a language mod, subtitles in every Story cutscene, use with texture packs, and making a pack |
 | [Import Xbox and PS2 saves](importing-saves.md) | Launcher Help importer: supported exports, preview, shared unlocks, backups and cross-platform retest steps |
