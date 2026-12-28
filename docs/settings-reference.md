@@ -105,12 +105,15 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| output | Stereo | Windows only. In **Settings → Language & access → Sound**, choose **5.1** for discrete PCM on the default Windows output. The game uses stereo if the endpoint cannot open 5.1. Restart. Env: RECOMP_AUDIO_OUTPUT. |
+| output | Stereo | In **Settings → Language & access → Sound**, choose **5.1** for discrete PCM on the default playback device. The game uses stereo if the device cannot open 5.1. Restart. Env `RECOMP_AUDIO_OUTPUT`. |
 
-Configure the default Windows playback device for 5.1 and use its speaker test
+Configure the default playback device for 5.1 and use its speaker test
 before starting the game. The F1 overlay shows the active output under
-**Language & access → Sound**. The game log records whether XAudio2 opened **5.1 PCM**
-or fell back to stereo. Dolby Digital bitstream output is outside this setting.
+**Language & access → Sound**. The game log records whether XAudio2 (Windows) or
+SDL3 (macOS and Linux) opened **5.1 PCM** or fell back to stereo. On macOS and
+Linux, select a six-channel profile in the operating system. On the Steam Deck's
+built-in speakers the game uses stereo. Restart after changing the playback
+device or its speaker layout.
 
 ## [language]
 
