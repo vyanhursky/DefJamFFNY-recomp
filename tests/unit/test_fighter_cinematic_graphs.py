@@ -159,3 +159,18 @@ def test_original_float_samples_compile_to_native_transforms():
 def test_camera_role_is_independent_of_the_cinematic_id(member, record):
     from fighter_cinematic_graphs import record_token
     assert record_token(member) == record
+
+
+@pytest.mark.parametrize('assigned', ['FV00001', 'FV00002', 'B00001', 'B00002'])
+def test_single_camera_records_are_emitted_without_player_indices(assigned):
+    from fighter_animation import AnimationEnvelope, AnimationIndex
+    from fighter_archive import Archive
+    from fighter_assets import unpack
+
+    compiler, value, hands = fixture()
+    data, _ = compiler.compose(value, assigned, RIG, 2, hands)
+    assert read_cinematic(data, assigned, RIG, 2) == value
+    bank = Archive(data)
+    for role in ('EYE', 'TARGET'):
+        envelope = AnimationEnvelope.from_model(unpack(bank.read(f'{assigned}_{role}.o')))
+        assert AnimationIndex(envelope).names == [f'CAM_{role}_s', f'CAM_{role}_t']
