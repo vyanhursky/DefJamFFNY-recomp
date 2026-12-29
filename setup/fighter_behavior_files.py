@@ -52,6 +52,18 @@ def voice_file_spec(value, version):
 
 
 def validate_source(kind, source):
+    if kind == 'moveset' and type(source) is dict and source.get('format') == 'workshop-retail-slots-1':
+        require(set(source) == {'format', 'donor', 'slots'},
+                'Workshop retail finishers require only a donor and slot choices')
+        require(type(source['donor']) is str and re.fullmatch(r'retail/[a-z0-9]+(?:-[a-z0-9]+)*', source['donor']),
+                'Workshop retail finishers require a retail moveset donor')
+        slots = source['slots']
+        require(type(slots) is dict and 1 <= len(slots) <= 4,
+                'Workshop retail finishers require one to four slot choices')
+        for slot, choice in slots.items():
+            ordinal(slot, 3)
+            require(type(choice) is int and 0 <= choice < 82, 'Invalid retail finisher choice')
+        return source
     expected = {
         'moveset': {'format', 'donor', 'selections', 'tracks'},
         'voice': {'format', 'template_voice', 'samples', 'intro', 'extro'},
@@ -310,6 +322,9 @@ class Reader:
                 resource['voice_sha256']=source['voice_sha256']
             return resource
         if kind == 'moveset':
+            if source['format'] == 'workshop-retail-slots-1':
+                return {'donor': source['donor'],
+                        'finisher_slots': {int(slot): choice for slot, choice in source['slots'].items()}}
             return {'donor': source['donor'], 'selections': {int(a): b for a, b in source['selections'].items()},
                     'tracks': {token: quaternion_file(self.file(root, spec)) for token, spec in source['tracks'].items()}}
         if kind == 'voice':

@@ -316,25 +316,29 @@ class BehaviorPlan:
                 require(resource['compatibility'] == {'skeleton': 'retail/binding-' + donor_key.split('/')[1],
                                                      'events': 'retail/binding-' + donor_key.split('/')[1]},
                         'Moveset source differs from its declared rig/event family')
-                rig = rig_for(components)
-                if animation_source is None:
-                    animation_source = original('motion/wres_all.viv', 'animation_sha256')
-                archive = Archive(animation_source)
-                envelope = AnimationEnvelope(*(unpack(archive.read(f'wres{donor + 1:03d}.' + suffix))
-                                               for suffix in ('ord', 'orl', 'mnl')))
-                animation = {'template_bank': donor + 1, 'rig_sha256': rig.pose_sha256,
-                             'bone_count': len(rig.rows), 'replacements': authored['tracks']}
-                if authored['selections']:
-                    plan = MovesetPlan(templates.index, donor, envelope, digest(envelope.model.data))
-                    animation['moveset'] = {'plan': plan, 'selections': authored['selections']}
-                    motion_resources[fighter] = {'donor': donor, 'envelope': envelope,
-                        'bank_sha256': digest(envelope.model.data), 'selections': authored['selections']}
-                if moveset in animation_resources:
-                    require(animation_resources[moveset]['rig_sha256'] == rig.pose_sha256,
-                            'Shared moveset is bound to different appearance rigs')
+                if 'finisher_slots' in authored:
+                    require('blazin' not in components, 'Workshop retail finishers require the original activation')
+                    motion_resources[fighter] = {'donor': donor, 'finisher_slots': authored['finisher_slots']}
                 else:
-                    animation_resources[moveset] = animation
-                animation_keys[fighter] = moveset
+                    rig = rig_for(components)
+                    if animation_source is None:
+                        animation_source = original('motion/wres_all.viv', 'animation_sha256')
+                    archive = Archive(animation_source)
+                    envelope = AnimationEnvelope(*(unpack(archive.read(f'wres{donor + 1:03d}.' + suffix))
+                                                   for suffix in ('ord', 'orl', 'mnl')))
+                    animation = {'template_bank': donor + 1, 'rig_sha256': rig.pose_sha256,
+                                 'bone_count': len(rig.rows), 'replacements': authored['tracks']}
+                    if authored['selections']:
+                        plan = MovesetPlan(templates.index, donor, envelope, digest(envelope.model.data))
+                        animation['moveset'] = {'plan': plan, 'selections': authored['selections']}
+                        motion_resources[fighter] = {'donor': donor, 'envelope': envelope,
+                            'bank_sha256': digest(envelope.model.data), 'selections': authored['selections']}
+                    if moveset in animation_resources:
+                        require(animation_resources[moveset]['rig_sha256'] == rig.pose_sha256,
+                                'Shared moveset is bound to different appearance rigs')
+                    else:
+                        animation_resources[moveset] = animation
+                    animation_keys[fighter] = moveset
             voice = components['voice']
             if voice in typed:
                 family = snapshot['resources'][voice]['compatibility']['events']
@@ -432,11 +436,31 @@ class BehaviorPlan:
                 pair[category] = internal
             cinematic_keys[fighter] = pair
 
+        # A standalone outfit has its own visual and selection identity. Only
+        # share the core once every native binding has been resolved and agrees.
+        outfit_cores = {}
+        for fighter, row in snapshot['fighters'].items():
+            parent = row.get('outfit_of')
+            if parent is None or fighter not in motion_resources or parent not in motion_resources:
+                continue
+            child_motion, parent_motion = motion_resources[fighter], motion_resources[parent]
+            if type(child_motion) is dict and type(parent_motion) is dict:
+                same_motion = (child_motion.keys() == parent_motion.keys()
+                               and all(child_motion[k] == parent_motion[k] for k in child_motion if k != 'envelope'))
+            else:
+                same_motion = child_motion == parent_motion
+            require(same_motion and all(mapping.get(fighter) == mapping.get(parent) for mapping in
+                    (animation_keys, voice_keys, ai_keys, cinematic_keys, blazin_keys, pair_keys)),
+                    'Standalone outfit behavior differs from its parent: ' + fighter)
+            outfit_cores[fighter] = parent
+            del motion_resources[fighter]
+
         if motion_resources:
             motion, receipt, table = compose_selected_cores(templates, motion_resources)
             self.files.update({'motion/main_all.dat': motion, 'fighter-motion.bin': table})
             self.receipts['motion'] = receipt
             self.character_cores.update({key: row['character_core'] for key, row in receipt['bindings'].items()})
+            self.character_cores.update({fighter: self.character_cores[parent] for fighter, parent in outfit_cores.items()})
 
         def cores(mapping):
             from fighter_behavior_identity import caf_key
