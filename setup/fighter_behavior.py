@@ -101,7 +101,8 @@ class BehaviorPlan:
         self.snapshot_sha256 = snapshot['sha256']
         self.source_sha256 = catalog.source_sha256
         self.donors, self.character_cores, self.voice_ids = {}, {}, {}
-        self.retail_voices={}
+        self.retail_voices = {}
+        self.menu_styles = {}
         self.files, self.receipts, self.sources = {}, {}, {}
         reader, typed, originals = Reader(), {}, {}
 
@@ -215,6 +216,7 @@ class BehaviorPlan:
         blazin_keys, blazin_resources = {}, {}
         pair_keys, pair_resources = {}, {}
         logical_voices = set()
+        audio_donors = {}
         slot_bindings = any('slots' in source for source in typed.values())
         # A cosmetic standalone group must keep the same donor core when an
         # unrelated pack enables behavior compilation. The child may sort first.
@@ -318,7 +320,14 @@ class BehaviorPlan:
                         'Moveset source differs from its declared rig/event family')
                 if 'finisher_slots' in authored:
                     require('blazin' not in components, 'Workshop retail finishers require the original activation')
-                    motion_resources[fighter] = {'donor': donor, 'finisher_slots': authored['finisher_slots']}
+                    motion_donor = donor
+                    if 'styles' in authored:
+                        from fighter_caf import combination
+                        require(0 <= donor < 86, 'Standalone styles need a retail audio donor')
+                        motion_donor = combination(authored['styles']) - 1
+                        audio_donors[fighter] = donor + 1
+                        self.menu_styles[fighter] = [(1, 0, 4, 3, 2)[style] for style in authored['styles']]
+                    motion_resources[fighter] = {'donor': motion_donor, 'finisher_slots': authored['finisher_slots']}
                 else:
                     rig = rig_for(components)
                     if animation_source is None:
@@ -450,13 +459,16 @@ class BehaviorPlan:
             else:
                 same_motion = child_motion == parent_motion
             require(same_motion and all(mapping.get(fighter) == mapping.get(parent) for mapping in
-                    (animation_keys, voice_keys, ai_keys, cinematic_keys, blazin_keys, pair_keys)),
+                    (animation_keys, voice_keys, ai_keys, cinematic_keys, blazin_keys, pair_keys, audio_donors)),
                     'Standalone outfit behavior differs from its parent: ' + fighter)
             outfit_cores[fighter] = parent
             del motion_resources[fighter]
 
         if motion_resources:
-            motion, receipt, table = compose_selected_cores(templates, motion_resources)
+            motion, receipt, table = compose_selected_cores(
+                templates, motion_resources,
+                audio_donors={key: audio_donors[key] for key in motion_resources.keys() & audio_donors.keys()},
+            )
             self.files.update({'motion/main_all.dat': motion, 'fighter-motion.bin': table})
             self.receipts['motion'] = receipt
             self.character_cores.update({key: row['character_core'] for key, row in receipt['bindings'].items()})
@@ -574,7 +586,7 @@ class BehaviorPlan:
         self.seal = self.binding_fingerprint()
 
     def binding_fingerprint(self):
-        return fingerprint({'donors': self.donors, 'character_cores': self.character_cores,
+        return fingerprint({'donors': self.donors, 'character_cores': self.character_cores, 'menu_styles': self.menu_styles,
                             'voice_ids': self.voice_ids, 'retail_voices':self.retail_voices, 'receipts': self.receipts,
                             'files': self.file_hashes, 'sources': self.sources})
 

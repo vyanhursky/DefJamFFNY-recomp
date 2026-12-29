@@ -29,7 +29,7 @@ int g_fp_top, enabled=1;
 static uint32_t parameters_calls, move_calls, scale_calls, log_calls;
 static uint32_t decoded_source, logged_format;
 static uint32_t audio_calls;
-static int hero_bound;
+static int hero_bound, styled_audio;
 #define SOURCE 0x500000u
 #define STACK 0xB00000u
 #define OUTPUT 0x10000u
@@ -74,7 +74,7 @@ void sub_0003E170_gen(void) {
     assert(input==STACK-0x90 && MEM32(input)==0xA5A5A5A5 && MEM8(input+0x81)==0xA5);
     for (uint32_t slot=0;slot<4;++slot) {
         uint32_t expected=hero_bound ? (uint32_t[]){100,3,UINT32_MAX,141}[slot]
-                                     : (uint32_t[]){5,3,UINT32_MAX,5}[slot];
+                                     : (uint32_t[]){styled_audio ? 6u : 5u,3,UINT32_MAX,5}[slot];
         assert(MEM32(input+0x20+slot*0x18)==expected);
     }
     audio_calls++; g_eax=0xA5000001; g_esp+=4; g_ebx=g_esi=g_edi=g_ebp=0xBAD;
@@ -105,6 +105,22 @@ int main(int argc,char **argv) {
     int started=defjam_fighter_motion_start();
     if (!strcmp(mode,"reject") || !strcmp(mode,"inactive")) { assert(!started); return 0; }
     assert(started && !strcmp(defjam_fighter_motion_path(),argv[1]));
+    if (!strcmp(mode,"styled-audio")) {
+        styled_audio=1;
+        memset(XBOX_PTR(0x2000),0xA5,0x84);
+        for (uint32_t i=0;i<4;++i) MEM32(0x2020+i*0x18)=(uint32_t[]){142,3,UINT32_MAX,143}[i];
+        entry(); assert(defjam_fighter_motion_audio(0x2000)); preserved();
+        assert(audio_calls==1 && MEM32(0x2020)==142 && MEM32(0x2068)==143);
+        FILE *motion=fopen(argv[1],"rb"); assert(motion);
+        assert(fread(XBOX_PTR(SOURCE),1,0x100000,motion)); fclose(motion);
+        defjam_fighter_motion_register(SOURCE);
+        assert(defjam_fighter_motion_bank(142)==5 && defjam_fighter_motion_bank(143)==5);
+        MEM32(0x3040)=141; MEM32(0x3044)=142;
+        defjam_fighter_motion_ai_profiles(0x4000,0x3000);
+        assert(!strcmp((char *)XBOX_PTR(0x4024),"char0006"));
+        assert(!strcmp((char *)XBOX_PTR(0x4044),"char0005"));
+        return 0;
+    }
     if (!strcmp(mode,"ai-created")) {
         memset(XBOX_PTR(0x3000),0,0x210);
         MEM32(0x3040)=259; MEM32(0x3200)=260;
@@ -391,4 +407,17 @@ def test_native_start_rejects_malformed_shared_tables_even_with_matching_digest(
     receipt = bytearray(bindings.read_bytes()); receipt[24:56] = digest
     path.write_bytes(data); bindings.write_bytes(receipt)
     result = subprocess.run([tool, path, bindings, digest.hex(), 'reject'], capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_owned_style_audio_donor_does_not_change_motion_bank(tool, tmp_path):
+    from fighter_moveset import compose_selected_cores
+    original = stream(table(moves=200) + table(moves=200), cores=141)
+    templates = MotionCoreTemplates(original, hashlib.sha256(original).hexdigest())
+    data, report, bindings = compose_selected_cores(
+        templates, {'pack/audio': 4, 'pack/standard': 4}, audio_donors={'pack/audio': 6})
+    archive, proof = tmp_path / 'main.dat', tmp_path / 'cores.bin'
+    archive.write_bytes(data)
+    proof.write_bytes(bindings)
+    result = subprocess.run([tool, archive, proof, report['sha256'], 'styled-audio'], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
