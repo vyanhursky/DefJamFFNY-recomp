@@ -223,7 +223,9 @@ if(DEFJAM_BUILD_GAME)
             # Not on Linux: there the game is often built in a container whose
             # /lib is not the player's (on Fedora it holds 32-bit libraries),
             # and SDL's own libvulkan.so.1 is found by the system's loader.
-            target_compile_definitions(${PROJECT_NAME} PRIVATE
+            # The installed library lives in a new path on every Setup attempt.
+            # Only the SDL host file reads this definition.
+            set_property(SOURCE src/host_posix.c APPEND PROPERTY COMPILE_DEFINITIONS
                 DEFJAM_VULKAN_LIBRARY="${Vulkan_LIBRARY}")
         endif()
         # The lifted code was written against a compiler that does none of
