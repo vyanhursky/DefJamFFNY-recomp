@@ -2334,6 +2334,15 @@ static void extract_guest_oa_path(uint32_t obj_attrs_va, char *out, size_t cap)
     out[len] = 0;
 }
 
+/* Speech observes opens and closes before the general manual lookup can
+ * select the campaign observer. Chain the two so a scoped profile gets its
+ * checked close and speech still sees each handle exactly once. */
+static recomp_func_t observed_file_call(uint32_t thunk_va)
+{
+    recomp_func_t observer = djtt_crib_save_io_bridge(thunk_va);
+    return observer ? observer : recomp_lookup_kernel(thunk_va);
+}
+
 static void speech_wrap_open(uint32_t thunk_va)
 {
     uint32_t handle_va = MEM32(g_esp + 4);
@@ -2344,7 +2353,7 @@ static void speech_wrap_open(uint32_t thunk_va)
     extract_guest_oa_path(obj_attrs, path, sizeof path);
     if (path[0])
         xbox_speech_notify_path(path);
-    kfn = recomp_lookup_kernel(thunk_va);
+    kfn = observed_file_call(thunk_va);
     if (kfn)
         kfn();
     if (g_eax == 0 && handle_va && path[0]) {
@@ -2361,7 +2370,7 @@ static void speech_wrap_IoCreateFile(void) { speech_wrap_open(0xFE0001A8u); }
 static void speech_wrap_NtClose(void)
 {
     uint32_t token = MEM32(g_esp + 4);
-    recomp_func_t kfn = recomp_lookup_kernel(0xFE00006Cu);
+    recomp_func_t kfn = observed_file_call(0xFE00006Cu);
     if (token)
         xbox_speech_notify_close((void *)(uintptr_t)token);
     if (kfn)
