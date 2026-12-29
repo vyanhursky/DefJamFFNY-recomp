@@ -61,6 +61,7 @@ void sub_0001C960(void) {
  if (strstr(name,"/022")) bank22++;
  assert(!strstr(name,"/005"));
  assert(!strstr(name,"/523"));
+ if (strstr(name,"/506")) assert(strstr(name,"/Character/"));
  if (strstr(name,"/514")||strstr(name,"/516")||strstr(name,"/526")||strstr(name,"/528"))
   assert(!strstr(name,"/Enviro/"));
  g_eax=fail_load?UINT32_MAX:calls;calls++;
@@ -113,12 +114,13 @@ int main(int argc,char **argv) {
  if (!strcmp(mode,"load-failure")) fail_load=1;
  entry();defjam_fighter_voice_select(0x2000);assert(g_esp==0xB00000);
  if (!strcmp(mode,"retail-missing")) {
-  uint32_t voices[] = {514, 516, 523, 526, 528};
+  uint32_t voices[] = {506, 514, 516, 523, 526, 528};
+  uint32_t counts[] = {1, 2, 2, 0, 2, 2};
   for (unsigned i=0;i<sizeof(voices)/sizeof(voices[0]);i++) {
    uint32_t start=calls;
    MEM32(0x34047C)=voices[i];previous[0]=0;entry();
    assert(defjam_fighter_voice_load(1));
-   assert(calls-start==2+alpha+beta+(voices[i]==523?0:2));
+   assert(calls-start==2+alpha+beta+counts[i]);
    assert(MEM32(0x34047C)==voices[i]);
   }
   return 0;
