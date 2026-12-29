@@ -134,3 +134,67 @@ def test_regular_ko_still_passes_without_ring_out_admission():
         match_type=5,
     )
     assert len(report["fighters"]) == 2
+
+
+def test_native_direct_finish_requires_current_dragon_evidence(tmp_path):
+    """Run the native eligibility check against an isolated synthetic match."""
+    import os
+    import shutil
+    import subprocess
+
+    compiler = shutil.which("cl" if os.name == "nt" else "cc")
+    if not compiler:
+        pytest.skip("C compiler unavailable")
+
+    path = Path(__file__).resolve().parents[2] / "src/hooks/djtt_native_hub.c"
+    source = path.read_text(encoding="utf-8")
+    start = source.index("int djtt_native_hub_owned_match(")
+    check = source[start : source.index("\n}", start) + 2]
+    harness = r"""
+#include <stdint.h>
+#include <string.h>
+#include <assert.h>
+typedef struct { unsigned match, profile, users; char token[65], plan[65]; } DjttNativeOwnedMatch;
+typedef struct { unsigned venue; } DjttCampaignPlan;
+typedef int DjttNativeSessionContext;
+static struct { unsigned version,profile; char token[65]; } hub = {4,0,"hub"};
+static char active_plan_hash[65] = "current";
+static unsigned active_serial=1,selected_users=1,complete=1,bound=1,combat=1,venue=8;
+static unsigned phase=1,mode=5,count=1,history=0x08010012u;
+#define MEM32(a) ((a)==0x3b8f30 ? phase : (a)==0x3b9084 ? mode : (a)==0x3be624 ? count : (a)==0x3be13c ? history : 0)
+#define djtt_native_session_owned() 1
+#define ready() 1
+#define djtt_native_session_combat() combat
+#define djtt_native_hub_input_is_bound(serial) bound
+#define djtt_story_campaign_complete(serial) complete
+#define djtt_campaign_v2_peek(serial,p,h) ((p)->venue=venue,strcpy(h,"current"),1)
+#define djtt_campaign_owned_plan(p) 1
+#define djtt_native_session_context(i,u,s) (*(s)=1)
+@CHECK@
+int main(void) {
+    DjttNativeOwnedMatch out;
+    assert(djtt_native_hub_owned_match(&out) && out.match==1);
+    history=0x08010021u; assert(djtt_native_hub_owned_match(&out));
+    history=0x08010011u; assert(!djtt_native_hub_owned_match(&out));
+    history=0x00210012u; assert(!djtt_native_hub_owned_match(&out));
+    history=0x08010012u;
+    complete=0; assert(!djtt_native_hub_owned_match(&out)); complete=1;
+    bound=0; assert(!djtt_native_hub_owned_match(&out)); bound=1;
+    combat=0; assert(!djtt_native_hub_owned_match(&out)); combat=1;
+    count=2; assert(!djtt_native_hub_owned_match(&out)); count=1;
+    mode=4; assert(!djtt_native_hub_owned_match(&out)); mode=5;
+    venue=38; assert(!djtt_native_hub_owned_match(&out));
+    phase=3; history=0x00210012u; assert(djtt_native_hub_owned_match(&out));
+    return 0;
+}
+"""
+    driver = tmp_path / "direct.c"
+    driver.write_text(harness.replace("@CHECK@", check), encoding="ascii")
+    exe = tmp_path / ("direct.exe" if os.name == "nt" else "direct")
+    options = (
+        ["/nologo", "/D_CRT_SECURE_NO_WARNINGS", "/Fe:" + str(exe)]
+        if os.name == "nt"
+        else ["-std=c11", "-o", str(exe)]
+    )
+    subprocess.run([compiler, *options, str(driver)], cwd=tmp_path, check=True)
+    subprocess.run([str(exe)], cwd=tmp_path, check=True)

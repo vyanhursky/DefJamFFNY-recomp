@@ -1378,10 +1378,18 @@ int djtt_native_hub_owned_combat_plan(unsigned serial,const char *hash)
 int djtt_native_hub_owned_match(DjttNativeOwnedMatch*out)
 {
  if(!out||!djtt_native_session_owned()||hub.version!=4||!ready()||(!djtt_native_session_combat()&&active_serial!=1)||
- !djtt_native_hub_input_is_bound(active_serial)||!djtt_story_campaign_complete(active_serial)||MEM32(0x003b8f30u)!=3)return 0;
+ !djtt_native_hub_input_is_bound(active_serial)||!djtt_story_campaign_complete(active_serial))return 0;
  DjttCampaignPlan plan;char hash[65];DjttNativeSessionContext scope;
  if(!djtt_campaign_v2_peek(active_serial,&plan,hash)||!djtt_campaign_owned_plan(&plan)||strcmp(hash,active_plan_hash)||
  !djtt_native_session_context(hub.profile,selected_users,&scope))return 0;
+ /* A direct environmental finish can consume the result before the
+  * phase machine advances. Only after BOTH captures and the current plan
+  * are verified, accept the original Dragon House history in that case. */
+ if(MEM32(0x003b8f30u)!=3){
+  uint32_t result=MEM32(0x003be13cu);
+  if(!djtt_native_session_combat()||plan.venue!=8||MEM32(0x003b9084u)!=5||
+     MEM32(0x003be624u)!=1||(result!=0x08010012u&&result!=0x08010021u))return 0;
+ }
  DjttNativeOwnedMatch value={0};value.match=active_serial;value.profile=hub.profile;value.users=selected_users;
  memcpy(value.token,hub.token,65);memcpy(value.plan,active_plan_hash,65);*out=value;return 1;
 }
