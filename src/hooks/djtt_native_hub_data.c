@@ -180,7 +180,8 @@ static int staged_epoch(const DjttNativeCleanup *v)
   * actor initializes. The same exact next epoch and stale-flow ownership
   * checks are required; a live result/battle is never a pending handoff. */
  return v&&v->active>v->returned&&v->active-v->returned==1&&
-  (v->phase==0||(v->phase==3&&v->returned>0));
+  (v->phase==0||(v->phase==3&&v->returned>0)||
+   (v->returned>0&&v->direct_finish==v->returned));
 }
 int djtt_native_cleanup_preserves_staged_battle(const DjttNativeCleanup *v)
 {

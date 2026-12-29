@@ -38,7 +38,7 @@ int djtt_native_refresh_matches(const DjttNativeHub *current,const DjttNativeHub
 /* Pure cleanup ownership predicate; contains no game-data pointers to dereference. */
 typedef struct DjttNativeCleanup {
  uint32_t entry,caller,active,returned,typed,departing,current,destructor;
- uint32_t mode,phase,frontend,human,logical,bm,profile,custom,preserved;
+ uint32_t mode,phase,frontend,human,logical,bm,profile,custom,preserved,direct_finish;
 } DjttNativeCleanup;
 int djtt_native_cleanup_preserves_staged_battle(const DjttNativeCleanup *value);
 int djtt_native_hub_keep_battle_setup(uint32_t entry);

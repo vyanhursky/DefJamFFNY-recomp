@@ -150,6 +150,19 @@ def test_native_direct_finish_requires_current_dragon_evidence(tmp_path):
     source = path.read_text(encoding="utf-8")
     start = source.index("int djtt_native_hub_owned_match(")
     check = source[start : source.index("\n}", start) + 2]
+    data = path.with_name("djtt_native_hub_data.c").read_text(encoding="utf-8")
+    cleanup = data[
+        data.index("static int staged_epoch(") : data.index(
+            "int djtt_native_automatic_cache_retained("
+        )
+    ]
+    header = path.with_name("djtt_native_hub.h").read_text(encoding="utf-8")
+    layout = header[
+        header.index("typedef struct DjttNativeCleanup") : header.index(
+            "} DjttNativeCleanup;"
+        )
+        + len("} DjttNativeCleanup;")
+    ]
     harness = r"""
 #include <stdint.h>
 #include <string.h>
@@ -159,8 +172,8 @@ typedef struct { unsigned venue; } DjttCampaignPlan;
 typedef int DjttNativeSessionContext;
 static struct { unsigned version,profile; char token[65]; } hub = {4,0,"hub"};
 static char active_plan_hash[65] = "current";
-static unsigned active_serial=1,selected_users=1,complete=1,bound=1,combat=1,venue=8;
-static unsigned phase=1,mode=5,count=1,history=0x08010012u;
+static unsigned direct_finish_serial,active_serial=1,selected_users=1,complete=1,bound=1,combat=1,venue=8;
+static unsigned phase=2,mode=5,count=1,history=0x08010012u;
 #define MEM32(a) ((a)==0x3b8f30 ? phase : (a)==0x3b9084 ? mode : (a)==0x3be624 ? count : (a)==0x3be13c ? history : 0)
 #define djtt_native_session_owned() 1
 #define ready() 1
@@ -171,9 +184,26 @@ static unsigned phase=1,mode=5,count=1,history=0x08010012u;
 #define djtt_campaign_owned_plan(p) 1
 #define djtt_native_session_context(i,u,s) (*(s)=1)
 @CHECK@
+@CLEANUP@
 int main(void) {
+    DjttNativeCleanup v={0};
+    v.active=v.typed=2; v.returned=1; v.phase=2; v.mode=1;
+    v.departing=v.destructor=10; v.current=11; v.frontend=99; v.custom=1;
+    v.entry=0x1e840; v.caller=0xc1db1;
+    assert(!djtt_native_cleanup_preserves_staged_battle(&v));
+    v.phase=1; assert(!djtt_native_cleanup_preserves_staged_battle(&v)); v.phase=2;
+    v.direct_finish=2; assert(!djtt_native_cleanup_preserves_staged_battle(&v));
+    v.direct_finish=1; assert(djtt_native_cleanup_preserves_staged_battle(&v));
+    v.destructor=11; assert(!djtt_native_cleanup_preserves_staged_battle(&v));
+    v.destructor=10; v.preserved=1; assert(!djtt_native_cleanup_preserves_staged_battle(&v));
+    v.preserved=0; v.entry=0x156a0; v.caller=0xc1daa;
+    assert(djtt_native_profile_cache_retained(&v,1));
+    assert(!djtt_native_profile_cache_retained(&v,0));
+    v.direct_finish=0; assert(!djtt_native_profile_cache_retained(&v,1));
+    v.phase=3; assert(djtt_native_profile_cache_retained(&v,1));
     DjttNativeOwnedMatch out;
     assert(djtt_native_hub_owned_match(&out) && out.match==1);
+    assert(direct_finish_serial==1);
     history=0x08010021u; assert(djtt_native_hub_owned_match(&out));
     history=0x08010011u; assert(!djtt_native_hub_owned_match(&out));
     history=0x00210012u; assert(!djtt_native_hub_owned_match(&out));
@@ -189,7 +219,10 @@ int main(void) {
 }
 """
     driver = tmp_path / "direct.c"
-    driver.write_text(harness.replace("@CHECK@", check), encoding="ascii")
+    driver.write_text(
+        harness.replace("@CHECK@", check).replace("@CLEANUP@", layout + "\n" + cleanup),
+        encoding="ascii",
+    )
     exe = tmp_path / ("direct.exe" if os.name == "nt" else "direct")
     options = (
         ["/nologo", "/D_CRT_SECURE_NO_WARNINGS", "/Fe:" + str(exe)]

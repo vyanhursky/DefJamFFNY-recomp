@@ -61,6 +61,7 @@ static unsigned input_serial,input_port,input_frontend;
 static unsigned profile_result_isolation_serial;
 static uint32_t input_setup,departing_story_flow;
 static unsigned preserved_cleanup,preserved_profile_cache;
+static unsigned direct_finish_serial;
 static uint32_t selected_users;
 static char automatic_exiting[65];
 static char compound_lineup[65];
@@ -923,6 +924,8 @@ static void return_tick(void)
    (!first_pending||phone_archive(next));}
  free(bytes);
  if(!valid){free(next);refuse("native return next source capsule differs");return;}
+ if(!owned_return||direct_finish_serial!=active_serial)direct_finish_serial=0;
+ else fprintf(stderr,"[DJTT-NATIVE-HUB] DIRECT-FINISH serial=%u phase=%u\n",active_serial,MEM32(0x003b8f30u));
  returned_serial=active_serial;memcpy(consumed_return,request_hash,65);
  compound_stage=compound_count=compound_protocol=0;compound_lineup[0]=0; /* A verified source hub retires the completed/retried round chain. */
  if(transport_version==2)fprintf(stderr,"[DJTT-NATIVE-HUB] RETURN-EPOCH serial=%u request=%s\n",active_serial,request_hash);
@@ -1088,7 +1091,7 @@ uint32_t djtt_native_hub_keep_profile_cache(uint32_t users,uint32_t caller)
  if(!appearance_span(setup,0x1ad4)||address>0xffffffffu||!appearance_span((uint32_t)address,0x5950))return 0;
  DjttNativeCleanup v={0x000156a0u,caller,active_serial,returned_serial,input_serial,
   departing_story_flow,MEM32(setup+0x38c),g_edi,MEM32(setup+0x344),MEM32(0x003b8f30u),
-  0,0,0,0,hub.profile,0,preserved_profile_cache};
+  0,0,0,0,hub.profile,0,preserved_profile_cache,direct_finish_serial};
  if(automatic_exiting[0]){
   DjttNativeCleanup exit=v;exit.departing=automatic_departing_flow;exit.preserved=automatic_cache_kept;
   unsigned loaded=MEM8((uint32_t)address+8);
@@ -1112,7 +1115,9 @@ int djtt_native_hub_keep_battle_setup(uint32_t entry)
  uint32_t setup=MEM32(0x002fb1a8u);if(setup!=input_setup||g_ecx!=setup)return 0;
  DjttNativeCleanup v={entry,MEM32(g_esp),active_serial,returned_serial,input_serial,
   departing_story_flow,MEM32(setup+0x38c),g_edi,MEM32(setup+0x344),MEM32(0x003b8f30u),
-  MEM8(setup+0x1aaa),MEM32(setup+0x178),MEM8(setup+0x1aab),MEM8(setup+0x1abd),hub.profile,MEM8(setup+0x1e8),preserved_cleanup};
+  MEM8(setup+0x1aaa),MEM32(setup+0x178),MEM8(setup+0x1aab),MEM8(setup+0x1abd),hub.profile,MEM8(setup+0x1e8),preserved_cleanup,direct_finish_serial};
+ if(v.direct_finish&&v.direct_finish==v.returned&&entry==0x0001e840u)
+  fprintf(stderr,"[DJTT-NATIVE-HUB] DIRECT-HANDOFF serial=%u parent=%u phase=%u\n",active_serial,v.returned,v.phase);
  if(!djtt_native_cleanup_preserves_staged_battle(&v))return 0;
  preserved_cleanup|=entry==0x0001e840u?1u:2u;
  fprintf(stderr,"[DJTT-NATIVE-HUB] KEEP-BATTLE-SETUP serial=%u reset=%08x departed=%08x current=%08x profile=%u mask=%u; old Crib cleanup cannot reset typed Battle state\n",active_serial,entry,departing_story_flow,v.current,hub.profile,preserved_cleanup);
@@ -1291,6 +1296,7 @@ void djtt_native_hub_tick(void)
    if(!MEM32(cm+0x64)){refuse("original native factory did not bind P1");return;}
    if(physical_serial==active_serial&&!djtt_venue_campaign_loaded(active_serial)){refuse("physical resources/rules not loaded before input binding");return;}
    native_bound_serial=active_serial;
+   direct_finish_serial=0;
    fprintf(stderr,"[DJTT-NATIVE-HUB] INPUT-BOUND serial=%u port=%u device=%08x original=0001fc10 rebuilt=%u metadata-restored=1\n",active_serial,input_port,MEM32(cm+0x64),rebuilt);
    if(InterlockedCompareExchange(&transition_state,(LONG)(100+active_serial),(LONG)active_serial)==(LONG)active_serial)
     fprintf(stderr,"[DJTT-NATIVE-TRANSITION] READY serial=%u; original actor/input bound\n",active_serial);
@@ -1389,6 +1395,9 @@ int djtt_native_hub_owned_match(DjttNativeOwnedMatch*out)
   uint32_t result=MEM32(0x003be13cu);
   if(!djtt_native_session_combat()||plan.venue!=8||MEM32(0x003b9084u)!=5||
      MEM32(0x003be624u)!=1||(result!=0x08010012u&&result!=0x08010021u))return 0;
+  /* The Results frontend can change phase before Crib teardown. Remember
+   * the verified match, then require its signed return and exact successor. */
+  direct_finish_serial=active_serial;
  }
  DjttNativeOwnedMatch value={0};value.match=active_serial;value.profile=hub.profile;value.users=selected_users;
  memcpy(value.token,hub.token,65);memcpy(value.plan,active_plan_hash,65);*out=value;return 1;
