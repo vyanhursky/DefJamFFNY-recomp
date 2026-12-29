@@ -26,6 +26,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOYMENT_TARGET = '11.0'
+CCACHE_VERSION = '4.14.4'
+CCACHE_SOURCE_SHA = '0f07db5da857f9aec867069799f643c8c44f11318521bfcaeb5633159f57310b'
+CCACHE_BINARIES = {
+    'darwin': 'de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72',
+    'linux-x86_64-musl-static': '0bc8e7d2f7f23a9c31d824955d51e6b61eb4ffbe32ae2615696769d87c3a07a2',
+}
 PACKAGES = ['pyxbe==1.0.4', 'capstone==5.0.9', 'Pillow==12.3.0', 'numpy==2.5.2', 'cryptography==50.0.2', 'cffi==2.0.0', 'pycparser==2.23']
 PYTHON_PRUNE = ('bin/idle3', 'bin/idle3.13', 'bin/pip', 'bin/pip3', 'bin/pip3.13', 'bin/pydoc3', 'bin/pydoc3.13',
                 'bin/python3-config', 'bin/python3.13-config', 'bin/python', 'share', 'include', 'lib/pkgconfig',
@@ -189,6 +195,34 @@ def stage_tools(staging, cache):
     shutil.copy2(cache / 'unpacked-ninja/ninja', tools / 'bin/ninja')
     provenance.append({'url': pin['url'], 'sha256': pin['sha256']})
     return provenance, tools / 'bin'
+
+
+def stage_ccache(staging, cache, target):
+    """Ship the launcher, notices and matching source alongside the Setup engine."""
+    base = f'https://github.com/ccache/ccache/releases/download/v{CCACHE_VERSION}'
+    source_name = f'ccache-{CCACHE_VERSION}.tar.xz'
+    archive_name = f'ccache-{CCACHE_VERSION}-{target}.tar.gz'
+    archive_url, source_url = f'{base}/{archive_name}', f'{base}/{source_name}'
+    archive_sha = CCACHE_BINARIES[target]
+    archive = download(archive_url, cache / archive_name, archive_sha)
+    source = download(source_url, cache / source_name, CCACHE_SOURCE_SHA)
+    destination = staging / 'engine/ccache'
+    destination.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(prefix='ccache-', dir=cache) as scratch:
+        unpack(archive, scratch)
+        binary = Path(scratch) / archive_name.removesuffix('.tar.gz')
+        program = destination / 'ccache'
+        if target == 'darwin':
+            run(['/usr/bin/lipo', '-thin', 'arm64', '-output', program, binary / 'ccache'])
+            sign(program)
+        else:
+            shutil.copy2(binary / 'ccache', program)
+        program.chmod(0o755)
+        for notice in ('LICENSE.md', 'GPL-3.0.txt'):
+            shutil.copyfile(binary / notice, destination / notice)
+    shutil.copyfile(source, destination / source_name)
+    return [{'url': archive_url, 'sha256': archive_sha},
+            {'url': source_url, 'sha256': CCACHE_SOURCE_SHA}]
 
 
 def toolkit_pin(name):

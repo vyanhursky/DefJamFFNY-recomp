@@ -1005,39 +1005,57 @@ class Engine:
                 f'-DCMAKE_MAKE_PROGRAM={tools / "ninja/ninja.exe"}',
                 f'-DPython3_EXECUTABLE={self.python}', '-DFETCHCONTENT_FULLY_DISCONNECTED=ON']
 
-    def windows_compiler_cache(self):
-        """Use the inventoried launcher on the bundled Windows build path."""
-        if (not getattr(self, 'windows_bundled', False) or self.operation in ('rebuild', 'downgrade')
-                or self.env.get('DEFJAM_DISABLE_COMPILER_CACHE') == '1'):
+    def compiler_cache(self):
+        """Use the inventoried launcher with the toolchain the payload selected."""
+        if self.operation in ('rebuild', 'downgrade') or self.env.get('DEFJAM_DISABLE_COMPILER_CACHE') == '1':
             return None, self.env
-        name = windows_contract().CCACHE_EXE
-        if name not in self.manifest['files']:
+        windows = getattr(self, 'windows_bundled', False)
+        linux = IS_LINUX and self.bundled
+        if not (windows or linux or IS_MACOS):
             return None, self.env
+        name = windows_contract().CCACHE_EXE if windows else 'engine/ccache/ccache'
+        files = self.manifest['files']
+        if name not in files:
+            return None, self.env
+
         program = self.payload / name
         env = {key: value for key, value in self.env.items() if not key.upper().startswith('CCACHE_')}
         env.update(CCACHE_CONFIGPATH=os.devnull,
                    CCACHE_DIR=str(self.data / 'cache' / 'compiler'),
                    CCACHE_BASEDIR=str(self.version_root),
-                   CCACHE_COMPILERCHECK='string:' + self.manifest['windows_toolchain']['fingerprint'],
                    CCACHE_MAXSIZE='500M', CCACHE_NOHASHDIR='1', CCACHE_DEPEND='1',
                    CCACHE_TEMPDIR=str(self.data / 'cache' / 'compiler' / 'tmp'),
                    CCACHE_STATSLOG=str(self.version_root / 'compiler-cache.stats'))
         try:
+            if windows:
+                identity = self.manifest['windows_toolchain']['fingerprint']
+            elif linux:
+                # ccache sees the wrappers, whose contents alone do not identify Zig.
+                tools = {path: sha for path, sha in files.items() if path.startswith(('tools/', 'deps/'))}
+                identity = hashlib.sha256(json.dumps(tools, sort_keys=True).encode()).hexdigest()
+                env['CCACHE_COMPILERTYPE'] = 'clang'
+            else:
+                # /usr/bin/cc is an Xcode shim. Hash the selected compiler and SDK metadata.
+                clang = self.run(['/usr/bin/xcrun', '--sdk', 'macosx', '--find', 'clang'], capture=True).strip()
+                sdk = Path(self.env['SDKROOT'])
+                identity = digest(Path(clang)) + ':' + digest(sdk / 'SDKSettings.json')
+            env['CCACHE_COMPILERCHECK'] = 'string:' + identity
             Path(env['CCACHE_DIR']).mkdir(parents=True, exist_ok=True)
             Path(env['CCACHE_STATSLOG']).unlink(missing_ok=True)
-        except OSError as ex:
+        except (OSError, SetupError) as ex:
+            if isinstance(ex, SetupError) and ex.code != 4:
+                raise
             self.event('Compiler cache unavailable; compiling without it: ' + str(ex))
             return None, self.env
         return program, env
 
     def build_game(self, overrides):
-        cache, env = self.windows_compiler_cache()
+        cache, env = self.compiler_cache()
 
         def build(launcher, build_env, fresh=False):
             configure = ['cmake', '--preset', PRESET, '-DDEFJAM_BUILD_GAME=ON', *overrides]
             compile_game = ['cmake', '--build', '--preset', PRESET, '--target', 'defjam_recomp']
-            if getattr(self, 'windows_bundled', False):
-                configure.append('-DDEFJAM_COMPILER_CACHE=' + (launcher.as_posix() if launcher else ''))
+            configure.append('-DDEFJAM_COMPILER_CACHE=' + (launcher.as_posix() if launcher else ''))
             if fresh:
                 configure.append('--fresh')
                 compile_game.append('--clean-first')
