@@ -8,7 +8,7 @@
 
 ## 0. Status at a glance
 
-- v1.4.1: ⏳ release candidate. Six confirmed PRs are integrated on toolkit `4d6e4a1`. Apple Silicon passed 21/21 in 48 min. Packaged setup and other platform qualification are tracked on [RC #411](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/411).
+- v1.4.1: ⏳ release candidate. Six confirmed PRs are integrated on toolkit `4d6e4a1`. Apple Silicon passed 21/21 in 48 min. Mac packaged Fresh Install, Clean Update, Repair and Clean Rebuild passed. Warm Repair reached 182/185 cache hits after D602. Other platform qualification is tracked on [RC #411](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/411).
 
 - v1.4.0: [stable/Latest](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0) published at 2026-12-28T04:11:50Z from `4fbfee28` with toolkit `446b9ef`. [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) includes #395, #396, #401 and the 16 original feature PRs. The owner accepted the Windows playtest. The Apple Silicon targeted retest passed. Steam Deck qualification uses the earlier native and installer reports and final CI. Stock replay #98 remains open. #397 is queued for v1.4.1. See D594 and §7.
 
@@ -868,7 +868,6 @@ Upstream PR submissions still need the owner's separate approval.
 
 > Recent entries only; older entries remain unchanged in the local `docs/worklog/` archive.
 
-- 2026-12-16 16:11 — D540: #371 Mac M1 Pro `fd8d2f9` / toolkit `05b7e6d` passed 21/21 in 47 min (`regress-20261216-160337.txt`), native focused 262 pass / 7 skips and toolkit CTest 10/10. CI attempt 2 passed 39/39 and all three candidate app provenance pairs verified. Packaged fresh 241.8 s, Clean Update 105.7 s, 18 protected files identical and both boots reach Press Start. Windows, Steam Deck and owner play-test pending.
 - 2026-12-16 23:13 — D541–D542: released v1.3.3 from #371 at `97f2ba6` with toolkit `05b7e6d`. Mac 21/21 (`regress-20261216-160337.txt`), Windows 14/17 initially and 17/17 with focused retries (`regress-20261216-172311.txt`), Steam Deck 19/21 initially and 20/21 with retries (`regress-20261216-203041.txt`, #98). Source release 49987589113 41/41, nine digests and payload inventories verified.
 
 - 2026-12-21 — D543–D546: merged #382 (`2170c3d`, 39 passing CI checks) and #384 (`3a4f081`, 40 passing CI checks) into `release/v1.3.4` on shared toolkit `05b7e6d`. Combined candidate qualification is in progress.
@@ -889,6 +888,7 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-28 — Refreshed the README, GitHub Pages and mod guides for v1.4.0. Added the Photo Mode shortcut, current feature summaries, and four player-facing release blurbs. The site build, source audit and 166 link checks passed. Scoped unit checks reported 80 passed and three skipped.
 - 2026-12-28 16:31 — D595–D601: Integrated six v1.4.1 PRs on toolkit `4d6e4a1`. Native SDL3 software routing preserved six independent channels and CoreAudio stereo fallback passed. Setup cache focused unit tests passed 66 with nine skips. Combined candidate qualification follows.
 - 2026-12-28 17:33 — RC #411 on Apple Silicon `c14ad041` and toolkit `4d6e4a1` passed 21/21 in 48 min (`regress-20261228-173303.txt`), including combat 28/28, Versus 27/27, replay 80/80 and both 20 ms input modes. Uncapped with software 5.1 delivered 129.5 presents/s and 60.0 simulation steps/s. Optional Story visual was blocked by the missing approved baseline (`regress-20261228-173304.txt`).
+- 2026-12-28 17:51 — D602: Mac packaged Fresh Install, Clean Update, Repair and Clean Rebuild reached Press Start with nine protected files preserved. Initial warm Repair hit 69/185 in 29.0 s compile/link. Scoping the Vulkan path to the SDL host file produced 182/185 hits in 3.1 s on the second corrected Repair at `1db568c8`. Logs `141-rc-packaged.txt` and `141-rc-packaged-cache-fix.txt`.
 
 ## 7. Hand-off
 
@@ -900,7 +900,12 @@ The Apple Silicon `posix-release` build at `c14ad041` passed the default 60 FPS 
 regression 21/21 in 48 minutes. Report `regress-20261228-173303.txt` and
 [RC results](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/411#issuecomment-8169285197).
 The prepared Story save is at `DEFJAM_DATA=/private/tmp/defjam-141-rc-data`.
-Track experimental display, discrete output and cold/warm setup evidence separately in #411.
+The locally packaged app passed Fresh Install, Clean Update from v1.4.0, Repair and Clean Rebuild.
+The cache-path follow-up in `1db568c8` passed two packaged Repair builds and boots. Warm Repair
+hit 182/185 entries, compiled and linked in 3.1 s, and preserved nine protected test save and settings files.
+The native report covers this change because only the scope of the loader's compile definition changed.
+Hosted Mac Setup was cancelled twice on the original head. Windows and Linux Setup and the Mac runtime
+CI jobs passed on that head.
 The Linux and Steam Deck checklists are on #399, #409 and #410.
 
 ### v1.4.0 published
