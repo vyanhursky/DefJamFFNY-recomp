@@ -260,11 +260,14 @@ def read_summary(data,result_data,initial_data,plan):
  actors={v['slot']:v for v in actual['fighters']}
  installed=plan['policy']==INSTALLED_POLICY
  subway=installed and (plan['venue'],plan['mode'])==(11,4)
- codes=(9,33,65,257) if subway else (9,33,65) if installed else (9,33)
+ dragon=installed and (plan['venue'],plan['mode'])==(8,5)
+ codes=(9,33,65) if installed else (9,33)
+ if subway:codes+=(257,)
+ if dragon:codes+=(2049,)
  require(set(actors)=={0,1}and actual['code']in codes and actual['match_type']==plan['mode']and actual['winners']in(1,2)and actual['losers']==(3^actual['winners']),'owned CAP result match/slots differ')
  a,b=actors[0],actors[1]
  require(a['character']==plan['player_core']and b['character']==plan['opponent_core']and not a['cpu']and b['cpu']and a['capacity']==initial['maximum']and 0<=a['health']<=a['capacity']and 0<=b['health']<=b['capacity'],'owned CAP result identity/health/controls differ')
  require(list(struct.unpack_from('<7I',result_data,64+0x3e0+0xb34))==plan['stats'],'owned CAP result native stats differ from initialization')
- summary=_read_summary(data,result_data,allow_result9=True,match_type=plan['mode'],allow_timeout=installed,allow_subway=subway)
+ summary=_read_summary(data,result_data,allow_result9=True,match_type=plan['mode'],allow_timeout=installed,allow_subway=subway,allow_ringout=dragon)
  return dict(policy=plan['policy'],initial=initial,result=actual,summary=summary,producer_epoch_validation_required=True,
   financial_admission=False,source_progression=False,source_save_published=False,new_credits=0)

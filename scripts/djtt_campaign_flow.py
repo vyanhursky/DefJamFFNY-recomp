@@ -110,7 +110,10 @@ def advance_supplied(checkpoint, outcome, reward_tables, *, verifier=None, cash_
     stage_at = 0x21c + 60 * stage
     kind = read(s, stage_at)
     subway = full_campaign and kind == 1 and read(s, stage_at + 16, 'b') == 3
-    codes = (9, 33, 65, 257) if subway else (9, 33, 65)
+    dragon = full_campaign and kind == 1 and read(s, stage_at + 16, 'b') == 4
+    codes = (9, 33, 65)
+    if subway: codes += (257,)
+    if dragon: codes += (2049,)
     if (type(outcome.won) is not bool or type(outcome.score) is not int
             or not 0 <= outcome.score <= 9999999 or type(outcome.seconds) is not int
             or not 0 <= outcome.seconds <= 32767

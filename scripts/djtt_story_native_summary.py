@@ -10,7 +10,7 @@ def read_summary(data,result_data,*,allow_result9=False,match_type=5):
     return _read_summary(data,result_data,allow_result9=allow_result9,match_type=match_type)
 
 
-def _read_summary(data,result_data,*,allow_result9,match_type,allow_timeout=False,allow_subway=False):
+def _read_summary(data,result_data,*,allow_result9,match_type,allow_timeout=False,allow_subway=False,allow_ringout=False):
     # Internal layout reader. New callers must supply their separate admitted
     # initialization domain; the public legacy mode contract stays frozen.
     if len(data)!=2640:raise ValueError('native summary capture must be 2640 bytes')
@@ -19,6 +19,7 @@ def _read_summary(data,result_data,*,allow_result9,match_type,allow_timeout=Fals
     if allow_result9:allowed.add(9)
     if allow_timeout:allowed.add(65)
     if allow_subway and match_type==4:allowed.add(257)
+    if allow_ringout and match_type==5:allowed.add(2049)
     if (h[:9]!=(0x31534a44,1,64,0x3be160,0x130,4,0x340d58,0x550,match_type)
         or h[11]!=1 or h[12] not in allowed
         or h[13] not in (0x12,0x21) or h[14:]!=(3,0) or h[10]>=60):

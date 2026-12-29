@@ -254,8 +254,11 @@ void djtt_story_capture_summary(const char *call)
     uint32_t result=MEM32(0x3BE13Cu), active=0;
     unsigned code=result>>16;
     int subway=owned&&match_type==4&&code==257;
+    /* Dragon House can end decisively while both fighters still have HP.
+     * The worker also verifies the installed venue and the authored stage. */
+    int dragon=owned&&match_type==5&&code==2049;
     if (code!=33 && (!djtt_campaign_mapped_active() ||
-        (code!=9 && (code!=65 || !owned) && !subway))) return;
+        (code!=9 && (code!=65 || !owned) && !subway && !dragon))) return;
     for (unsigned i=0;i<4;++i)
         if (MEM32(ACTORS+i*ACTOR_BYTES+0x28)==i) active|=1u<<i;
     if (active!=3 || ((result&255u)!=0x12 && (result&255u)!=0x21)) return;
