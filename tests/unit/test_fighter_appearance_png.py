@@ -93,3 +93,42 @@ def test_hash_bound_png_appearance_compiles_through_existing_template_and_hd_lay
     assert set(appearance.texture_shapes)=={'N123'}
     files,hashes=compile_hd({'synthetic/body':appearance})
     assert len(files)==2 and set(files)==set(hashes) and 'fighter-ui-hd/manifest.ini' in files
+
+
+def test_authored_injury_shapes_stay_with_each_costume():
+    baseline, spec, assets, _ = appearance_fixture()
+    tile = source()
+    original = Textures(tile)
+    shapes = ('TEST', 'br01', 'br02')
+    blocks = [original.renamed({'TEST': name})[32:] for name in shapes]
+    offset = 16 + 8 * len(shapes)
+    directory = bytearray()
+    for name, block in zip(shapes, blocks):
+        directory.extend(struct.pack('<4sI', name.encode(), offset))
+        offset += len(block)
+    assets['textures'] = struct.pack('<4sII4s', b'SHPX', offset, len(shapes), tile[12:16]) + directory + b''.join(blocks)
+    assets['textures'] = bytes(assets['textures'])
+    spec['textures']['sha256'] = hashlib.sha256(assets['textures']).hexdigest()
+
+    appearances = {}
+    for owner, color in (('alpha', (130, 70, 30)), ('beta', (35, 58, 125))):
+        art = png(Image.new('RGB', (32, 32), color))
+        images = {key: art for key in ('br01', 'br02')}
+        source_spec = dict(spec, format='eagl-appearance-png-1',
+                           images={name: {'path': name + '.png', 'sha256': hashlib.sha256(art).hexdigest()}
+                                   for name in images},
+                           shape_names={'TEST': owner[:4], 'br01': 'J001', 'br02': 'J002'})
+        identifier = owner + '/body'
+        appearances[identifier] = Appearance(
+            identifier, source_spec, dict(assets, images=images), baseline, 'SyntheticModel')
+    from fighter_archive import Archive
+    from fighter_assets import unpack
+    output = Archive(baseline.compose(appearances)['assets/v2ip.viv'])
+    variants = []
+    for appearance in appearances.values():
+        tex = Textures(unpack(output.read(appearance.name + '.xsh')))
+        assert appearance.summary['injury_texture_shapes'] == ['br01', 'br02']
+        assert 'J001' not in tex.name_sites
+        assert {'br01', 'br02'} <= tex.name_sites.keys()
+        variants.append([image['content_sha256'] for image in tex.images if image['name'] in ('br01', 'br02')])
+    assert all(a != b for a, b in zip(*variants))

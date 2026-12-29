@@ -148,6 +148,11 @@ Its only accepted values are1,2,4,8. Native `Character.Tier` orders unlocked
 roster categories; it is not a combat stat or a combinable bitmask. Conflicting
 tier overrides require an explicit compatibility choice.
 
+When a Workshop body supplies both painted injury textures, `br01` and
+`br02` retain their roles in that costume's texture file if neither the body
+nor face model binds them as ordinary shapes. Ordinary texture bindings still
+require collision-free names.
+
 ## Resources and file descriptors
 
 Resource fields are `id`, `kind`, `compatibility`, plus `source` for an authored
