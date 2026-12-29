@@ -601,3 +601,15 @@ cloth fighter folder and DEFJAM_TEST_GAME at the verified game dump. Run
 python -m pytest tests/unit/test_fighter_studio_compile.py to check active
 streams, strips, palettes, texture references and rejection of a changed lookup.
 No original assets or captures belong in the repository.
+
+### Retiming an authored cinematic mouth
+
+The `export-cinematic` authoring command accepts a
+`fighter-cinematic-mouth-retiming-1` request. Include hash-bound relative
+`graph`, `tags`, `voice`, and `cues` file descriptors. Use the authored
+cinematic graph, its tag timeline, the matching mono PCM16 dialogue, and
+`fighter-speech-cues-1` phone timings. The command uses the timeline's
+verified speech start and replaces the dedicated jaw and lip silhouette
+keys while preserving the expression channel. The output includes the
+dialogue hash to carry into the `fighter-cinematic-3` source. Validate the
+finished pack against the intended actor's face before export.
