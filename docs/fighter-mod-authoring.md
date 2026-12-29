@@ -428,6 +428,14 @@ Diagnostic `scripts/fighter-registry.py` commands remain available:
 `compile-native-preview`, `suggest-compatibility`. Use each command's `--help`.
 An inspection or semantic preview is not full package acceptance.
 
+### Inspecting a Workshop portable moveset
+
+Run `python scripts/fighter-contract.py inspect-workshop-moves --game GAME --portable-moves MOVES.BIN`
+to inspect a `workshop-moves-1` file against the player's verified retail archives.
+The receipt lists added rows, donor banks, and animation name/graph structure.
+This command leaves the pack and game data untouched. Animation curve behavior,
+combat links, and native installation still require separate qualification.
+
 ## Conflicts, installation and testing
 
 ### Existing retail appearance and additional outfits
