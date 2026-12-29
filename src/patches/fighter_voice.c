@@ -157,6 +157,21 @@ static void add_stem(char stems[STEM_LIMIT][STEM_BYTES], uint32_t *count, const 
 static int compare_stems(const void *left, const void *right) {
     return strcmp((const char *)left, (const char *)right);
 }
+/* The verified retail speech archive has no character banks for Masa, and
+ * no environmental bank for Meca, Lauren, Rome or Jacob. The native loader
+ * leaves those categories empty. Mirror that when an owned voice takes over
+ * bank registration for the match. */
+static unsigned retail_categories(uint32_t voice) {
+    switch (voice) {
+    case 523: return 0; /* Masa */
+    case 514: /* Meca */
+    case 516: /* Lauren */
+    case 526: /* Rome */
+    case 528: return 3; /* Jacob */
+    default: return 7;
+    }
+}
+
 int defjam_fighter_voice_load(uint32_t selector) {
     if (!s_count || !defjam_fighter_research_active()) return 0;
     int changed = 0;
@@ -194,8 +209,9 @@ int defjam_fighter_voice_load(uint32_t selector) {
         for (uint32_t i = 0; i < seen_count; ++i) if (seen[i] == voice) found = 1;
         if (!found) {
             seen[seen_count++] = voice;
+            unsigned mask = s_masks[voice] == 255 ? retail_categories(voice) : s_masks[voice];
             for (unsigned category = 0; category < 3; ++category) {
-                if (s_masks[voice] != 255 && !(s_masks[voice] & (1u << category))) continue;
+                if (!(mask & (1u << category))) continue;
                 int written = snprintf(name, sizeof(name), "speech/%s/Def_Jam_%sCharacters/%03u",
                     categories[category], voice >= 500 ? "IP_" : "", voice);
                 if (written < 0 || written >= (int)sizeof(name)) voice_stop("bank stem exceeds budget");
