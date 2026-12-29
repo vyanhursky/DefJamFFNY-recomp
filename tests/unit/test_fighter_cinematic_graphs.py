@@ -145,3 +145,17 @@ def test_original_float_samples_compile_to_native_transforms():
     assert position['kind']==20 and position['times']==[20] and position['destinations']==[20]
     assert position['coefficients'][0]['base']==[0,3,-4]
     assert position['blocks'][1]['seeds']==[[65535,0,65535]]
+
+
+@pytest.mark.parametrize(('member', 'record'), [
+    ('FI000001_EYE', 'CAM_EYEp1'),
+    ('FI000002_TARGET', 'CAM_TARGETp2'),
+    ('CI_123A1_EYE', 'CAM_EYEp1'),
+    ('CE_0001_TARGET', 'CAM_TARGET'),
+    ('FV00002_EYE', 'CAM_EYE'),
+    ('B00001_TARGET', 'CAM_TARGET'),
+    ('FV00002', 'FV00002'),
+])
+def test_camera_role_is_independent_of_the_cinematic_id(member, record):
+    from fighter_cinematic_graphs import record_token
+    assert record_token(member) == record
