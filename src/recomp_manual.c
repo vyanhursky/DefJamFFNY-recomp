@@ -530,14 +530,17 @@ void sub_00047BC0(void)
 
 /* Standalone CAFs retain their fully initialized native participant contexts;
  * the debug cp_def XML path cannot supply an independent fighter recipe. */
-extern int defjam_fighter_caf_context(uint32_t service, uint32_t participant, uint32_t *output);
+#include "patches/fighter_caf.h"
 extern void sub_0001E410_gen(void);
 void sub_0001E410(void)
 {
-    uint32_t context;
+    uint32_t context, caller = MEM32(g_esp);
     uint32_t participant = MEM32(g_esp + 4);
-    if (defjam_fighter_caf_context(g_ecx, participant, &context) ||
-        battle_cpu_model_context(g_ecx, participant, &context)) {
+    /* These are the two lookups before the native match loader uses the visual. */
+    int found = (caller == 0x0008B81Du || caller == 0x0008B891u)
+        ? defjam_fighter_caf_model_context(g_ecx, participant, &context)
+        : defjam_fighter_caf_context(g_ecx, participant, &context);
+    if (found || battle_cpu_model_context(g_ecx, participant, &context)) {
         g_eax = context; g_esp += 8; return; /* Original ret4. */
     }
     sub_0001E410_gen();
