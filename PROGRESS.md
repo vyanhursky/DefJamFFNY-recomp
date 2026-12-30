@@ -781,6 +781,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D603 | 2026-12-29 | Queue all current v1.4.1 fighter PRs on #411 for the owner’s Linux agent. | The first Linux test head includes the grouped fighter compiler, Battle CAF recovery and scoped asset fixes. Preserve the earlier Mac report at its original runtime identity. Complete the DMX and injury checks before beta publication. |
 | D604 | 2026-12-29 | Admit the original DMX portable motion on a fighter-owned animation bank (#420). | The reviewed recipe appends indexed motion rows and leaves the retail descriptors and bank slots intact. Linux should exercise the original archive and the 2Pac pack together. |
 | D605 | 2026-12-29 | Qualify #397, #399, #409 and #410 on the full v1.4.1 candidate on Steam Deck. Defer custom Fighter playtests at the owner's direction. | The original ZIPs needed for the remaining Fighter playtests were unavailable on the Deck. The stock regression and packaged Setup checks use the integrated candidate. |
+| D606 | 2026-12-30 | Cut v1.4.1-beta.1 from PR #411 for the owner's playtest. | The release branch carries the qualified Windows runtime and platform evidence. Leave the stable release and PR gate open while the beta is tested. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -906,6 +907,9 @@ Upstream PR submissions still need the owner's separate approval.
 ## 7. Hand-off
 
 ### v1.4.1 release candidate
+
+The owner requested `v1.4.1-beta.1` for playtesting. The tag carries the
+qualified runtime from #411 and the beta notes. Keep the release PR open.
 
 `release/v1.4.1` integrates #397, #399, #405, #406, #409 and #410 on
 `4d6e4a1` from `defjam/release-1.4.1`. See [candidate notes](docs/releases/v1.4.1.md).
