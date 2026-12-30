@@ -53,8 +53,11 @@ def voice_file_spec(value, version):
 
 def validate_source(kind, source):
     if kind == 'moveset' and type(source) is dict and source.get('format') == 'workshop-retail-slots-1':
-        require(set(source) == {'format', 'donor', 'slots'},
-                'Workshop retail finishers require only a donor and slot choices')
+        require(set(source) in ({'format', 'donor', 'slots'}, {'format', 'donor', 'slots', 'styles'}),
+                'Workshop retail finishers require a donor and slot choices')
+        if 'styles' in source:
+            from fighter_caf import combination
+            combination(source['styles'])
         require(type(source['donor']) is str and re.fullmatch(r'retail/[a-z0-9]+(?:-[a-z0-9]+)*', source['donor']),
                 'Workshop retail finishers require a retail moveset donor')
         slots = source['slots']
@@ -323,8 +326,11 @@ class Reader:
             return resource
         if kind == 'moveset':
             if source['format'] == 'workshop-retail-slots-1':
-                return {'donor': source['donor'],
-                        'finisher_slots': {int(slot): choice for slot, choice in source['slots'].items()}}
+                resource = {'donor': source['donor'],
+                            'finisher_slots': {int(slot): choice for slot, choice in source['slots'].items()}}
+                if 'styles' in source:
+                    resource['styles'] = list(source['styles'])
+                return resource
             return {'donor': source['donor'], 'selections': {int(a): b for a, b in source['selections'].items()},
                     'tracks': {token: quaternion_file(self.file(root, spec)) for token, spec in source['tracks'].items()}}
         if kind == 'voice':

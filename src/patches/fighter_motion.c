@@ -19,8 +19,8 @@
 enum { E3_HERO_CORE = 141, E3_HERO_AUDIO_TEMPLATE = 100 };
 #define MAX_CORES 16384u
 #define MAX_MOTION (64u * 1024u * 1024u)
-#define MAX_BINDINGS (56u + 296u * (MAX_CORES - ORIGINAL_CORES))
-typedef struct MotionCore { uint32_t parameters, actions, bank; uint64_t pending[3]; } MotionCore;
+#define MAX_BINDINGS (56u + 300u * (MAX_CORES - ORIGINAL_CORES))
+typedef struct MotionCore { uint32_t parameters, actions, bank, audio_bank; uint64_t pending[3]; } MotionCore;
 static MotionCore s_cores[MAX_CORES - ORIGINAL_CORES];
 static uint32_t s_count, s_size, s_source, s_generation;
 static uint8_t s_digest[32];
@@ -175,6 +175,7 @@ int defjam_fighter_motion_start(void) {
         if (!memcmp(table, "FMC1", 4) && word(table + 4) == 1) stride = 16;
         if (!memcmp(table, "FMC2", 4) && word(table + 4) == 2) stride = 280;
         if (!memcmp(table, "FMC3", 4) && word(table + 4) == 3) stride = 296;
+        if (!memcmp(table, "FMC4", 4) && word(table + 4) == 4) stride = 300;
     }
     int valid = table && data && size >= 56
         && stride
@@ -206,17 +207,18 @@ int defjam_fighter_motion_start(void) {
         else {
             const uint8_t *row = table + 56 + (i - ORIGINAL_CORES) * stride;
             uint32_t bank = word(row + 12);
+            uint32_t audio_bank = stride == 300 ? word(row + 296) : 0;
             if (word(row) != i || word(row + 4) != cursor + 8 || word(row + 8) != cursor + 80
-                || bank < 3 || bank > ORIGINAL_CORES) {
+                || bank < 3 || bank > ORIGINAL_CORES || audio_bank > 86) {
                 valid = 0; break;
             }
             if (stride == 16 ? memcmp(data + cursor, data + original[bank - 1], 860)
                 : !selected_pair(data + cursor, data + original[bank - 1], row + 16, moves, parameters,
-                                 stride == 296 ? row + 280 : NULL)) {
+                                 stride >= 296 ? row + 280 : NULL)) {
                 valid = 0; break;
             }
             MotionCore *core = &s_cores[i - ORIGINAL_CORES];
-            *core = (MotionCore){cursor + 8, cursor + 80, bank, {0, 0, 0}};
+            *core = (MotionCore){cursor + 8, cursor + 80, bank, audio_bank ? audio_bank : bank, {0, 0, 0}};
             if (stride >= 280) for (unsigned action = 0; action < 130; ++action)
                 if (half(row + 20 + action * 2) != 65535) core->pending[action / 64] |= 1ull << (action % 64);
         }
@@ -245,7 +247,7 @@ void defjam_fighter_motion_ai_profiles(uint32_t output, uint32_t input) {
         uint32_t identity = MEM32(input + 0x200 + slot * 4);
         if ((int32_t)core < 0 || core < ORIGINAL_CORES || (identity && identity != core + 1)) continue;
         if (core - ORIGINAL_CORES >= s_count) motion_stop("unknown AI template core");
-        uint32_t donor = s_cores[core - ORIGINAL_CORES].bank;
+        uint32_t donor = s_cores[core - ORIGINAL_CORES].audio_bank;
         char name[32] = {0};
         if (donor > 86) donor = 1;  /* Created-fighter style templates have no individual AI file. */
         snprintf(name, sizeof name, "char%04u", donor);
@@ -281,7 +283,7 @@ int defjam_fighter_motion_audio(uint32_t input) {
         uint32_t audio = index;
         if (s_count && index != UINT32_MAX && index > ORIGINAL_CORES) {
             if (index - ORIGINAL_CORES - 1 >= s_count) motion_stop("unknown audio template core");
-            audio = s_cores[index - ORIGINAL_CORES - 1].bank;
+            audio = s_cores[index - ORIGINAL_CORES - 1].audio_bank;
         }
         /* The E3 Hero uses the last created-fighter motion core. Native
          * non-profile audio indexes a separate 104-row table, whose Hero

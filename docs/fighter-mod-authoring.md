@@ -301,6 +301,12 @@ required. File arguments mean hash-checked descriptors, not unverified paths.
   compiler-owned. Older cinematic and CAF donor recipes continue to load
   through their existing formats. Combat and paired Blazin' resources use the
   moveset and finisher formats below.
+- **Workshop retail styles:** A `workshop-retail-slots-1` source can also
+  choose one to three distinct `styles` in primary-first order. Use the
+  CAF recipe IDs (0 Street Fighting, 1 Kickboxing, 2 Submissions,
+  3 Wrestling, 4 Martial Arts). The compiler assigns an owned core using the
+  retail style combination and preserves the declared retail donor for
+  audio and inherited AI. The same core can serve a verified outfit group.
 - **Blazin:** `format`, `shots`, optionally `pairs`. Four shot objects in native
   order, each with `template` and optional quaternion `track`. Template forms
   are `BT1_nn`, `BT2_nn`, `BT3_nn`, `BT4Cnn`, checked per phase and ownership.
