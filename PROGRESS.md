@@ -778,6 +778,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D600 | 2026-12-28 | Use bounded local ccache for packaged Apple Clang and Zig builds (#410). | Fingerprint the selected Apple compiler and SDK or the bundled toolchain, and preserve the clean rebuild and uncached retry paths. |
 | D601 | 2026-12-28 | Include all six queued PRs at the owner’s direction and qualify the combined candidate. | Exercise the runtime together before release and record Linux and Steam Deck hardware evidence on the appropriate PRs. |
 | D602 | 2026-12-28 | Scope the packaged macOS Vulkan path definition to `host_posix.c`. | Warm Repair hit 69/185 compiler cache entries when every game source inherited a version-specific path. Only the SDL host file reads it. This preserves the loader selection and carries forward the full native receipt. |
+| D603 | 2026-12-29 | Queue all current v1.4.1 fighter PRs on #411 for the owner’s Linux agent. | The first Linux test head includes the grouped fighter compiler, Battle CAF recovery and scoped asset fixes. Preserve the earlier Mac report at its original runtime identity. Complete the DMX and injury checks before beta publication. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -890,6 +891,8 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-28 17:33 — RC #411 on Apple Silicon `c14ad041` and toolkit `4d6e4a1` passed 21/21 in 48 min (`regress-20261228-173303.txt`), including combat 28/28, Versus 27/27, replay 80/80 and both 20 ms input modes. Uncapped with software 5.1 delivered 129.5 presents/s and 60.0 simulation steps/s. Optional Story visual was blocked by the missing approved baseline (`regress-20261228-173304.txt`).
 - 2026-12-28 17:51 — D602: Mac packaged Fresh Install, Clean Update, Repair and Clean Rebuild reached Press Start with nine protected files preserved. Initial warm Repair hit 69/185 in 29.0 s compile/link. Scoping the Vulkan path to the SDL host file produced 182/185 hits in 3.1 s on the second corrected Repair at `1db568c8`. Logs `141-rc-packaged.txt` and `141-rc-packaged-cache-fix.txt`.
 
+- 2026-12-29 — D603: Integrated #412–#419 for the Linux test hand-off. The previous focused Mac integration passed 256 tests and its earlier quick run passed 5/5. #415 changes native Battle loading and requires candidate qualification. Source audit passed for the integrated tree.
+
 ## 7. Hand-off
 
 ### v1.4.1 release candidate
@@ -907,6 +910,12 @@ The native report covers this change because only the scope of the loader's comp
 Hosted Mac Setup was cancelled twice on the original head. Windows and Linux Setup and the Mac runtime
 CI jobs passed on that head.
 The Linux and Steam Deck checklists are on #399, #409 and #410.
+
+The current #411 head also includes #412–#419. The Linux agent should build that head,
+record the source and toolkit identity, and run the default native regression plus
+Battle CAF recovery and grouped fighter install/enable/selection. The earlier
+21/21 Mac run applies to its recorded initial candidate. The original DMX moves
+and native injury update are still in qualification.
 
 ### v1.4.0 published
 
