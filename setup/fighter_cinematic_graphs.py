@@ -32,8 +32,11 @@ AUTHORED_CAF=4
 
 
 def record_token(token):
-    match=re.search(r'([12]?)_(EYE|TARGET)$',token)
-    return 'CAM_'+match[2]+('p'+match[1] if match[1] else '') if match else token
+    scene, _, role = token.rpartition('_')
+    if role not in ('EYE', 'TARGET'):
+        return token
+    camera = re.fullmatch(r'(?:CI_[A-Za-z0-9]{4}|FI[0-9]{5})([12])', scene)
+    return 'CAM_' + role + ('p' + camera[1] if camera else '')
 
 
 def member_roles(token):
