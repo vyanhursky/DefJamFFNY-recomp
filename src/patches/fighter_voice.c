@@ -157,6 +157,22 @@ static void add_stem(char stems[STEM_LIMIT][STEM_BYTES], uint32_t *count, const 
 static int compare_stems(const void *left, const void *right) {
     return strcmp((const char *)left, (const char *)right);
 }
+/* Use the voice key from the native audio-template row. For Masa that is
+ * 506 (a character bank only), even though the SODB row specifies 523
+ * (no combat bank). Meca, Lauren, Rome and Jacob lack an environmental bank.
+ * Preserve the original omissions when owned voice registration is active. */
+static unsigned retail_categories(uint32_t voice) {
+    switch (voice) {
+    case 506: return 1; /* Masa combat audio template */
+    case 523: return 0; /* Masa SODB voice identity */
+    case 514: /* Meca */
+    case 516: /* Lauren */
+    case 526: /* Rome */
+    case 528: return 3; /* Jacob */
+    default: return 7;
+    }
+}
+
 int defjam_fighter_voice_load(uint32_t selector) {
     if (!s_count || !defjam_fighter_research_active()) return 0;
     int changed = 0;
@@ -194,8 +210,9 @@ int defjam_fighter_voice_load(uint32_t selector) {
         for (uint32_t i = 0; i < seen_count; ++i) if (seen[i] == voice) found = 1;
         if (!found) {
             seen[seen_count++] = voice;
+            unsigned mask = s_masks[voice] == 255 ? retail_categories(voice) : s_masks[voice];
             for (unsigned category = 0; category < 3; ++category) {
-                if (s_masks[voice] != 255 && !(s_masks[voice] & (1u << category))) continue;
+                if (!(mask & (1u << category))) continue;
                 int written = snprintf(name, sizeof(name), "speech/%s/Def_Jam_%sCharacters/%03u",
                     categories[category], voice >= 500 ? "IP_" : "", voice);
                 if (written < 0 || written >= (int)sizeof(name)) voice_stop("bank stem exceeds budget");
@@ -215,7 +232,10 @@ int defjam_fighter_voice_load(uint32_t selector) {
     for (uint32_t i = 0; i < count; ++i) {
         memcpy((void *)XBOX_PTR(args[0]), stems[i], strlen(stems[i]) + 1);
         uint32_t result = guest_call(sub_0001C960, g_ecx, 2, args);
-        if (result >= 256) voice_stop("native bank registration failed");
+        if (result >= 256) {
+            fprintf(stderr, "[FIGHTERS] bank registration refused %s (result %u)\n", stems[i], result);
+            voice_stop("native bank registration failed");
+        }
     }
     g_esp = stack + 4; g_eax = 0;
     fprintf(stderr, "[FIGHTERS] voice resources loaded: %u banks, IDs %u/%u/%u/%u\n",
