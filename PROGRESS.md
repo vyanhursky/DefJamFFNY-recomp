@@ -779,6 +779,7 @@ Run-log citations from retired status/planning prose remain protected by
 | D601 | 2026-12-28 | Include all six queued PRs at the owner’s direction and qualify the combined candidate. | Exercise the runtime together before release and record Linux and Steam Deck hardware evidence on the appropriate PRs. |
 | D602 | 2026-12-28 | Scope the packaged macOS Vulkan path definition to `host_posix.c`. | Warm Repair hit 69/185 compiler cache entries when every game source inherited a version-specific path. Only the SDL host file reads it. This preserves the loader selection and carries forward the full native receipt. |
 | D603 | 2026-12-29 | Queue all current v1.4.1 fighter PRs on #411 for the owner’s Linux agent. | The first Linux test head includes the grouped fighter compiler, Battle CAF recovery and scoped asset fixes. Preserve the earlier Mac report at its original runtime identity. Complete the DMX and injury checks before beta publication. |
+| D604 | 2026-12-29 | Admit the original DMX portable motion on a fighter-owned animation bank (#420). | The reviewed recipe appends indexed motion rows and leaves the retail descriptors and bank slots intact. Linux should exercise the original archive and the 2Pac pack together. |
 
 ## 2. Historical environment inventory (2026-09-17)
 
@@ -893,6 +894,8 @@ Upstream PR submissions still need the owner's separate approval.
 
 - 2026-12-29 — D603: Integrated #412–#419 for the Linux test hand-off. The previous focused Mac integration passed 256 tests and its earlier quick run passed 5/5. #415 changes native Battle loading and requires candidate qualification. Source audit passed for the integrated tree.
 
+- 2026-12-29 — D604: The original DMX and 2Pac ZIPs installed and enabled together on Mac. DMX registered owned bank 1000 and reached combat with its portable core. Focused runtime checks passed 113. Native recordings and the injury check are in progress.
+
 ## 7. Hand-off
 
 ### v1.4.1 release candidate
@@ -911,11 +914,12 @@ Hosted Mac Setup was cancelled twice on the original head. Windows and Linux Set
 CI jobs passed on that head.
 The Linux and Steam Deck checklists are on #399, #409 and #410.
 
-The current #411 head also includes #412–#419. The Linux agent should build that head,
+The current #411 head also includes #412–#420. The Linux agent should build that head,
 record the source and toolkit identity, and run the default native regression plus
 Battle CAF recovery and grouped fighter install/enable/selection. The earlier
-21/21 Mac run applies to its recorded initial candidate. The original DMX moves
-and native injury update are still in qualification.
+21/21 Mac run applies to its recorded initial candidate. Install the original DMX ZIP
+with 2Pac, select both DMX outfits, and verify bank 1000 and the new motion rows.
+Complete native injury and Linux qualification before beta publication.
 
 ### v1.4.0 published
 
