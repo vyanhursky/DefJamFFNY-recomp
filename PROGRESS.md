@@ -830,7 +830,7 @@ defjam-recomp/
 
 ## 5. Open questions for Vlad
 
-- v1.4.1 Windows stock regression passed all applicable checks after the prepared Story fixture replay. Windows focused playtests and the owner playtest remain open. Steam Deck custom Fighter ZIP playtests are deferred under D605. Physical six-speaker routing remains open.
+- v1.4.1 Windows stock regression passed all applicable checks after the prepared Story fixture replay. Windows DMX, painted injury textures, and the owner playtest remain open. Steam Deck custom Fighter ZIP playtests are deferred under D605. Physical six-speaker routing remains open.
 
 - The Mac and Steam Deck candidate regressions are recorded in #394. The stock Deck replay mismatch (#98) remains open. Collect physical Deck Gaming Mode, owner and player playtest results before deciding on stable promotion.
 
@@ -901,6 +901,8 @@ Upstream PR submissions still need the owner's separate approval.
 
 - 2026-12-29 23:26 — Windows #411 `e800f45e` on toolkit `4d6e4a1` passed 17/17 applicable stock checks across the original report and the corrected Story retry, plus the approved Story image check. Four SDL/Vulkan UI rows were skipped on Windows. Evidence `regress-20261229-232110.txt`, `regress-20261229-232533.txt`, and `windows-focused.txt`.
 
+- 2026-12-30 00:29 — Windows #411 D3D11 measured 60/90/120/144 presents/s with a 30 FPS intro, passed overlay and fullscreen/minimize transitions, and verified XAudio2 Stereo fallback. All three grouped 2Pac outfits passed to results. The four packaged operations reached Press Start, and Repair hit 425/427 compiler entries. Evidence `windows-display.txt`, `windows-red-wings-result.txt` and `windows-setup-matrix-retry.txt`.
+
 ## 7. Hand-off
 
 ### v1.4.1 release candidate
@@ -940,9 +942,12 @@ the checkout. The [candidate notes](docs/releases/v1.4.1.md) contain the compile
 cache timings and protected-file counts.
 
 Windows `win-x64-release` at `e800f45e` passed the applicable stock regression
-after the prepared Story fixture retry. The source and toolchain identities,
-retained fixture failures, and focused results are in the candidate notes.
-Windows focused playtests and the owner playtest are pending. When Linux Fighter playtests resume,
+after the prepared Story fixture retry. D3D11 display and XAudio2 Stereo
+fallback passed. All three 2Pac outfits completed live Battle to results. Packaged Fresh
+Install, Warm Repair, Clean Rebuild and Clean Update from v1.4.0 reached Press
+Start. The source identities, original failed attempts, protected-file counts
+and outstanding Windows DMX and physical audio coverage are in the candidate
+notes. The owner playtest remains open. When Linux Fighter playtests resume,
 use the original DMX and combined 2Pac ZIPs and exercise Battle CAF recovery,
 outfit selection, and the DMX animation bank and motion rows. D605 records the
 owner's current test scope. See #411 for the candidate identities and hosted results.
