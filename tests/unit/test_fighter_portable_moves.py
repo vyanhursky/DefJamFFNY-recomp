@@ -14,7 +14,7 @@ from fighter_assets import AssetError
 from fighter_portable_moves import PortableMoves, inflated
 from test_fighter_animation import index_fixture
 from test_fighter_archive import fixture as archive
-from test_fighter_motion import stream
+from test_fighter_motion import chunk, stream, table
 
 
 def encoded(data):
@@ -75,3 +75,33 @@ def test_portable_moves_rejects_duplicate_json_and_extra_compressed_streams():
     for payload in (zlib.compress(b'A' * 80), zlib.compress(b'A')[:-1], zlib.compress(b'A') + zlib.compress(b'B')):
         with pytest.raises(AssetError, match='budget'):
             inflated(payload, 8)
+
+
+def test_shared_rows_append_without_touching_retail_rows_or_descriptors():
+    from fighter_motion import MotionIndex
+    from fighter_portable_moves import append_rows
+
+    source, _ = recipe()
+    primary = table()
+    primary[2] = chunk(b'NAME', struct.pack('<I3H', 3, 0, 0, 0) + b'EXAMPLE\0')
+    baseline = MotionIndex(stream(primary + table(), cores=141))
+    extended = MotionIndex(append_rows(baseline, read(source)))
+    assert extended.tables[1] == baseline.tables[1]
+    assert extended.tables[0]['move_count'] == 4
+    assert extended.tables[0]['parameter_count'] == 2
+    assert extended.tables[0]['name_count'] == 4
+    assert extended.cores == baseline.cores
+    for partition in (0, 1):
+        for row in range(baseline.tables[partition]['move_count']):
+            assert extended.record('move', row, partition) == baseline.record('move', row, partition)
+        assert extended.record('parameter', 0, partition) == baseline.record('parameter', 0, partition)
+
+
+def test_ordinary_registration_does_not_admit_an_unreviewed_portable_payload():
+    from fighter_portable_moves import reviewed_recipe
+
+    source, _ = recipe()
+    payload = zlib.compress(json.dumps(source).encode())
+    assert PortableMoves.read(payload).source == source
+    with pytest.raises(AssetError, match='inspection only'):
+        reviewed_recipe(payload)

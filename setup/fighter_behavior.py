@@ -209,7 +209,15 @@ class BehaviorPlan:
 
         motion_source = original('motion/main_all.dat', 'motion_sha256')
         templates = MotionCoreTemplates(motion_source, pins['motion_sha256'])
+        used_movesets = {components.get('moveset') for components in added.values()}
+        portable = next((typed[key]['portable'] for key in sorted(used_movesets & typed.keys())
+                         if 'portable' in typed[key]), None)
+        if portable is not None:
+            from fighter_portable_moves import append_rows
+            with_rows = append_rows(templates.index, portable)
+            templates = MotionCoreTemplates(with_rows, digest(with_rows))
         animation_source = None
+        reviewed_banks = {}
         motion_resources, animation_resources, animation_keys = {}, {}, {}
         voice_keys, ai_keys, cinematic_keys = {}, {}, {}
         cinematic_resources = {}
@@ -328,6 +336,17 @@ class BehaviorPlan:
                         audio_donors[fighter] = donor + 1
                         self.menu_styles[fighter] = [(1, 0, 4, 3, 2)[style] for style in authored['styles']]
                     motion_resources[fighter] = {'donor': motion_donor, 'finisher_slots': authored['finisher_slots']}
+                    if 'portable' in authored:
+                        from fighter_portable_moves import require_reviewed_appearance, reviewed_bank
+                        require(donor_key == 'retail/sticky', 'Portable moves require their reviewed retail audio donor')
+                        require_reviewed_appearance(rig_for(components), visual_part(components['appearance'], '_F.o'))
+                        if animation_source is None:
+                            animation_source = original('motion/wres_all.viv', 'animation_sha256')
+                        if moveset not in reviewed_banks:
+                            envelope = reviewed_bank(portable, motion_source, animation_source)
+                            reviewed_banks[moveset] = envelope, donor + 1
+                        animation_keys[fighter] = moveset
+                        motion_resources[fighter]['portable'] = portable
                 else:
                     rig = rig_for(components)
                     if animation_source is None:
@@ -478,8 +497,9 @@ class BehaviorPlan:
             from fighter_behavior_identity import caf_key
             return {(caf_key(ledger['fighters'][key]['selection']) if key in caf or key in logical_voices else self.character_cores[key] - 1): value for key, value in mapping.items()}
 
-        if animation_resources:
-            data, receipt = AnimationArchive(animation_source, pins['animation_sha256']).compose(animation_resources)
+        if animation_resources or reviewed_banks:
+            data, receipt = AnimationArchive(animation_source, pins['animation_sha256']).compose(
+                animation_resources, reviewed_banks=reviewed_banks)
             self.files.update({'motion/wres_all.viv': data,
                                'fighter-animations.bin': encode_animation_bindings(data, receipt, cores(animation_keys))})
             self.receipts['animation'] = receipt

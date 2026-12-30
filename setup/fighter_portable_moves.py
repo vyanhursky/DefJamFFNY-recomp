@@ -1,4 +1,4 @@
-"""Inspect a portable Workshop moveset without admitting it to the game."""
+"""Read portable Workshop moves and reconstruct compatible owned data."""
 import base64
 import binascii
 from dataclasses import dataclass
@@ -17,6 +17,13 @@ from fighter_motion_records import PackedRecord
 _LIMIT = 4 * 1024**2
 _FIELDS = set('schema section name pair moves parameters names base blocks size own data at to head links motions sha256 sources'.split())
 _HASH = re.compile('[0-9a-f]{64}')
+
+# Exact data-only recipe and rig from the supplied DMX Workshop export.
+# Any other recipe can use inspection until its native domains are qualified.
+_REVIEWED_RECIPE = 'e31ccc5d5214feba60f81d334016fa2412680bd3b7ae931d7c7918f47809efbb'
+_REVIEWED_RIG = '27a6fe4ead4c3474f2879dcef2be649e5a0238ac13ea2207c409eddb6bd31a65'
+_REVIEWED_FACE = '4457f2dc54f356747ded2234b2cbb489495a6dac4761bca22cab59424b5007f8'
+
 
 
 def require(condition, message):
@@ -112,7 +119,7 @@ class PortableMoves:
         hashes(spec['sha256'], {'ord', 'orl', 'mnl'})
         return cls(spec, pair, moves, parameters)
 
-    def inspect(self, motion, animations):
+    def reconstruct(self, motion, animations):
         index = MotionIndex(motion)
         table = index.tables[0]
         spec = self.source
@@ -149,7 +156,81 @@ class PortableMoves:
         envelope = AnimationEnvelope(head + bytes(body), part(spec['links'], _LIMIT), part(spec['motions'], _LIMIT))
         require(envelope.hashes == {'data': spec['sha256']['ord'], 'links': spec['sha256']['orl'],
                                     'names': spec['sha256']['mnl']}, 'Reconstructed portable animation hash differs')
+        return envelope, len(bank_data)
+
+    def inspect(self, motion, animations):
+        envelope, donor_banks = self.reconstruct(motion, animations)
+        spec = self.source
         animation = AnimationIndex(envelope)
         return {'schema': spec['schema'], 'name': spec['name'], 'moves': len(spec['names']),
-                'parameters': len(self.parameters) // 39, 'retail_donor_banks': len(bank_data),
+                'parameters': len(self.parameters) // 39, 'retail_donor_banks': donor_banks,
                 'animation': animation.metadata(), 'native_compilation': False, 'runtime_ready': False}
+
+
+def reviewed_recipe(raw):
+    require(hashlib.sha256(raw).hexdigest() == _REVIEWED_RECIPE,
+            'Portable moves recipe is available for inspection only')
+    return PortableMoves.read(raw)
+
+
+def require_reviewed_appearance(rig, face):
+    require(rig.pose_sha256 == _REVIEWED_RIG and len(rig.rows) == 94
+            and hashlib.sha256(face).hexdigest() == _REVIEWED_FACE,
+            'Portable moves require their reviewed DMX appearance rig and face palettes')
+
+
+def reviewed_bank(recipe, motion, animations):
+    from fighter_animation_curves import CurveLayouts
+
+    envelope, _ = recipe.reconstruct(motion, animations)
+    index = AnimationIndex(envelope)
+    require(all(min(link) >= 0 for link in index.token_links), 'Portable bank has unresolved motion tokens')
+    layouts = CurveLayouts(index)
+    require(layouts.records.keys() | index.children.keys() == index.record_types.keys(),
+            'Portable bank has an unsupported animation record')
+    return envelope
+
+
+def append_rows(index, recipe):
+    """Append only primary rows, leaving both retail partitions and cores intact."""
+    from fighter_motion_links import MotionLinks
+
+    table = index.tables[0]
+    move_count, parameter_count = recipe.source['base']
+    require([move_count, parameter_count] == [table['move_count'], table['parameter_count']]
+            and move_count == table['name_count'], 'Portable moves need the matching retail tables and names')
+
+    data = index.data
+    def chunk(start, tag):
+        require(data[start:start+4] == tag, 'Portable motion chunk order changed')
+        end = start + 8 + struct.unpack_from('<I', data, start+4)[0]
+        return data[start+8:end], end
+
+    moves, at = chunk(0, b'WAZA')
+    parameters, at = chunk(at, b'FZUI')
+    names, at = chunk(at, b'NAME')
+    additions = recipe.source['names']
+    names_end = 4 + 2 * move_count
+    text = bytearray(names[names_end:])
+    require(text and text[-1] == 0, 'Retail motion strings need their canonical terminator')
+    offsets = bytearray(names[4:names_end])
+    for name in additions:
+        require(len(text) < 65536, 'Portable move name offset exceeds its namespace')
+        offsets += struct.pack('<H', len(text))
+        text += name.encode('ascii') + b'\0'
+
+    move_table = moves[:4] + struct.pack('<I', move_count+len(additions)) + moves[8:] + recipe.moves
+    parameter_table = (parameters[:4] + struct.pack('<I', parameter_count+len(recipe.parameters)//39)
+                       + parameters[8:8+parameter_count*39] + recipe.parameters)
+    parameter_table += bytes(-len(parameter_table) % 4)
+    name_table = struct.pack('<I', move_count+len(additions)) + offsets + text
+    name_table += bytes(-len(name_table) % 4)
+    output = b''.join(tag + struct.pack('<I', len(content)) + content for tag,content in (
+        (b'WAZA', move_table), (b'FZUI', parameter_table), (b'NAME', name_table))) + data[at:]
+    linked = MotionLinks(MotionIndex(output + recipe.pair))
+    population = linked.index.tables[0]['parameter_count']
+    for row in linked.actions[-1]:
+        if row.primary_move is not None:
+            require(row.local_start < 1000 and row.parameter_base < population,
+                    'Portable action exceeds its motion or parameter table')
+    return output

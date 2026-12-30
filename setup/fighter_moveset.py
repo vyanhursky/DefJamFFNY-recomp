@@ -114,7 +114,8 @@ def compose_selected_cores(templates, resources, *, audio_donors=None):
             and all(type(value) is int and 1 <= value <= 86 for value in audio_donors.values()),
             'Invalid standalone audio donor')
     donors = {}
-    slots = bool(audio_donors) or any(type(resource) is dict and 'finisher_slots' in resource for resource in resources.values())
+    portable = any(type(resource) is dict and 'portable' in resource for resource in resources.values())
+    slots = portable or bool(audio_donors) or any(type(resource) is dict and 'finisher_slots' in resource for resource in resources.values())
     for identifier, resource in resources.items():
         if type(resource) is int:
             donors[identifier] = resource
@@ -122,6 +123,7 @@ def compose_selected_cores(templates, resources, *, audio_donors=None):
             require(type(resource) is dict and set(resource) in (
                 {'donor', 'envelope', 'bank_sha256', 'selections'},
                 {'donor', 'finisher_slots'},
+                {'donor', 'portable', 'finisher_slots'},
                 {'donor', 'envelope', 'bank_sha256', 'selections', 'finisher_slots'}),
                 'Invalid selected-core resource')
             donors[identifier] = resource['donor']
@@ -139,6 +141,13 @@ def compose_selected_cores(templates, resources, *, audio_donors=None):
             for target, source in receipt['selections'].items():
                 selected[target] = source
             plans[identifier] = receipt
+        owns_portable = type(resource) is dict and 'portable' in resource
+        if owns_portable:
+            from fighter_portable_moves import PortableMoves
+            require(type(resource['portable']) is PortableMoves, 'Missing reviewed portable recipe')
+            start = binding['parameters_offset'] - 8
+            data[start:start + 860] = resource['portable'].pair
+            report.setdefault('portable', {})[identifier] = len(resource['portable'].source['names'])
         choices = [0xffffffff] * 4
         if type(resource) is dict and 'finisher_slots' in resource:
             edits = resource['finisher_slots']
@@ -159,8 +168,10 @@ def compose_selected_cores(templates, resources, *, audio_donors=None):
                           binding['actions_offset'], binding['inherited_bank_number'], count, *selected)
         if slots:
             row += struct.pack('<4I', *choices)
-        if audio_donors:
+        if audio_donors or portable:
             row += struct.pack('<I', audio_donors.get(identifier, 0))
+        if portable:
+            row += struct.pack('<I', int(owns_portable))
         proofs.append(row)
     data = bytes(data)
     report.update(schema='fighter-motion-core-selections-1',
@@ -169,7 +180,7 @@ def compose_selected_cores(templates, resources, *, audio_donors=None):
     if slots:
         report.update(schema='fighter-motion-core-selections-2',
                       behavior_policy='verified-action-and-finisher-slot-selections')
-    version = 4 if audio_donors else 3 if slots else 2
+    version = 5 if portable else 4 if audio_donors else 3 if slots else 2
     if audio_donors:
         report['audio_donors'] = dict(sorted(audio_donors.items()))
     table = ((b'FMC%d' % version) + struct.pack('<5I', version, report['original_core_count'], len(proofs), len(data), 0)
