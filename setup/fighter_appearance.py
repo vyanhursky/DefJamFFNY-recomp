@@ -24,6 +24,7 @@ from fighter_model_compile import compile_geometry, layout, shape_bindings
 from fighter_face import compile_palettes
 
 MAX_APPEARANCE_BYTES = 256 * 1024**2
+INJURY_TEXTURES = frozenset(('br01', 'br02'))
 
 
 def require(condition, message):
@@ -110,10 +111,20 @@ class Appearance:
             decoded['textures'],self.hd_images,png_receipt=paint(decoded['textures'],source['images'],files['images'])
         model, face = Model(decoded['model'], packed_source=packed_source), Model(decoded['face'])
         studio = source['format'] == 'studio-cloth-1'
-        if studio or source['format']=='eagl-appearance-2' or painted and 'shape_names' in source:
+        self.injury_shapes = frozenset()
+        # The Workshop names the two painted injury channels for per-costume
+        # lookup. Ordinary render bindings still use the texture namespace.
+        if painted and INJURY_TEXTURES <= source['images'].keys():
+            body_shapes = set(Geometry(model, inspect_unreferenced_draws=packed_source).texture_shapes)
+            face_shapes = {shape for name in face.imports
+                           for shape in re.findall(r'(?:^|;)SHAPENAME=([A-Za-z0-9_]{4}),1;', name)}
+            self.injury_shapes = INJURY_TEXTURES - body_shapes - face_shapes
+        names = {key: value for key, value in source.get('shape_names', {}).items()
+                 if key not in self.injury_shapes}
+        if names:
             from fighter_texture_names import renamed
-            model,decoded['textures']=renamed(model,Textures(decoded['textures']),source['shape_names'])
-            decoded['model']=model.data
+            model, decoded['textures'] = renamed(model, Textures(decoded['textures']), names)
+            decoded['model'] = model.data
         geometry = Geometry(model, inspect_unreferenced_draws=packed_source)
         skin, skeleton = Skin(model), Skeleton(model)
         textures = Textures(decoded['textures'])
@@ -174,7 +185,8 @@ class Appearance:
                         'face_compilation': face_receipt,
                         'render_control_policy': 'verified-retail-template', 'render_template': template_name,
                         'texture_control_policy': 'verified-retail-template',
-                        'texture_shape_names':source.get('shape_names',{}),
+                        'texture_shape_names': names,
+                        'injury_texture_shapes': sorted(self.injury_shapes),
                         'png_import':png_receipt,
                         'runtime_ready': False, 'render_parameters_validated': False}
 
@@ -258,12 +270,18 @@ class AppearanceBaseline:
         require(isinstance(appearances, dict) and len(appearances) <= 16384, 'Invalid appearance resource set')
         additions, entities, cinematics = {}, [], []
         shapes = {name: (set(values), 'retail') for name, values in self.texture_shapes.items()}
+        local_injury_shapes = {name for appearance in appearances.values() if type(appearance) is Appearance
+                               for name in appearance.injury_shapes}
         used = 0
         for identifier, appearance in sorted(appearances.items()):
             require(type(appearance) is Appearance and appearance.identifier == identifier
                     and appearance.baseline_sha256 == self.sha256, 'Appearance belongs to a different resource or baseline')
             require(not additions.keys() & appearance.files.keys(), 'Appearance resource names collide')
             for name, digest in appearance.texture_shapes.items():
+                if name in appearance.injury_shapes:
+                    continue
+                require(name not in INJURY_TEXTURES or name not in local_injury_shapes,
+                        'Shared texture binding conflicts with a local injury texture: ' + name)
                 if name in shapes:
                     values, owner = shapes[name]
                     require(values == {digest}, 'Texture shape ' + name + ' conflicts between ' + owner
