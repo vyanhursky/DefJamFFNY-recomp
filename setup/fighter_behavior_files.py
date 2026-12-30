@@ -53,8 +53,11 @@ def voice_file_spec(value, version):
 
 def validate_source(kind, source):
     if kind == 'moveset' and type(source) is dict and source.get('format') == 'workshop-retail-slots-1':
-        require(set(source) in ({'format', 'donor', 'slots'}, {'format', 'donor', 'slots', 'styles'}),
+        require(set(source) - {'moves', 'styles'} == {'format', 'donor', 'slots'}
+                and not {'moves', 'styles'} <= source.keys(),
                 'Workshop retail finishers require a donor and slot choices')
+        if 'moves' in source:
+            file_spec(source['moves'])
         if 'styles' in source:
             from fighter_caf import combination
             combination(source['styles'])
@@ -330,6 +333,9 @@ class Reader:
                             'finisher_slots': {int(slot): choice for slot, choice in source['slots'].items()}}
                 if 'styles' in source:
                     resource['styles'] = list(source['styles'])
+                if 'moves' in source:
+                    from fighter_portable_moves import reviewed_recipe
+                    resource['portable'] = reviewed_recipe(self.file(root, source['moves']))
                 return resource
             return {'donor': source['donor'], 'selections': {int(a): b for a, b in source['selections'].items()},
                     'tracks': {token: quaternion_file(self.file(root, spec)) for token, spec in source['tracks'].items()}}

@@ -444,8 +444,13 @@ An inspection or semantic preview is not full package acceptance.
 Run `python scripts/fighter-contract.py inspect-workshop-moves --game GAME --portable-moves MOVES.BIN`
 to inspect a `workshop-moves-1` file against the player's verified retail archives.
 The receipt lists added rows, donor banks, and animation name/graph structure.
-This command leaves the pack and game data untouched. Animation curve behavior,
-combat links, and native installation still require separate qualification.
+This command leaves the pack and game data untouched.
+The reviewed DMX export can include its hash-bound `moves.bin` under
+`moves` in its `workshop-retail-slots-1` source. This profile appends the
+verified additional rows and assigns a fighter-owned animation bank. The
+original styles and motion banks retain their slots. Both DMX appearances
+must use the verified rig and facial palettes. Other portable sources
+remain available for inspection.
 
 ## Conflicts, installation and testing
 
