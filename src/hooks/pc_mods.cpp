@@ -161,6 +161,41 @@ static void read_view() {
     view = std::move(next);
 }
 bool mod_busy() { return running && !background; }
+
+static bool writer_locked() {
+    auto path = root() / "writer.lock";
+    std::error_code error;
+    if (fs::is_symlink(path, error)) return false;
+#if defined(_WIN32)
+    HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (lock == INVALID_HANDLE_VALUE) return false;
+    OVERLAPPED overlapped = {};
+    bool busy = !LockFileEx(lock, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped)
+             && GetLastError() == ERROR_LOCK_VIOLATION;
+    CloseHandle(lock);
+#else
+    int lock = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (lock < 0) return false;
+    bool busy = flock(lock, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    close(lock);
+#endif
+    return busy;
+}
+
+bool mod_external_busy() {
+    static std::chrono::steady_clock::time_point next_check;
+    static bool busy = false;
+    if (running) return false; // Our own helper has a process handle and is polled separately.
+    auto now = std::chrono::steady_clock::now();
+    if (now >= next_check) {
+        next_check = now + std::chrono::milliseconds(200);
+        bool locked = writer_locked();
+        if (busy && !locked) read_view();
+        busy = locked;
+    }
+    return busy;
+}
 int mod_updates_available() {
     int count = 0;
     for (const auto &mod : mod_view().catalogue_mods) if (mod.update && mod.compatible) count++;
@@ -180,7 +215,7 @@ static void stop_background() {
 bool mod_prerelease() { return testing_versions; }
 void mod_set_prerelease(bool enabled) { if (!running) testing_versions = enabled; }
 void mod_set_language(const std::string &pack) {
-    if (running) return;
+    if (mod_busy()) return;
     fighter_language = !pack.empty() && pack_name(pack) ? path_utf8(fs::u8path(folder_path(Folder::Mods)) / fs::u8path(pack)) : "";
 }
 static void show_fighter_notice() {
@@ -202,7 +237,11 @@ float mod_fraction() { return running ? job_fraction : -1.0f; }
 int mod_elapsed() { return running ? (int)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - job_started).count() : 0; }
 bool mod_failed() { return !running && job_failed; }
 const std::string &mod_command() { return job_command; }
-bool mod_recovery_needed() { std::error_code error; return fs::exists(root() / "journal.json", error); }
+bool mod_recovery_needed() {
+    std::error_code error;
+    auto dir = root();
+    return fs::exists(dir / "journal.json", error) || fs::exists(dir / "fighter-rebuild.pending", error);
+}
 void mod_cancel() {
     if (!running || background) return;
     std::ofstream cancel(job_root / "cancel"); cancel << "cancel\n";
@@ -227,9 +266,13 @@ static bool start_job(const std::string &requested, const std::string &id,
     if (running && !background) return false;
     if (command == "check-updates" && running) return false;
     stop_background();
+    if (writer_locked()) {
+        status = "Another mod operation is still running. Wait for it to finish and try again.";
+        return false;
+    }
     const bool studio = preview || command == "install-studio" || command == "convert-studio";
     if (!studio && command != "status" && command != "refresh" && command != "check-updates" && command != "install" && command != "remove" && command != "rollback" && command != "recover"
-        && command != "install-local" && command != "fighter-enable" && command != "fighter-disable" && command != "fighter-prepare"
+        && command != "install-local" && command != "fighter-enable" && command != "fighter-disable" && command != "fighter-prepare" && command != "fighter-repair"
         && command != "clothing-enable" && command != "clothing-disable") return false;
     if (!id.empty() && command != "install-local" && !studio && !pack_name(id)) return false;
     const char *override_root = getenv("RECOMP_TEXTURE_ROOT");
@@ -763,8 +806,8 @@ extern "C" int pc_mods_game_lock(void) {
     std::error_code error;
     if (std::filesystem::is_symlink(root,error)) return 0;
     std::filesystem::create_directories(root,error);
-    if (error || std::filesystem::exists(root / "journal.json",error)) {
-        fprintf(stderr,"[MODS] Incomplete mod transaction; open Mods to recover before playing.\n"); return 0;
+    if (error || pcui::mod_recovery_needed()) {
+        fprintf(stderr,"[MODS] Incomplete mod operation; open Mods to recover before playing.\n"); return 0;
     }
     auto path = root / "runtime.lock";
     if (std::filesystem::is_symlink(path,error)) return 0;
@@ -781,7 +824,7 @@ extern "C" int pc_mods_game_lock(void) {
 #endif
     // Recheck after acquiring the lock: an installer may have crashed between
     // the first journal check and this acquisition.
-    if (std::filesystem::exists(root / "journal.json",error)) {
+    if (pcui::mod_recovery_needed()) {
 #if defined(_WIN32)
         CloseHandle(lock); lock = INVALID_HANDLE_VALUE;
 #else

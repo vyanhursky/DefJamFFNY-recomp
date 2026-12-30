@@ -78,11 +78,12 @@ extern "C" {
 }
 #include "pc_input.h"
 #include "pc_settings.h"
+#include "pc_settings_catalog.h"
 #include "pc_speech_subs.h"
 #include "pc_ui.h"
 
-#if defined(_WIN32) && !defined(DEFJAM_APP)
-extern "C" int xa2_output_channels(void);   // XboxRecomp Windows audio backend
+#if !defined(DEFJAM_APP)
+extern "C" int xa2_output_channels(void);
 #endif
 #include "pc_ui_internal.h"
 #include "song_convert.h"
@@ -238,7 +239,8 @@ static const char *friendly(const char *section, const char *key)
         {"display", "aspect", "Aspect ratio"},
         {"display", "render_scale", "Render resolution"},
         {"display", "filter", "Image scaling"},
-        {"display", "vsync", "Vsync"},
+        {"display", "frame_rate", "Frame rate (Experimental)"},
+        {"display", "vsync", "VSync"},
         {"display", "gamma", "Original brightness curve"},
         {"display", "brightness", "Brightness"},
         {"display", "vignette", "Vignette"},
@@ -659,6 +661,13 @@ static void item_tooltip(const char *text)
     ImGui::PopFont();
 }
 
+static const char *const frame_rate_help[] = {
+    "60 FPS is the default. Uses your VSync setting and the original presentation pacing.",
+    "90 FPS targets a 90 Hz or variable-refresh display. Uses more GPU power than 60 FPS.",
+    "120 FPS targets a 120 Hz or faster display. Requires enough CPU and GPU headroom to hold the target.",
+    "Uncapped removes the game's presentation limit. Rendering may use more power or tear on a fixed-refresh display.",
+};
+
 // A bool, integer, choice or text setting as its natural control. Returns true when it changed.
 static bool setting_widget(RecompSetting *s, const char *label = nullptr, bool stacked = false)
 {
@@ -739,17 +748,25 @@ static bool setting_widget(RecompSetting *s, const char *label = nullptr, bool s
             changed = recomp_settings_set(s->section, s->key, v) > 0;
         break;
     }
-    case RECOMP_SETTING_ENUM:
+    case RECOMP_SETTING_ENUM: {
         if (!stacked)
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
+        const bool frame_rate = !strcmp(s->section, "display") && !strcmp(s->key, "frame_rate");
         if (ImGui::BeginCombo(control, s->choices[value]))
         {
-            for (int i = 0; s->choices[i]; i++)
+            for (int i = 0; s->choices[i]; i++) {
                 if (ImGui::Selectable(s->choices[i], i == value))
                     changed = recomp_settings_set(s->section, s->key, i) > 0;
+                if (frame_rate) {
+                    std::string choice_id = std::string("display.frame_rate.") + s->choices[i];
+                    ui_target(choice_id.c_str());
+                    item_tooltip(frame_rate_help[i]);
+                }
+            }
             ImGui::EndCombo();
         }
         break;
+    }
     case RECOMP_SETTING_STRING: {
         char buf[RECOMP_SETTING_TEXT_MAX];
         snprintf(buf, sizeof buf, "%s", locked ? s->value_text : s->stored_text);
@@ -868,10 +885,17 @@ static void page_display()
     experience_widget();
     ImGui::SeparatorText("Graphics and display");
     settings_group("display", {"fullscreen", "aspect", "render_scale", "brightness"});
+    ImGui::SeparatorText("Frame pacing");
+    settings_group("display", {"frame_rate", "vsync"});
+    int frame_rate = pc_display("frame_rate", PC_FRAME_RATE_60);
+    ImGui::TextWrapped("%s", frame_rate_help[frame_rate]);
+    if (frame_rate != PC_FRAME_RATE_60)
+        ImGui::TextWrapped("This mode bypasses the VSync setting after the startup movies. "
+                           "Some displays still require synchronized presentation.");
     bool quality = ImGui::CollapsingHeader("Image quality");
     ui_target("graphics.quality");                  // scripted tests open the sections by name
     if (quality)
-        settings_group("display", {"filter", "msaa", "texture_mips", "anisotropy", "vsync"});
+        settings_group("display", {"filter", "msaa", "texture_mips", "anisotropy"});
     bool effects = ImGui::CollapsingHeader("Original visual effects");
     ui_target("graphics.effects");
     if (effects)
@@ -1101,9 +1125,9 @@ static void page_textures(int category)
     }
 #endif
     if (pcui::mod_recovery_needed()) {
-        ImGui::TextWrapped("An interrupted installation needs recovery before Play. If recovery fails, files are preserved in the data folder under mod-manager; see the status below.");
-        ImGui::BeginDisabled(!launcher || pcui::mod_busy());
-        if (ImGui::Button("Retry recovery")) pcui::mod_start("recover");
+        ImGui::TextWrapped("An interrupted mod operation needs recovery before Play. If recovery fails, check the status for the affected files.");
+        ImGui::BeginDisabled(!launcher || pcui::mod_busy() || pcui::mod_external_busy());
+        if (ImGui::Button("Retry recovery")) mod_job("recover", "");
         ui_target("mods.recover");
         ImGui::EndDisabled();
     }
@@ -1332,6 +1356,10 @@ static void page_fighters()
     ImGui::SameLine();
     if (ImGui::Button("Refresh Fighter packs")) pcui::mod_start("status");
     ui_target("mods.fighters.refresh");
+    ImGui::BeginDisabled(pcui::mod_external_busy());
+    if (ImGui::Button("Repair Fighter packs")) mod_job("fighter-repair", "");
+    ui_target("mods.fighters.repair");
+    ImGui::EndDisabled();
     if (ImGui::Button("Install FFNY-Studio fighter")) {
         studio_open = true;
         studio_action = donor_fallback = standalone = false;
@@ -1800,16 +1828,14 @@ static void page_general(UiMode mode)
                            "example left_stick_click+right_stick_click) is held for half a second. While it is open the game "
                            "sees no input and keeps running.");
     }
-#if defined(_WIN32)
     ImGui::SeparatorText("Sound");
     settings_group("audio", { "output" });
 #if !defined(DEFJAM_APP)
     if (g_mode == UI_OVERLAY) {
         const int channels = xa2_output_channels();
         if (channels)
-            ImGui::Text("Current output: %s", channels == 6 ? "5.1 PCM" : "Stereo");
+            ImGui::Text("Output at launch: %s", channels == 6 ? "5.1 PCM" : "Stereo");
     }
-#endif
 #endif
     ImGui::SeparatorText("Language and subtitles");
     settings_group("language", { "game", "story_subtitles", "voice_subtitles", "subtitle_size" });
@@ -2830,14 +2856,15 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
             if (!entry.second.ready) entry.second.version.clear();
     }
     static bool recovery_attempted = false;
-    if (mode == UI_LAUNCHER && pcui::mod_recovery_needed() && !pcui::mod_busy() && !recovery_attempted) {
-        recovery_attempted = true; pcui::mod_start("recover");
+    const bool external_mod_job = mode == UI_LAUNCHER && pcui::mod_external_busy();
+    if (mode == UI_LAUNCHER && pcui::mod_recovery_needed() && !pcui::mod_busy() && !external_mod_job && !recovery_attempted) {
+        recovery_attempted = true; mod_job("recover", "");
     }
     if (!pcui::mod_recovery_needed()) recovery_attempted = false;
     // Once per launcher session, look for newer versions of the installed mods so Home can say so
     // ("Mods (Updates Available)"). The same switch as the app's own update check turns it off.
     static bool update_check_started = false;
-    if (mode == UI_LAUNCHER && !update_check_started && !pcui::mod_busy() && !pcui::mod_recovery_needed()) {
+    if (mode == UI_LAUNCHER && !update_check_started && !pcui::mod_busy() && !external_mod_job && !pcui::mod_recovery_needed()) {
         update_check_started = true;
         if (recomp_settings_get("launcher", "check_updates", 1)) pcui::mod_start("check-updates");
     }
@@ -2885,7 +2912,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
         auto home = ui_launcher_home(ImGui::GetContentRegionAvail().x, ImGui::GetContentRegionAvail().y,
                                      g_return_focus ? g_home_return.c_str() : nullptr);
         g_return_focus = false;
-        result.play = home.play && !pcui::save_import_busy() && !pcui::mod_busy() && !pcui::mod_recovery_needed();
+        result.play = home.play && !pcui::save_import_busy() && !pcui::mod_busy() && !external_mod_job && !pcui::mod_recovery_needed();
         if (home.route != UiHomeRoute::None)
         {
             g_advanced = true;
@@ -2963,6 +2990,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
                     ImGui::BeginTabItem(page_names[i], nullptr,
                                         g_select_page && requested == i ? ImGuiTabItemFlags_SetSelected : 0);
                 ui_target(page_names[i]);
+                if (i == 0) ui_target("Display");
                 if (i == 7) ui_target("Help");
                 if (active)
                 {
@@ -3088,7 +3116,7 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
         ImGui::SameLine();
         if (true)
         {
-            ImGui::BeginDisabled(pcui::save_import_busy() || pcui::mod_busy() || pcui::mod_recovery_needed());
+            ImGui::BeginDisabled(pcui::save_import_busy() || pcui::mod_busy() || external_mod_job || pcui::mod_recovery_needed());
             if (pcui::play_button("PLAY", ImVec2(100 * scale, 0),
                                   tight ? ImGui::GetFontSize() / scale : 30.0f))
                 result.play = true;
@@ -3131,7 +3159,8 @@ UiResult ui_draw(UiMode mode, float x, float y, float width, float height)
         ImGui::TextWrapped("%s", pcui::save_import_view().status.c_str());
     }
     if (mode == UI_LAUNCHER && pcui::mod_busy()) {
-        result.play = false;
+        if (result.setup) result.leave = false;
+        result.play = result.setup = false;
         ImGui::TextWrapped("%s", pcui::mod_status().c_str());
     }
     static SongPool rejected_pool = SONG_MENU;

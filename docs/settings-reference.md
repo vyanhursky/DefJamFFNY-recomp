@@ -92,7 +92,8 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 | `msaa` | `off` | Multisample anti-aliasing of the 3D picture: `off`, `2x`, `4x` or `8x`. Smooths the jagged edges of fighters and the arena, as the console's own anti-aliasing did; combines with render scale. Lowered to what the graphics card supports (the log says which). Costs GPU time and memory, more at higher render scales. Restart. Env `RECOMP_MSAA` (a choice name). |
 | `texture_mips` | `false` | Use the smaller copies (mip levels) the game ships with each texture, and filter between them as the console does. Without it the port samples only the full-size copy, so distant floors, walls and crowds shimmer, most at render scale 1-2. Applies at once (textures already loaded keep their shape until next used). Env `RECOMP_TEXTURE_MIPS` (`1` on, `0` off). |
 | `anisotropy` | `off` | Anisotropic filtering: `off`, `2x`, `4x`, `8x` or `16x`. Keeps floors and walls seen at a low angle sharp. Applies to textures the game filters smoothly; cut-out sprites are left as they are. Works best with `texture_mips` on. Applies at once. Env `RECOMP_ANISOTROPY` (a choice name). |
-| `vsync` | `true` | Pace frames on the display. Used when the refresh rate is a multiple of 60 Hz; other displays use the game's own 60 fps timer, and on those (75, 100, 144, 165 Hz) motion can judder because each frame stays up for an uneven number of refreshes. The log's `[DISPLAY]` line names the refresh rate and which of the two paces the game. Env `RECOMP_PRESENT_VSYNC`. |
+| `frame_rate` | `60 FPS` | **Settings → Graphics → Frame rate (Experimental)**. Choose `60 FPS`, `90 FPS`, `120 FPS` or `Uncapped`. Higher modes change the render limit after the startup movies and bypass the saved VSync preference. A Vulkan surface that only supports FIFO still synchronizes presentation. Restart the game to apply. |
+| `vsync` | `true` | Pace frames on the display at the default frame rate and during the startup movies. Used when the refresh rate is a multiple of 60 Hz. Other refresh rates use the game's 60 FPS timer, so motion can judder when frames display for uneven periods. Env `RECOMP_PRESENT_VSYNC`. |
 | `gamma` | `true` | Apply the game's own brightness curve, as the console does. Restart. Env `RECOMP_GAMMA`. |
 | `brightness` | `100` | Picture brightness, 50-200, on top of the game's curve: a power curve that moves the mid-tones and keeps black and white where they are. 100 is the console's picture; higher is brighter. Applies at once. Env `RECOMP_BRIGHTNESS`. |
 | `vignette` | `true` | The darkened screen edges that venues and some scenes draw (part of the game's post effects). `false` removes them. Applies at once. Env `RECOMP_VIGNETTE` (`1` on, `0` off). |
@@ -104,12 +105,15 @@ the launcher and the in-game overlay. All are off by default and apply as they c
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| output | Stereo | Windows only. In **Settings → Language & access → Sound**, choose **5.1** for discrete PCM on the default Windows output. The game uses stereo if the endpoint cannot open 5.1. Restart. Env: RECOMP_AUDIO_OUTPUT. |
+| output | Stereo | In **Settings → Language & access → Sound**, choose **5.1** for discrete PCM on the default playback device. The game uses stereo if the device cannot open 5.1. Restart. Env `RECOMP_AUDIO_OUTPUT`. |
 
-Configure the default Windows playback device for 5.1 and use its speaker test
+Configure the default playback device for 5.1 and use its speaker test
 before starting the game. The F1 overlay shows the active output under
-**Language & access → Sound**. The game log records whether XAudio2 opened **5.1 PCM**
-or fell back to stereo. Dolby Digital bitstream output is outside this setting.
+**Language & access → Sound**. The game log records whether XAudio2 (Windows) or
+SDL3 (macOS and Linux) opened **5.1 PCM** or fell back to stereo. On macOS and
+Linux, select a six-channel profile in the operating system. On the Steam Deck's
+built-in speakers the game uses stereo. Restart after changing the playback
+device or its speaker layout.
 
 ## [language]
 

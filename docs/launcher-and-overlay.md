@@ -37,7 +37,7 @@ for PCSX2 export instructions, Options and backup recovery. Added in v1.2.3.
 
 | Page | Contents |
 |---|---|
-| Display | Fullscreen, window dimensions, picture shape, filter, VSync, render scale, anti-aliasing (MSAA), game texture levels, anisotropic filtering; widescreen HUD/cutscene/side-fill/FOV options; brightness, game brightness curve, vignette, colour tint and film scratches |
+| Graphics | Fullscreen, window dimensions, picture shape, filter, experimental frame rate, VSync, render scale, anti-aliasing (MSAA), game texture levels, anisotropic filtering; widescreen HUD/cutscene/side-fill/FOV options; brightness, game brightness curve, vignette, colour tint and film scratches |
 | Controls | Players/devices and live stick/button feedback, rumble test, keyboard player, startup controller count/backend, dead zones, thresholds, rumble and pointer behavior; expand Gamepad button mapping or Keyboard and mouse bindings for Detect/Add/Clear/Default |
 | Mods | Installed local/project packs, enablement and overlap winners; shared Load Order window; verified project catalogue downloads/updates, rollback and removal; Refresh local mods, Open Mods Folder, Memory and manual pack list. Home reads "Mods (Updates Available)" when an installed catalogue mod has a newer version (a background check at launch; [mod-manager.md](mod-manager.md)) |
 | Interface | Launcher skip, startup movies, overlay key/pad chord, text/control size |
@@ -80,6 +80,14 @@ started without the launcher. An interrupted commit is recovered before Play; if
 recognize files, it preserves them and offers Retry recovery. A saved skip-launcher preference is
 bypassed for recovery without changing the preference. Old installations without the helper keep local
 mod controls and Play. The signed project catalogue provides compatible reviewed downloads.
+
+From the launcher, open **Mods → Fighters → Repair Fighter packs** to verify the enabled packs and
+rebuild their generated resources and startup manifest. Repair works offline and preserves the pack
+selection, installed source files and saves. If an installed pack is missing or edited, the status
+identifies the pack to restore or disable. **Retry recovery** resumes an interrupted commit if the
+launcher could not recover it automatically. When a mod job is running, the launcher waits for it
+to finish before closing or starting Play.
+
 For authoring, see [Texture Modding — Getting Started](texture-modding-getting-started.md);
 for helper behavior, see [mod management](mod-manager.md).
 

@@ -15,7 +15,7 @@ from fighter_bindings import encode_bindings
 from fighter_window import encode_window
 from fighter_assets import unpack as unpack_asset, MAX_ASSET
 from fighter_elf import Model
-from mods import ordinary_path, durable_rename
+from mods import ordinary_path, durable_rename, preserve_generated
 from fighter_archive import MAX_ARCHIVE
 import fighter_base
 
@@ -233,7 +233,8 @@ def compile_inputs(sod, paths, packs, ledger=None, *, catalog=None, pin_path=Non
     return data, report, resources
 
 
-def write_preview(data, report, resources=None, *, cache_root=None, max_report=MAX_REPORT, verified_resources=False):
+def write_preview(data, report, resources=None, *, cache_root=None, max_report=MAX_REPORT,
+                  verified_resources=False, repair=False):
     """Write a verified content-addressed cache; never activate or edit originals."""
     resources = {} if resources is None else resources
     from fighter_resource_files import PORTRAIT_PARTS,PORTRAIT_EXTENDED_PARTS,PORTRAIT_ALL_PARTS,TEAM_PARTS,portrait_target
@@ -273,7 +274,7 @@ def write_preview(data, report, resources=None, *, cache_root=None, max_report=M
     root = ordinary_path(cache_root or ROOT / 'logs/fighter-native-preview')
     root.mkdir(parents=True, exist_ok=True)
     destination = ordinary_path(root / report['cache_key'])
-    if not destination.exists():
+    if repair or not destination.exists():
         if verified_resources:
             raise ValueError('Verified Fighter cache disappeared during validation')
         with tempfile.TemporaryDirectory(dir=root) as temporary:
@@ -289,6 +290,8 @@ def write_preview(data, report, resources=None, *, cache_root=None, max_report=M
                 (stage / 'fighter-window.bin').write_bytes(encode_window(report['window']))
             (stage / 'fighter-ledger.json').write_text(json.dumps(report['binding_ledger'], sort_keys=True, indent=2) + '\n', encoding='utf-8')
             (stage / 'report.json').write_bytes(serialized)
+            if repair:
+                preserve_generated(destination)
             try:
                 durable_rename(stage, destination)
             except OSError:

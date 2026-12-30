@@ -8,6 +8,8 @@
 
 ## 0. Status at a glance
 
+- v1.4.1: ⏳ release candidate on toolkit `4d6e4a1`. Apple Silicon passed 21/21 on the earlier runtime candidate. Steam Deck covered 20/21 across the stock run and focused retries on `c046afad`. Stock replay #98 remains open. Fresh Install, Clean Update, Repair and Clean Rebuild passed on both platforms, with 182/185 warm Repair cache hits. [RC #411](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/411).
+
 - v1.4.0: [stable/Latest](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0) published at 2026-12-28T04:11:50Z from `4fbfee28` with toolkit `446b9ef`. [Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) includes #395, #396, #401 and the 16 original feature PRs. The owner accepted the Windows playtest. The Apple Silicon targeted retest passed. Steam Deck qualification uses the earlier native and installer reports and final CI. Stock replay #98 remains open. #397 is queued for v1.4.1. See D594 and §7.
 
 - v1.3.4: [stable/Latest](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.3.4) at `8c6033b5` with toolkit `e9ae7ec`. [PR #385](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/385) combines #382 and #384 and fixes the Windows startup movie stalls. D543–D547.
@@ -768,6 +770,19 @@ Run-log citations from retired status/planning prose remain protected by
 | D593 | 2026-12-27 | Integrate #395 and #396 into #394, move #397 to v1.4.1, and qualify the RC with targeted checks. | Owner approved this scope on 2026-12-27. The Mac and Linux full reports remain evidence for their tested revisions. The follow-up checks cover the changed Story and fighter paths on the merged RC. |
 | D594 | 2026-12-27 | Publish v1.4.0 after the owner accepted the final Windows playtest and all 41 tagged jobs passed. | All 40 PR checks passed. Merge `4fbfee28` exactly preserves the tested RC tree `2bb3f7df` and toolkit `446b9ef`. The final Windows and Mac targeted reports cover #395 and #396. The Deck report predates those two changes. Final hosted Linux setup and runtime checks passed. |
 
+| D595 | 2026-12-28 | Cherry-pick the experimental frame-rate and SDL3 surround changes onto the #397 performance backports. | One release pin preserves the separate upstream Windows, Vulkan, APU and performance changes for review. |
+| D596 | 2026-12-28 | Keep 60 FPS by default and opt into 90 FPS, 120 FPS or Uncapped host presentation (#399). | Retain the original gameplay clock and startup movie cadence. Select high-refresh presentation after the title request. |
+| D597 | 2026-12-28 | Reuse the existing generated fighter verifier and publish a recoverable repair marker (#405). | The repair regenerates compiled fighter data while preserving installed pack contents, settings and saves. |
+| D598 | 2026-12-28 | Add a versioned cinematic graph with optional donor provenance (#406). | Original choreography and compatible retail clips use the same compiler-generated relocation proofs and live rig checks. |
+| D599 | 2026-12-28 | Use the existing speaker mixbins through SDL3 and check the endpoint both before and after opening (#409). | A six-channel stream can otherwise open on a stereo endpoint and silently downmix. |
+| D600 | 2026-12-28 | Use bounded local ccache for packaged Apple Clang and Zig builds (#410). | Fingerprint the selected Apple compiler and SDK or the bundled toolchain, and preserve the clean rebuild and uncached retry paths. |
+| D601 | 2026-12-28 | Include all six queued PRs at the owner’s direction and qualify the combined candidate. | Exercise the runtime together before release and record Linux and Steam Deck hardware evidence on the appropriate PRs. |
+| D602 | 2026-12-28 | Scope the packaged macOS Vulkan path definition to `host_posix.c`. | Warm Repair hit 69/185 compiler cache entries when every game source inherited a version-specific path. Only the SDL host file reads it. This preserves the loader selection and carries forward the full native receipt. |
+| D603 | 2026-12-29 | Queue all current v1.4.1 fighter PRs on #411 for the owner’s Linux agent. | The first Linux test head includes the grouped fighter compiler, Battle CAF recovery and scoped asset fixes. Preserve the earlier Mac report at its original runtime identity. Complete the DMX and injury checks before beta publication. |
+| D604 | 2026-12-29 | Admit the original DMX portable motion on a fighter-owned animation bank (#420). | The reviewed recipe appends indexed motion rows and leaves the retail descriptors and bank slots intact. Linux should exercise the original archive and the 2Pac pack together. |
+| D605 | 2026-12-29 | Qualify #397, #399, #409 and #410 on the full v1.4.1 candidate on Steam Deck. Defer custom Fighter playtests at the owner's direction. | The original ZIPs needed for the remaining Fighter playtests were unavailable on the Deck. The stock regression and packaged Setup checks use the integrated candidate. |
+| D606 | 2026-12-30 | Cut v1.4.1-beta.1 from PR #411 for the owner's playtest. | The release branch carries the qualified Windows runtime and platform evidence. Leave the stable release and PR gate open while the beta is tested. |
+
 ## 2. Historical environment inventory (2026-09-17)
 
 - Current Windows RC test host (2026-10-23): Windows11Pro10.0.26200, RTX4070TiSUPER/driver32.0.16.1088; VS2019/MSVC14.29, CMake3.20/Ninja1.10.2. D3D11 `win-x64-release`; isolated app/data and copied harness saves in an isolated local work root. No original user saves/settings changed. Normal Windows process/compiler access required outside the restricted execution sandbox; no OS security settings changed.
@@ -816,6 +831,8 @@ defjam-recomp/
 
 ## 5. Open questions for Vlad
 
+- v1.4.1 Windows stock regression passed all applicable checks after the prepared Story fixture replay. Windows DMX, painted injury textures, and the owner playtest remain open. Steam Deck custom Fighter ZIP playtests are deferred under D605. Physical six-speaker routing remains open.
+
 - The Mac and Steam Deck candidate regressions are recorded in #394. The stock Deck replay mismatch (#98) remains open. Collect physical Deck Gaming Mode, owner and player playtest results before deciding on stable promotion.
 
 - v1.3.3 is published (D542). Keep Steam Deck stock replay #98 and the cold-start signature #331 open. Steam Deck Gaming Mode and physical input/audio plus Windows physical pad/audio remain outside the recorded qualification. Follow-up work is tracked in v1.4.0.
@@ -855,10 +872,6 @@ Upstream PR submissions still need the owner's separate approval.
 
 > Recent entries only; older entries remain unchanged in the local `docs/worklog/` archive.
 
-- 2026-12-16 15:02 — D537: integrated #368 at `7cb1c76`: Remove the unused port-side PTIMER reader. The release PR links to the feature's original checks and records the combined candidate results.
-- 2026-12-16 15:02 — D538, D539: integrated #370 at `df33169`: Fix created-fighter portraits and generate 3x Story snapshots. The release PR links to the feature's original checks and records the combined candidate results.
-- 2026-12-16 15:02 — D523–D539: combined all 14 open v1.3.3 PRs from beta.1; D524 pin `05b7e6d`, ten CTest checks in seven toolkit fixtures passed. Initial vblank configure used an incorrect directory name; the `vblank_ack` fixture passed in `toolkit-vblank_ack.log`. The native candidate build and full regression follow.
-- 2026-12-16 16:11 — D540: #371 Mac M1 Pro `fd8d2f9` / toolkit `05b7e6d` passed 21/21 in 47 min (`regress-20261216-160337.txt`), native focused 262 pass / 7 skips and toolkit CTest 10/10. CI attempt 2 passed 39/39 and all three candidate app provenance pairs verified. Packaged fresh 241.8 s, Clean Update 105.7 s, 18 protected files identical and both boots reach Press Start. Windows, Steam Deck and owner play-test pending.
 - 2026-12-16 23:13 — D541–D542: released v1.3.3 from #371 at `97f2ba6` with toolkit `05b7e6d`. Mac 21/21 (`regress-20261216-160337.txt`), Windows 14/17 initially and 17/17 with focused retries (`regress-20261216-172311.txt`), Steam Deck 19/21 initially and 20/21 with retries (`regress-20261216-203041.txt`, #98). Source release 49987589113 41/41, nine digests and payload inventories verified.
 
 - 2026-12-21 — D543–D546: merged #382 (`2170c3d`, 39 passing CI checks) and #384 (`3a4f081`, 40 passing CI checks) into `release/v1.3.4` on shared toolkit `05b7e6d`. Combined candidate qualification is in progress.
@@ -877,86 +890,74 @@ Upstream PR submissions still need the owner's separate approval.
 - 2026-12-27 — Merged #394 at `4fbfee28`. All 40 PR checks passed and GitHub marked all 19 constituent PRs merged. The annotated release tag points to the same tree as `03d4e300`. [Source release run](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/52218954311) passed 41/41. Verified all nine assets against GitHub's SHA-256 digests and checked the sidecars, source and toolkit provenance, and game-free inventories (Windows x64 11,641 files, macOS arm64 5,516, Linux x86-64 10,071). Published stable/Latest at 2026-12-28T04:11:50Z and closed milestone 21.
 
 - 2026-12-28 — Refreshed the README, GitHub Pages and mod guides for v1.4.0. Added the Photo Mode shortcut, current feature summaries, and four player-facing release blurbs. The site build, source audit and 166 link checks passed. Scoped unit checks reported 80 passed and three skipped.
+- 2026-12-28 16:31 — D595–D601: Integrated six v1.4.1 PRs on toolkit `4d6e4a1`. Native SDL3 software routing preserved six independent channels and CoreAudio stereo fallback passed. Setup cache focused unit tests passed 66 with nine skips. Combined candidate qualification follows.
+- 2026-12-28 17:33 — RC #411 on Apple Silicon `c14ad041` and toolkit `4d6e4a1` passed 21/21 in 48 min (`regress-20261228-173303.txt`), including combat 28/28, Versus 27/27, replay 80/80 and both 20 ms input modes. Uncapped with software 5.1 delivered 129.5 presents/s and 60.0 simulation steps/s. Optional Story visual was blocked by the missing approved baseline (`regress-20261228-173304.txt`).
+- 2026-12-28 17:51 — D602: Mac packaged Fresh Install, Clean Update, Repair and Clean Rebuild reached Press Start with nine protected files preserved. Initial warm Repair hit 69/185 in 29.0 s compile/link. Scoping the Vulkan path to the SDL host file produced 182/185 hits in 3.1 s on the second corrected Repair at `1db568c8`. Logs `141-rc-packaged.txt` and `141-rc-packaged-cache-fix.txt`.
+
+- 2026-12-29 — D603: Integrated #412–#419 for the Linux test hand-off. The previous focused Mac integration passed 256 tests and its earlier quick run passed 5/5. #415 changes native Battle loading and requires candidate qualification. Source audit passed for the integrated tree.
+
+- 2026-12-29 — D604: The original DMX and combined 2Pac ZIPs installed and enabled together on Apple Silicon. All five outfits completed recorded Battle playtests through victory, with save restoration. DMX loaded bank 1000 in both runs and the native adapter verified eight custom action bindings. Focused checks passed 113. Live Birdie damage triggered matching authored `br01` and `br02` textures in `run-20261229-202152.log.err` and `run-20261229-201218.log.err`.
+
+- 2026-12-29 — D605: Steam Deck OLED tested `c046afad` and toolkit `4d6e4a1`. The stock run and focused retries covered 20/21, with stock replay 79/80 (#98), 3,251 unit tests, and 18 toolkit cases. The Linux CI package passed Fresh Install, Warm Repair, Clean Update and Clean Rebuild to Press Start. Repair hit 182/185 and compiled and linked in 11.6 s. Evidence `linux-rc-full-console.txt`, `linux-rc-display.txt`, `linux-rc-uncapped-fight.txt`, `linux-rc-packaged-fresh.txt` and `linux-rc-packaged-remaining.txt`.
+
+- 2026-12-29 23:26 — Windows #411 `e800f45e` on toolkit `4d6e4a1` passed 17/17 applicable stock checks across the original report and the corrected Story retry, plus the approved Story image check. Four SDL/Vulkan UI rows were skipped on Windows. Evidence `regress-20261229-232110.txt`, `regress-20261229-232533.txt`, and `windows-focused.txt`.
+
+- 2026-12-30 00:29 — Windows #411 D3D11 measured 60/90/120/144 presents/s with a 30 FPS intro, passed overlay and fullscreen/minimize transitions, and verified XAudio2 Stereo fallback. All three grouped 2Pac outfits passed to results. The four packaged operations reached Press Start, and Repair hit 425/427 compiler entries. Evidence `windows-display.txt`, `windows-red-wings-result.txt` and `windows-setup-matrix-retry.txt`.
 
 ## 7. Hand-off
 
-### Moveset research
+### v1.4.1 release candidate
 
-The [moveset atlas and extraction command](docs/research/moveset-atlas/research.md)
-are ready for data review and hybrid planning. If the owner approves a live test,
-compare front grapple inputs with the selected WWAZ slot and animation token,
-and record the input window and contact behavior.
+The owner requested `v1.4.1-beta.1` for playtesting. The tag carries the
+qualified runtime from #411 and the beta notes. Keep the release PR open.
 
-### v1.4.0 release
+`release/v1.4.1` integrates #397, #399, #405, #406, #409 and #410 on
+`4d6e4a1` from `defjam/release-1.4.1`. See [candidate notes](docs/releases/v1.4.1.md).
+The Apple Silicon `posix-release` build at `c14ad041` passed the default 60 FPS and Stereo
+regression 21/21 in 48 minutes. Report `regress-20261228-173303.txt` and
+[RC results](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/411#issuecomment-8169285197).
+The prepared Story save is at `DEFJAM_DATA=/private/tmp/defjam-141-rc-data`.
+The locally packaged app passed Fresh Install, Clean Update from v1.4.0, Repair and Clean Rebuild.
+The cache-path follow-up in `1db568c8` passed two packaged Repair builds and boots. Warm Repair
+hit 182/185 entries, compiled and linked in 3.1 s, and preserved nine protected test save and settings files.
+The native report covers this change because only the scope of the loader's compile definition changed.
+Hosted Mac Setup was cancelled twice on the original head. Windows and Linux Setup and the Mac runtime
+CI jobs passed on that head.
+The Linux and Steam Deck checklists are on #399, #409 and #410.
 
-[Release PR #394](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394) merged at `4fbfee28`.
-The final runtime is `a199d5c7`, with toolkit `446b9ef`. Windows rebuilt with bundled LLVM-MinGW
-and ccache using the `win-x64-release` preset. The verified executable SHA-256 is
-`55872c0517afcc07c34e4a1b70db351c1f1445befaced0714fd1ff9784a7e483`. Focused artifacts are
-`logs/ga-targeted-build.txt` and `logs/ga-targeted-unit.txt`. The same seeded opponent fought with
-authored and randomized stats in the two scaling modes. The Studio import reused its verified
-compatibility conversion and an inactive install preserved the compiled roster. The owner accepted
-the packaged Windows RC playtest.
+The current #411 head also includes #412–#420. The earlier 21/21 Mac run applies
+to its recorded initial candidate, and the later Mac Fighter playtests confirmed
+both authored injury textures during ordinary fight damage.
 
-The [final Apple Silicon retest](https://github.com/vyanhursky/DefJamFFNY-recomp/pull/394#issuecomment-8136952240)
-verified both changes with 67/67 focused tests, launcher/Crib/Gym 3/3 and a packaged Fresh Install.
-Final Steam Deck and Linux evidence consists of the earlier native report and the passing tagged
-Linux runtime and package checks. The native Deck report predates #395 and #396.
+The Steam Deck `posix-release` build tested `c046afad` and toolkit `4d6e4a1`
+with Zig 0.17.0 at stock 60 FPS and Stereo. Source `01e263d` updated the release
+records. The four Linux changes in D605 passed their focused toolkit, Vulkan,
+SDL3 and compiler-cache checks. The original regression is in
+`logs/linux-rc-full-console.txt` in `/home/deck/Code/defjam-deck-rc411`. The
+corrected unit run passed 3,251 tests. Story report `regress-20261229-211444.txt`
+uses fixture manifest SHA-256 `c8e2009bcd3e746febaa53b3dbddc315e8761f3f41edca229c7b35dd17eea700`.
+Both input modes passed, and the isolated replay passed in
+`regress-20261229-212043.txt`. Keep the failing stock replay visible under #98.
+The Uncapped Wayland Story check passed in `regress-20261229-215316.txt`.
+The CI AppImage at `50e3d120` had the same tree as `c046afad`. Fresh Install,
+Warm Repair, Clean Update from v1.4.0 and Clean Rebuild passed on the Deck.
+The operation receipts are under `defjam-deck-rc411-packaged/results/` beside
+the checkout. The [candidate notes](docs/releases/v1.4.1.md) contain the compiler
+cache timings and protected-file counts.
 
-The published beta points to `7498d683`. The integrated tree `3f8ef90` with toolkit `446b9ef`
-passed the full Mac `posix-release` regression 21/21 in 47 minutes on an M1 Pro (macOS 27.2.1,
-arm64), with a disposable Story save fixture. Combat passed 28/28 and Versus 27/27. The replay
-matched all 80 records over 1,800 steps. The four-minute Terrordome check held 60 fps, all three
-boots passed and both 20 ms input modes passed. French menus and English subtitles were reviewed
-from captures. Report `regress-20261226-002029.txt`.
+Windows `win-x64-release` at `e800f45e` passed the applicable stock regression
+after the prepared Story fixture retry. D3D11 display and XAudio2 Stereo
+fallback passed. All three 2Pac outfits completed live Battle to results. Packaged Fresh
+Install, Warm Repair, Clean Rebuild and Clean Update from v1.4.0 reached Press
+Start. The source identities, original failed attempts, protected-file counts
+and outstanding Windows DMX and physical audio coverage are in the candidate
+notes. The owner playtest remains open. When Linux Fighter playtests resume,
+use the original DMX and combined 2Pac ZIPs and exercise Battle CAF recovery,
+outfit selection, and the DMX animation bank and motion rows. D605 records the
+owner's current test scope. See #411 for the candidate identities and hosted results.
 
-The original `8fdbb733` run passed 20/21 in 46 minutes. M2 hit the earlier Mac startup
-indirect call `0x81000344` from guest `0x0027EC6E` (D441), then matched the loading golden
-on retry and in the integrated run. Reports `regress-20261225-222611.txt` and
-`regress-20261225-222623.txt`.
+### v1.4.0 published
 
-`ce6b876` preserves Hero's core 141 when an unrelated authored pack enables behavior compilation
-(D585). The regression test failed before the fix. A bundled-Python cold compile accepted Hero,
-Studio and authored voice together. Live matches verified Studio style and finisher registration,
-distinct voices on the same retail core, and reads of Hero's original bank-536 intro. The
-patched Hero fixture uses the shared Battle stats format from #377.
-
-The #401 merge tree `3f8ef90` passed 3,191 standard unit tests (129 skips), the separate slow
-branding test, source hygiene and `launcher,overlay,unlockopt,picture` 4/4 in
-`regress-20261225-232141.txt`. The integrated
-[CI run](https://github.com/vyanhursky/DefJamFFNY-recomp/actions/runs/51909530559) passed 39/39. The Mac launcher
-opened both new shortcuts and rendered cached Browse mods cards. All nine catalogue entries
-had cached thumbnails. The integrated CI app's provenance commit `1ab6407` has the same tree
-as `3f8ef90`. The app passed Fresh Install, Clean Update from v1.3.4, Repair and Play to Press Start.
-Clean Update and Repair each preserved 19 protected save/settings files. The app's package digest
-and code signature verified. The published beta passed the same setup flows and the separate
-#401 CI package at `375d801b` passed Repair and both shortcuts.
-
-Other Mac probes covered clothing pack activation in the Crib, randomized Story save/reopen,
-Battle Random, CPU versus CPU and player versus CPU. An assigned saved fighter played as P2 CPU.
-Both Studio outfit modes passed, and the native four-player Choose Teams screen rendered the
-authored Studio icon and portrait. The music fixture admitted 94
-custom menu tracks and 256 Stage tracks, showed 127 Beatbox entries, and resumed the Stage track
-after Blazin'. Local qualification receipts are under `logs/macos-rc140/`.
-
-The Steam Deck OLED ran the native `posix-release` build at `ba1cf1f` with toolkit `446b9ef` on
-SteamOS 3.9.10. The full run passed 19/21. The unit retries brought coverage to 20/21, with stock
-replay #98 still open at 79/80 (`regress-20261226-195128.txt`). Both rapid paired-input modes
-passed. The original Linux setup failed to locate Python at CMake configure. The fix
-`d51d4e6` passed the bundled interpreter to the build (D587). The fixed CI AppImage at `db05e01`
-matched its source tree and passed Fresh Install, Clean Update from v1.3.4, and Repair, all to
-Press Start through SDL3 and PipeWire. Update and Repair preserved nine and 15 files respectively.
-
-The Windows beta qualification remains recorded in the PR and D581–D584. Physical Steam Deck
-Gaming Mode remains outside the recorded coverage. The toolkit backport #397 is queued for v1.4.1.
-Keep the #98 replay discrepancy, #247 review work, #292 Deck startup report and #187 macOS/Linux
-compiler cache follow-ups open. Battle Random #327, Windows 5.1 #308 and Battle CPU #347 shipped
-and are closed. The separate #399 display experiment remains open.
-
-Decisions are read by number or keyword with `scripts/progress.py decision D<n>` or `decisions --grep TEXT`.
-
-### Player-facing documentation
-
-The README and GitHub Pages cover the released v1.4.0 features. Follow the
-[site guide](site/README.md) to keep release highlights current and deploy
-documentation changes through the Pages workflow on `main`.
+[Stable v1.4.0](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/tag/v1.4.0)
+is at `4fbfee28`, toolkit `446b9ef`. The Windows, Mac and Deck qualification is on #394;
+see D594 for the publication gate. Keep #98, #247 and #292 open.

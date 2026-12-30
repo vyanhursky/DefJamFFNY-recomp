@@ -148,6 +148,11 @@ Its only accepted values are1,2,4,8. Native `Character.Tier` orders unlocked
 roster categories; it is not a combat stat or a combinable bitmask. Conflicting
 tier overrides require an explicit compatibility choice.
 
+When a Workshop body supplies both painted injury textures, `br01` and
+`br02` retain their roles in that costume's texture file if neither the body
+nor face model binds them as ordinary shapes. Ordinary texture bindings still
+require collision-free names.
+
 ## Resources and file descriptors
 
 Resource fields are `id`, `kind`, `compatibility`, plus `source` for an authored
@@ -271,6 +276,42 @@ required. File arguments mean hash-checked descriptors, not unverified paths.
   actual A1FA0 binding joins the loaded body/face/hands and selected camera banks
   to the participant's initialized rig. Camera output is bounded to256bytes;
   cinematics use their verified own-body rig, not an opponent wildcard.
+  Version 3 uses the same `graph` and `tags` descriptors and accepts a retail
+  template of the matching category or `null` for a clip authored from scratch.
+  Use `fighter-cinematic-graph-2` for the complete body, face, hands and cameras.
+  Its roles support the established quaternion codecs (18 and timed 13), body
+  translation tracks (20 and 21) on any joint, face and hand palette cues (25),
+  and optional secondary rotation graphs on the face and hands. The graph
+  retains each role's clock and each curve's key times. New curves may use
+  `quaternion-samples` or `translation-samples` as their `kind` with zero-based
+  joint indices in `destinations`, whole ticks from zero in `times`, and
+  `samples` ordered by time, joint and component. Quaternion components are
+  XYZW and translations are XYZ in game units. Cameras use joint zero. The
+  compiler quantizes these samples into native curves. Body and camera roles
+  are explicit, including a static curve for a stationary camera target.
+  Compatible retail donors use the same typed format, including clocks and
+  channels exported from locally available clips. Retarget the curves to
+  the destination rig before declaring its identity. The verified joint order,
+  frame capacities, stock camera layouts and supported event profiles apply
+  equally to standalone and created fighters. Supply `voice_sha256` to bind the
+  performance to the exported intro or extro voice clip.
+
+  `fighter-contract.py export-cinematic` accepts a
+  `fighter-cinematic-export-request-2` for intro and victory bundles from the
+  local dump or a local render. It takes the same hash-bound inputs as the
+  original request plus `face`, the actual pose palette for the output rig.
+  Set `absent_tags` to true and `tags` to `null` for an original clip with
+  no events. Store the returned `graph` and `tags` values under their package
+  descriptors. Raw native banks, callbacks and engine controls remain
+  compiler-owned. Older cinematic and CAF donor recipes continue to load
+  through their existing formats. Combat and paired Blazin' resources use the
+  moveset and finisher formats below.
+- **Workshop retail styles:** A `workshop-retail-slots-1` source can also
+  choose one to three distinct `styles` in primary-first order. Use the
+  CAF recipe IDs (0 Street Fighting, 1 Kickboxing, 2 Submissions,
+  3 Wrestling, 4 Martial Arts). The compiler assigns an owned core using the
+  retail style combination and preserves the declared retail donor for
+  audio and inherited AI. The same core can serve a verified outfit group.
 - **Blazin:** `format`, `shots`, optionally `pairs`. Four shot objects in native
   order, each with `template` and optional quaternion `track`. Template forms
   are `BT1_nn`, `BT2_nn`, `BT3_nn`, `BT4Cnn`, checked per phase and ownership.
@@ -397,6 +438,19 @@ Diagnostic `scripts/fighter-registry.py` commands remain available:
 `inspect-motion-record`, `inspect-animation-envelope`, `resolve-preview`,
 `compile-native-preview`, `suggest-compatibility`. Use each command's `--help`.
 An inspection or semantic preview is not full package acceptance.
+
+### Inspecting a Workshop portable moveset
+
+Run `python scripts/fighter-contract.py inspect-workshop-moves --game GAME --portable-moves MOVES.BIN`
+to inspect a `workshop-moves-1` file against the player's verified retail archives.
+The receipt lists added rows, donor banks, and animation name/graph structure.
+This command leaves the pack and game data untouched.
+The reviewed DMX export can include its hash-bound `moves.bin` under
+`moves` in its `workshop-retail-slots-1` source. This profile appends the
+verified additional rows and assigns a fighter-owned animation bank. The
+original styles and motion banks retain their slots. Both DMX appearances
+must use the verified rig and facial palettes. Other portable sources
+remain available for inspection.
 
 ## Conflicts, installation and testing
 
@@ -571,3 +625,15 @@ cloth fighter folder and DEFJAM_TEST_GAME at the verified game dump. Run
 python -m pytest tests/unit/test_fighter_studio_compile.py to check active
 streams, strips, palettes, texture references and rejection of a changed lookup.
 No original assets or captures belong in the repository.
+
+### Retiming an authored cinematic mouth
+
+The `export-cinematic` authoring command accepts a
+`fighter-cinematic-mouth-retiming-1` request. Include hash-bound relative
+`graph`, `tags`, `voice`, and `cues` file descriptors. Use the authored
+cinematic graph, its tag timeline, the matching mono PCM16 dialogue, and
+`fighter-speech-cues-1` phone timings. The command uses the timeline's
+verified speech start and replaces the dedicated jaw and lip silhouette
+keys while preserving the expression channel. The output includes the
+dialogue hash to carry into the `fighter-cinematic-3` source. Validate the
+finished pack against the intended actor's face before export.

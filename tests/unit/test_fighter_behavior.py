@@ -19,8 +19,10 @@ from fighter_sod import Database
 
 
 def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False, logical=False, outfit=False,
-          standalone=False, hero=False):
+          standalone=False, hero=False, outfit_finishers=False, outfit_styles=None):
     compiler, original, layout = catalog(menu=True, hero=hero)
+    if outfit_styles is not None:
+        compiler.rows['retail/test-alpha']['native_binding']['core_id'] = 5
     model = bytes(geometry_fixture(with_skin=True)[0])
     xml = b'<tauntslist><taunt><name>SyntheticModel</name><intro>CI_0001</intro><extro>CE_0001</extro></taunt></tauntslist>'
     files = {
@@ -90,6 +92,15 @@ def setup(tmp_path, blazin=False, finishers=False, voice3=False, slots=False, lo
     if standalone:
         parent = packs[1]['fighters'][0]
         parent['components'] = {}
+        if outfit_finishers:
+            family = 'retail/binding-test-alpha'
+            packs[1]['resources'].append({'id': 'finishers', 'kind': 'moveset',
+                'compatibility': {'skeleton': family, 'events': family},
+                'source': {'format': 'workshop-retail-slots-1', 'donor': 'retail/test-alpha',
+                           'slots': {'0': 11, '1': 22, '2': 33, '3': 44}}})
+            if outfit_styles is not None:
+                packs[1]['resources'][-1]['source']['styles'] = outfit_styles
+            parent['components']['moveset'] = 'beta/finishers'
         owner = 'beta/' + parent['id']
         packs[1]['fighters'].append(dict(id='alternate', name='Second', inherits=owner,
                                          outfit_of=owner, components={}))
@@ -260,3 +271,31 @@ def test_restored_hero_keeps_native_core_with_selection_bound_voice_pack(tmp_pat
     assert plan.character_cores[hero] == report['bindings'][hero]['core_id'] == 141
     assert hero not in plan.receipts['motion']['bindings']
     assert plan.files['fighter-voices.bin'][:4] == b'FVA4'
+
+
+def test_grouped_workshop_finishers_share_compiled_core_and_keep_separate_roster_ids(tmp_path):
+    from fighter_motion import MotionIndex
+    compiler, _, _, packs, _, plan = setup(tmp_path, standalone=True, outfit_finishers=True)
+    _, report = compiler.compile(packs, behavior=plan, binding_window=True)
+    parent, outfit = 'beta/fighter-0', 'beta/alternate'
+    core = plan.character_cores[parent]
+    assert core == plan.character_cores[outfit] > 141
+    assert outfit not in plan.receipts['motion']['bindings']
+    assert report['bindings'][parent]['selection_key'] != report['bindings'][outfit]['selection_key']
+    motion = MotionIndex(plan.files['motion/main_all.dat'])
+    assert motion.record('core', core - 1).values[88:92] == (11, 22, 33, 44)
+
+
+def test_workshop_styles_keep_motion_and_audio_donors_separate(tmp_path):
+    from fighter_caf import combination
+    styles = [0, 2, 3]
+    compiler, _, _, packs, _, plan = setup(tmp_path, standalone=True, outfit_finishers=True,
+                                           outfit_styles=styles)
+    _, report = compiler.compile(packs, behavior=plan, binding_window=True)
+    parent, outfit = 'beta/fighter-0', 'beta/alternate'
+    motion = plan.receipts['motion']
+    assert motion['bindings'][parent]['inherited_bank_number'] == combination(styles)
+    assert motion['audio_donors'] == {parent: compiler.rows['retail/test-alpha']['native_binding']['core_id']}
+    assert plan.files['fighter-motion.bin'][:4] == b'FMC4'
+    for key in (parent, outfit):
+        assert report['menu_roster'][key]['styles'] == [1, 4, 3]

@@ -13,51 +13,74 @@ import math
 from fighter_animation import AnimationEnvelope, AnimationIndex, require
 from fighter_animation_compile import rebuild
 from fighter_animation_curves import CurveLayouts
-from fighter_animation_graphs import Writer, fields, integer, array, read_leaf, parent_profile, times
+from fighter_animation_graphs import Writer, fields, integer, array, matrix, floats, read_leaf, parent_profile, times
 from fighter_animation_numeric import read_numeric, validate_numeric, write_numeric
 from fighter_animation_quaternions import QuaternionCurve
 from fighter_animation_vectors import VectorCurve
+from fighter_animation_timed_quaternions import TimedQuaternionCurve
+from fighter_animation_scalars import f32
+from fighter_cinematic_samples import encode_samples
 from fighter_archive import Archive
 from fighter_assets import unpack, AssetError
 from fighter_face import FacePalettes
 
 FORMAT='fighter-cinematic-graph-1'
+AUTHORED='fighter-cinematic-graph-2'
+FORMATS=(FORMAT, AUTHORED)
+AUTHORED_STANDALONE=3
+AUTHORED_CAF=4
 
 
 def record_token(token):
-    match=re.search(r'([12]?)_(EYE|TARGET)$',token)
-    return 'CAM_'+match[2]+('p'+match[1] if match[1] else '') if match else token
+    scene, _, role = token.rpartition('_')
+    if role not in ('EYE', 'TARGET'):
+        return token
+    camera = re.fullmatch(r'(?:CI_[A-Za-z0-9]{4}|FI[0-9]{5})([12])', scene)
+    return 'CAM_' + role + ('p' + camera[1] if camera else '')
 
 
 def member_roles(token):
     return {'.o':{'rotation':'_s','position':'_t'},'_f.o':{'pose':'_p'},'_h.o':{'pose':'_p'},
             **({s+'.o':{'rotation':'_s','position':'_t'} for s in
-                ('1_EYE','1_TARGET','2_EYE','2_TARGET') if token.startswith('CI_')}
-               if token.startswith('CI_') else
+                ('1_EYE','1_TARGET','2_EYE','2_TARGET') if token.startswith(('CI_', 'FI'))}
+               if token.startswith(('CI_', 'FI')) else
                {s+'.o':{'rotation':'_s','position':'_t'} for s in ('_EYE','_TARGET')})}
 
 
-def read_member(data,token,roles):
-    index=AnimationIndex(AnimationEnvelope.from_model(data));layout=CurveLayouts(index)
+def member_graphs(index, token, roles, secondary):
+    roles = dict(roles)
+    if secondary and record_token(token)+'_s' in index.lookup:
+        roles['rotation'] = '_s'
+    return roles
+
+
+def read_member(data,token,roles,*,secondary=False):
+    index=AnimationIndex(AnimationEnvelope.from_model(data))
+    return decode_member(index, token, member_graphs(index, token, roles, secondary))
+
+
+def decode_member(index, token, roles):
+    layout=CurveLayouts(index)
     token=record_token(token)
     require(set(index.names)=={token+suffix for suffix in roles.values()},'Unexpected cinematic graph names')
     result={}
     for role,suffix in roles.items():
         parent=index.records[index.lookup[token+suffix]]
         _,_,duration,scale=parent_profile(layout,parent)
-        children=[read_leaf(layout,c) if index.record_types[c]==25 else read_numeric(layout,c)
+        children=[read_leaf(layout,c) if index.record_types[c] in (13,25) else read_numeric(layout,c)
                   for c in index.children[parent]]
         result[role]={'duration_ticks':duration,'time_scale':scale,'children':children}
     return result
 
 
-def read_cinematic(data,token,rig_sha256,bone_count):
+def read_cinematic(data,token,rig_sha256,bone_count,*,authored=False):
     archive=Archive(data);roles=member_roles(token)
     require({e.name for e in archive.entries}=={token+s for s in roles},'Unexpected cinematic bundle members')
-    return {'format':FORMAT,'rig_sha256':rig_sha256,'bone_count':bone_count,
-            'layout':'intro' if token.startswith('CI_') else 'single-camera',
+    return {'format':AUTHORED if authored else FORMAT,'rig_sha256':rig_sha256,'bone_count':bone_count,
+            'layout':'intro' if token.startswith(('CI_', 'FI')) else 'single-camera',
             'members':{suffix:read_member(unpack(archive.read(token+suffix)),
-                       token if suffix in ('.o','_f.o','_h.o') else token+suffix[:-2],graphs)
+                       token if suffix in ('.o','_f.o','_h.o') else token+suffix[:-2],graphs,
+                       secondary=authored and suffix in ('_f.o','_h.o'))
                        for suffix,graphs in roles.items()}}
 
 
@@ -123,9 +146,10 @@ class CinematicGraphs:
                     if kind==18:require(layout.values(child+17,1,'B')==(0,),'Source quaternion header is unsupported')
         return read_cinematic(data,token,rig_sha256,bone_count)
 
-    def compose(self,value,assigned,rig_sha256,bone_count,hands):
+    def compose(self,value,assigned,rig_sha256,bone_count,hands,*,actors=(),created=False):
         fields(value,'format rig_sha256 bone_count layout members')
-        require(value['format']==FORMAT and value['rig_sha256']==rig_sha256
+        authored=value['format']==AUTHORED
+        require(value['format'] in FORMATS and value['rig_sha256']==rig_sha256
                 and value['bone_count']==bone_count and type(bone_count) is int and 1<=bone_count<=256,
                 'Cinematic graph differs from the actual rig')
         require(value['layout'] in ('intro','single-camera') and re.fullmatch(r'(?:FI|FV)[0-9]{5}|B[0-9]{5}',assigned),
@@ -134,8 +158,21 @@ class CinematicGraphs:
         fields(value['members'],' '.join(roles))
         require(type(hands) is FacePalettes and hands.frame_counts==(32,32),'Cinematic requires verified shared hands')
         outputs={};checks=0
+        needs={'_f.o':[0,0], '_h.o':[0,0]}
+        if authored:
+            rig_hashes=sorted({signature for signature,_ in actors})
+            require(not assigned.startswith('B') and rig_sha256 in rig_hashes
+                    and len(rig_hashes)==(2 if created else 1)
+                    and all(len(face.frame_counts)==2 and face.bone_count==bone_count
+                            for _,face in actors),'Cinematic needs verified actor palette contexts')
         for suffix,graphs in roles.items():
-            member=value['members'][suffix];fields(member,' '.join(graphs))
+            member=value['members'][suffix]
+            if authored:
+                member=copy.deepcopy(member)
+            secondary=authored and suffix in needs
+            if secondary and type(member) is dict and 'rotation' in member:
+                graphs={**graphs,'rotation':'_s'}
+            fields(member,' '.join(graphs))
             name=assigned if suffix in ('.o','_f.o','_h.o') else assigned+suffix[:-2]
             payload=bytearray(struct.pack('<I',4)+bytes(12));writer=Writer(payload,{})
             root=writer.append(struct.pack('<6I',28,len(graphs),32 if 'EYE' in suffix or 'TARGET' in suffix else 0,0,0,0))
@@ -145,34 +182,66 @@ class CinematicGraphs:
                 integer(graph['duration_ticks'],0,65535);integer(graph['time_scale'],1,255)
                 attr=0x30303000|graph['time_scale']
                 require(attr in self.attributes,'Unsupported cinematic timing profile')
-                profile=self.controls[(suffix,role)]
+                palette=role=='pose'
+                camera='EYE' in suffix or 'TARGET' in suffix
+                # Secondary _s is consumed by the same rotation evaluator as
+                # body _s. Its parent/codec controls come from that verified role.
+                control_role=('.o','rotation') if secondary and role=='rotation' else (suffix,role)
+                profile=self.controls[control_role]
                 require(len(profile['parent'])==1,'Ambiguous original cinematic parent control')
                 children=array(graph['children'],0,16);emitted=[]
-                palette=suffix in ('_f.o','_h.o');camera='EYE' in suffix or 'TARGET' in suffix
-                require((not children if suffix=='_f.o' else len(children) in (0,2)) if palette else bool(children),
-                        'Unsupported cinematic output-role shape')
+                if palette:
+                    require(len(children)<=2 if authored else
+                            (not children if suffix=='_f.o' else len(children) in (0,2)),
+                            'Unsupported cinematic output-role shape')
+                else:
+                    require(bool(children),'Unsupported cinematic output-role shape')
                 occupied=set()
+                previous_selector=-1
                 for ordinal,leaf in enumerate(children):
                     kind=leaf.get('kind') if type(leaf) is dict else None
-                    require(kind in profile['leaf'] and len(profile['leaf'][kind])==1,'Unsupported cinematic codec control')
+                    if authored and kind in ('quaternion-samples','translation-samples'):
+                        leaf=children[ordinal]=encode_samples(leaf,role,1 if camera else bone_count)
+                        kind=leaf['kind']
+                    require(type(kind) is int and kind in profile['leaf'] and len(profile['leaf'][kind])==1,'Unsupported cinematic codec control')
                     control=next(iter(profile['leaf'][kind]))
                     if palette:
                         fields(leaf,'kind selector samples times')
-                        require(kind==25 and type(leaf['selector']) is int and leaf['selector']==ordinal,
-                                'Cinematic hand selectors must be ordered zero and one')
+                        selector=integer(leaf['selector'],0,1)
+                        require(kind==25 and selector>previous_selector and (authored or selector==ordinal),
+                                'Cinematic palette selectors must be unique and ordered')
+                        previous_selector=selector
                         samples=[integer(v,0,255) for v in array(leaf['samples'],1,4096)]
-                        times(leaf['times'],len(samples),transitions=False);hands.require_samples(ordinal,tuple(samples))
+                        times(leaf['times'],len(samples),transitions=False)
+                        for context in ([face for _,face in actors] if suffix=='_f.o' else [hands]):
+                            context.require_samples(selector,tuple(samples))
+                        needs[suffix][selector]=max(samples)+1
                         require(len(profile['padding'])==1,'Ambiguous cinematic palette padding')
                         emitted.append(writer.leaf(leaf,control,next(iter(profile['padding']))));continue
+                    if authored and role=='rotation' and kind==13:
+                        writes=validate_timed_rotation(leaf,1 if camera else bone_count)
+                        leaf['coefficients']=[list(map(f32,row)) for row in leaf['coefficients']]
+                        require(not occupied&writes,'Overlapping cinematic destinations')
+                        occupied.update(writes)
+                        emitted.append(writer.leaf(leaf,control))
+                        continue
                     require(kind in ((18,) if role=='rotation' else (20,21)), 'Cinematic codec differs from output role')
                     validate_numeric(leaf,64 if camera else 12*bone_count)
+                    if authored and kind in (20,21):
+                        for row in leaf['coefficients']:
+                            for field in ('base','extent'):
+                                row[field]=list(map(f32,row[field]))
+                        leaf['static']=[list(map(f32,row)) for row in leaf['static']]
                     destinations=leaf['destinations']+leaf['constant_destinations']
                     if role=='rotation':
                         require(all(d<(1 if camera else bone_count) for d in destinations),'Cinematic bone exceeds output')
                         writes={12*d+j for d in destinations for j in range(4,8)}
                     else:
                         allowed=({0,2,8,9,10} if 'EYE' in suffix else {8,9,10}) if kind==21 else ({0,8} if camera else {8})
-                        require(set(destinations)<=allowed,'Cinematic vector/scalar escapes its semantic output')
+                        positions={8,9,10} if kind==21 else {8}
+                        require(all(d%12 in positions for d in destinations) if authored and not camera
+                                else set(destinations)<=allowed,
+                                'Cinematic vector/scalar escapes its semantic output')
                         require(tuple(leaf['unused_header']) in self.headers.get((suffix,role,kind),set()),
                                 'Unsupported cinematic vector header profile')
                         writes={d+j for d in destinations for j in range(3 if kind==20 else 1)}
@@ -198,6 +267,15 @@ class CinematicGraphs:
             require(actual==member,'Fresh cinematic graph differs from authored values')
             layout=CurveLayouts(AnimationIndex(AnimationEnvelope(*parts)))
             for record,info in layout.records.items():
+                if info['kind']==13:
+                    curve=TimedQuaternionCurve(layout,record)
+                    poses=(tuple(pose[i:i+4] for i in range(0,len(pose),4))
+                           for pose in curve.scalar.poses())
+                    for pose in poses:
+                        require(all(.98<=sum(v*v for v in q)<=1.02 for q in pose),
+                                'Decoded timed cinematic quaternion has invalid norm')
+                        checks+=1
+                    continue
                 if info['kind'] not in (18,20,21):continue
                 curve=(QuaternionCurve if info['kind']==18 else VectorCurve)(layout,record)
                 for key in range(info['keys']):
@@ -217,8 +295,28 @@ class CinematicGraphs:
             payloads.extend(data)
         header.extend(bytes(offset-len(header)));header.extend(payloads)
         struct.pack_into('<I',header,4,len(header));result=bytes(header);Archive(result)
-        hand_leaves=value['members']['_h.o']['pose']['children']
-        return result,{'schema':FORMAT,'sha256':hashlib.sha256(result).hexdigest(),
-                       'members':len(outputs),'decoded_key_checks':checks,'native_admission':False,
-                       'full_graph':True,'rig_sha256':rig_sha256,'bone_count':bone_count,
-                       'hand_frames':[max(leaf['samples'])+1 for leaf in hand_leaves] if hand_leaves else [0,0]}
+        receipt={'schema':value['format'],'sha256':hashlib.sha256(result).hexdigest(),
+                 'members':len(outputs),'decoded_key_checks':checks,'native_admission':False,
+                 'full_graph':True,'rig_sha256':rig_sha256,'bone_count':bone_count,
+                 'hand_frames':needs['_h.o']}
+        if authored:
+            receipt.update(caf_profile=AUTHORED_CAF if created else AUTHORED_STANDALONE,
+                           rig_sha256=rig_hashes[0],rig_sha256s=rig_hashes,face_frames=needs['_f.o'])
+        return result,receipt
+
+
+def validate_timed_rotation(leaf,bone_count):
+    fields(leaf,'kind destinations times bits coefficients deltas')
+    destinations=array(leaf['destinations'],1,bone_count)
+    require(all(integer(d,4,12*bone_count-8)%12==4 for d in destinations)
+            and len(set(destinations))==len(destinations),'Timed rotation must address unique joint quaternions')
+    size=4*len(destinations)
+    bits=leaf['bits']
+    require(type(bits) is int and (bits in (8,16) or bits==4 and size==4),
+            'Unsupported timed cinematic quaternion delta width')
+    for row in array(leaf['coefficients'],size,size):
+        floats(row,3)
+    keys=len(array(leaf['deltas'],1,4095))
+    times(leaf['times'],keys)
+    matrix(leaf['deltas'],keys,size,(1<<bits)-1)
+    return {d+i for d in destinations for i in range(4)}

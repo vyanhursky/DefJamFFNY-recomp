@@ -19,8 +19,8 @@
 enum { E3_HERO_CORE = 141, E3_HERO_AUDIO_TEMPLATE = 100 };
 #define MAX_CORES 16384u
 #define MAX_MOTION (64u * 1024u * 1024u)
-#define MAX_BINDINGS (56u + 296u * (MAX_CORES - ORIGINAL_CORES))
-typedef struct MotionCore { uint32_t parameters, actions, bank; uint64_t pending[3]; } MotionCore;
+#define MAX_BINDINGS (56u + 304u * (MAX_CORES - ORIGINAL_CORES))
+typedef struct MotionCore { uint32_t parameters, actions, bank, audio_bank; uint64_t pending[3]; } MotionCore;
 static MotionCore s_cores[MAX_CORES - ORIGINAL_CORES];
 static uint32_t s_count, s_size, s_source, s_generation;
 static uint8_t s_digest[32];
@@ -107,6 +107,32 @@ static int selected_pair(const uint8_t *pair, const uint8_t *original, const uin
     }
     return 1;
 }
+static int has_digest(const uint8_t *data, size_t length, const char *expected) {
+    uint8_t digest[32]; char text[65];
+    sha256(data, length, digest);
+    hex(digest, text);
+    return !strcmp(text, expected);
+}
+
+/* FMC5 admits the reviewed portable DMX core and the two appended row sets.
+ * Normalize four separately proved finisher choices before comparing the core. */
+enum { PORTABLE_FIRST_MOVE = 826, PORTABLE_MOVES = 11,
+       PORTABLE_FIRST_PARAMETER = 2088, PORTABLE_PARAMETERS = 5 };
+static int portable_pair(const uint8_t *pair, const uint8_t *row) {
+    if (word(row + 12) != 8 || word(row + 16)) return 0;
+    for (unsigned action = 0; action < 130; ++action)
+        if (half(row + 20 + action * 2) != 65535) return 0;
+    uint8_t canonical[860];
+    memcpy(canonical, pair, sizeof canonical);
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t choice = word(row + 280 + i * 4);
+        if (choice == UINT32_MAX) choice = 0;
+        if (choice >= 82 || pair[64+i] != choice) return 0;
+        canonical[64+i] = 0;
+    }
+    return has_digest(canonical, sizeof canonical,
+        "15304e37a5214537fe1d9cf525a8d178ec3c57f6e7e94d5d2bfe50e4b0d89600");
+}
 static int shared_table(const uint8_t *p, uint32_t size, unsigned kind) {
     if (kind == 0) {
         if (size < 12) return 0;
@@ -175,6 +201,8 @@ int defjam_fighter_motion_start(void) {
         if (!memcmp(table, "FMC1", 4) && word(table + 4) == 1) stride = 16;
         if (!memcmp(table, "FMC2", 4) && word(table + 4) == 2) stride = 280;
         if (!memcmp(table, "FMC3", 4) && word(table + 4) == 3) stride = 296;
+        if (!memcmp(table, "FMC4", 4) && word(table + 4) == 4) stride = 300;
+        if (!memcmp(table, "FMC5", 4) && word(table + 4) == 5) stride = 304;
     }
     int valid = table && data && size >= 56
         && stride
@@ -186,15 +214,31 @@ int defjam_fighter_motion_start(void) {
     sha256(data, bytes, digest); hex(digest, encoded);
     valid = !memcmp(digest, table + 24, 32) && !strcmp(encoded, hash);
     /* Establish every native chunk before publishing any sidecar entry. */
-    uint32_t cursor = 0, original[ORIGINAL_CORES], moves = 0, parameters = 0;
+    uint32_t cursor = 0, original[ORIGINAL_CORES], moves = 0, parameters = 0, portable_count = 0;
     static const char *tags[6] = {"WAZA", "FZUI", "NAME", "WAZA", "FZUI", "NAME"};
     for (unsigned i = 0; valid && i < 6; ++i) {
         if (cursor > bytes || bytes - cursor < 8 || memcmp(data + cursor, tags[i], 4)
             || word(data + cursor + 4) > bytes - cursor - 8) { valid = 0; break; }
         uint32_t length = word(data + cursor + 4);
         if (!shared_table(data + cursor + 8, length, i % 3)) { valid = 0; break; }
-        if (i == 0) moves = word(data + cursor + 12);
-        if (i == 1) parameters = word(data + cursor + 12);
+        if (i == 0) {
+            moves = word(data + cursor + 12);
+            if (stride == 304) {
+                const uint8_t *rows = data + cursor + 20 + 4 * word(data + cursor + 16);
+                valid = moves == PORTABLE_FIRST_MOVE + PORTABLE_MOVES &&
+                    has_digest(rows + PORTABLE_FIRST_MOVE * 32, PORTABLE_MOVES * 32,
+                        "0dbcb7d9a5f79bfce3203f2fb44632e0d137b18d53ac24ad399c6b246b6e89cd");
+            }
+        }
+        if (i == 1) {
+            parameters = word(data + cursor + 12);
+            if (stride == 304) {
+                const uint8_t *rows = data + cursor + 16;
+                valid = parameters == PORTABLE_FIRST_PARAMETER + PORTABLE_PARAMETERS &&
+                    has_digest(rows + PORTABLE_FIRST_PARAMETER * 39, PORTABLE_PARAMETERS * 39,
+                        "6ccb02ff7b4954734517d9a66a8497b3f5b5078131c47f4e0d3f54a6af6f3ec7");
+            }
+        }
         cursor += 8 + length;
     }
     uint32_t count = word(table + 12);
@@ -206,27 +250,38 @@ int defjam_fighter_motion_start(void) {
         else {
             const uint8_t *row = table + 56 + (i - ORIGINAL_CORES) * stride;
             uint32_t bank = word(row + 12);
+            uint32_t audio_bank = stride >= 300 ? word(row + 296) : 0;
+            uint32_t owned_portable = stride == 304 ? word(row + 300) : 0;
             if (word(row) != i || word(row + 4) != cursor + 8 || word(row + 8) != cursor + 80
-                || bank < 3 || bank > ORIGINAL_CORES) {
+                || bank < 3 || bank > ORIGINAL_CORES || audio_bank > 86 || owned_portable > 1) {
                 valid = 0; break;
             }
-            if (stride == 16 ? memcmp(data + cursor, data + original[bank - 1], 860)
-                : !selected_pair(data + cursor, data + original[bank - 1], row + 16, moves, parameters,
-                                 stride == 296 ? row + 280 : NULL)) {
+            const uint8_t *pair = data + cursor;
+            if (owned_portable) {
+                if (audio_bank || !portable_pair(pair, row)) { valid = 0; break; }
+                ++portable_count;
+            } else if (stride == 16 ? memcmp(pair, data + original[bank - 1], 860)
+                : !selected_pair(pair, data + original[bank - 1], row + 16, moves, parameters,
+                                 stride >= 296 ? row + 280 : NULL)) {
                 valid = 0; break;
             }
             MotionCore *core = &s_cores[i - ORIGINAL_CORES];
-            *core = (MotionCore){cursor + 8, cursor + 80, bank, {0, 0, 0}};
-            if (stride >= 280) for (unsigned action = 0; action < 130; ++action)
-                if (half(row + 20 + action * 2) != 65535) core->pending[action / 64] |= 1ull << (action % 64);
+            *core = (MotionCore){cursor + 8, cursor + 80, bank, audio_bank ? audio_bank : bank, {0, 0, 0}};
+            if (stride >= 280) for (unsigned action = 0; action < 130; ++action) {
+                uint32_t move = half(pair + 80 + action * 6);
+                if (half(row + 20 + action * 2) != 65535 ||
+                    (owned_portable && move != 65535 && (move & 4095) >= PORTABLE_FIRST_MOVE))
+                    core->pending[action / 64] |= 1ull << (action % 64);
+            }
         }
         cursor += 860;
     }
-    valid = valid && cursor == bytes;
+    valid = valid && cursor == bytes && (stride != 304 || portable_count);
     if (valid) {
         s_count = count; s_size = (uint32_t)bytes;
         memcpy(s_digest, digest, 32); strcpy(s_path, path);
         fprintf(stderr, "[FIGHTERS] validated %u owned motion cores\n", count);
+        if (portable_count) fprintf(stderr, "[FIGHTERS] verified %u portable Workshop cores\n", portable_count);
     }
     free(table); free(data); return valid;
 }
@@ -245,7 +300,7 @@ void defjam_fighter_motion_ai_profiles(uint32_t output, uint32_t input) {
         uint32_t identity = MEM32(input + 0x200 + slot * 4);
         if ((int32_t)core < 0 || core < ORIGINAL_CORES || (identity && identity != core + 1)) continue;
         if (core - ORIGINAL_CORES >= s_count) motion_stop("unknown AI template core");
-        uint32_t donor = s_cores[core - ORIGINAL_CORES].bank;
+        uint32_t donor = s_cores[core - ORIGINAL_CORES].audio_bank;
         char name[32] = {0};
         if (donor > 86) donor = 1;  /* Created-fighter style templates have no individual AI file. */
         snprintf(name, sizeof name, "char%04u", donor);
@@ -281,7 +336,7 @@ int defjam_fighter_motion_audio(uint32_t input) {
         uint32_t audio = index;
         if (s_count && index != UINT32_MAX && index > ORIGINAL_CORES) {
             if (index - ORIGINAL_CORES - 1 >= s_count) motion_stop("unknown audio template core");
-            audio = s_cores[index - ORIGINAL_CORES - 1].bank;
+            audio = s_cores[index - ORIGINAL_CORES - 1].audio_bank;
         }
         /* The E3 Hero uses the last created-fighter motion core. Native
          * non-profile audio indexes a separate 104-row table, whose Hero

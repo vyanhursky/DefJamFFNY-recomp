@@ -430,6 +430,17 @@ static uint32_t construct_caf(uint32_t service,uint32_t participant,const uint8_
     if(!MEM8(context+1)||!MEM32(context+8)) stop("native CAF construction did not complete");
     return context;
 }
+
+static uint32_t build_match_visual(uint32_t service, uint32_t participant, const uint8_t *row) {
+    uint32_t context = construct_caf(service, participant, row, prepare_profile(row));
+    uint32_t visual = MEM32(context + 8) + 0x8b0;
+    uint32_t selection = word(row + CAF_ROW_SELECTION), outfit = row_outfit(row);
+    defjam_caf_faces_apply(visual, participant, selection, outfit, row);
+    face_trace(visual, participant);
+    apply_atlases(visual, extra_row(selection, outfit));
+    defjam_caf_hd_apply(visual, selection, outfit);
+    return context;
+}
 /* The adapter cannot take over this slot. The profile still says what its career moveset is, so hand the
  * participant that core: native CAF handling then plays it exactly as an unedited save would, instead of
  * the game stopping. Only a profile with no readable career has nothing to fall back on. */
@@ -505,11 +516,7 @@ void defjam_fighter_caf_participant(uint32_t service,uint32_t participant,uint32
     }
     if(recipe_row(selection,1) && (participant>=4 || s_menu_selection[participant]!=selection))
         fprintf(stderr,"[FIGHTERS] CAF outfit not confirmed participant=%u logical=%u; using the default outfit\n",participant,selection);
-    uint32_t context=construct_caf(service,participant,row,prepare_profile(row));
-    defjam_caf_faces_apply(MEM32(context+8)+0x8B0,participant,selection,outfit,row);
-    face_trace(MEM32(context+8)+0x8B0,participant);
-    apply_atlases(MEM32(context+8)+0x8B0,extra_row(selection,outfit));
-    defjam_caf_hd_apply(MEM32(context+8)+0x8B0,selection,outfit);
+    uint32_t context=build_match_visual(service,participant,row);
     uint32_t old_manager=MEM32(service+4),old_mode=MEM32(service+0x344);
     MEM32(service+4)=s_profile_workspace;MEM32(service+0x344)=0;MEM32(s_profile_workspace+0x5ac7c)=0;
     uint32_t stats_args[]={participant};guest_call(sub_0001EE80,service,1,stats_args);
@@ -532,6 +539,22 @@ int defjam_fighter_caf_context(uint32_t service,uint32_t participant,uint32_t *o
     if(context!=MEM32(service+0x1a9c)+participant*0x1c || !MEM8(context) || !MEM8(context+1) || !MEM32(context+8))
         stop("CAF participant context is no longer valid");
     *output=context;return 1;
+}
+
+int defjam_fighter_caf_model_context(uint32_t service, uint32_t participant, uint32_t *output) {
+    if (service == s_service && participant < 4 && !s_story_profiles[participant] && s_recipes[participant]) {
+        uint32_t context = s_contexts[participant];
+        uint32_t contexts = MEM32(service + 0x1a9c);
+        /* Front-end teardown can destroy the first native CAF after match setup.
+         * At the match loader's lookup, rebuild only a fully released slot still
+         * owned by this service. The saved recipe carries the confirmed outfit. */
+        if (context && contexts && context == contexts + participant * 0x1c &&
+            !MEM8(context) && !MEM8(context + 1) && !MEM32(context + 8)) {
+            build_match_visual(service, participant, s_recipes[participant]);
+            fprintf(stderr, "[FIGHTERS] CAF rebuilt after native teardown participant=%u\n", participant);
+        }
+    }
+    return defjam_fighter_caf_context(service, participant, output);
 }
 
 /* The original match loader initializes the same native visual again, then

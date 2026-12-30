@@ -39,6 +39,7 @@
 #include "nv2a_pgraph_d3d11.h"
 #include "texture_pack.h"            /* texture_pack_stats: the HD pack's resident bytes for frames.csv */
 #include "pc_settings.h"
+#include "pc_settings_catalog.h"
 #include "pc_startup_trace.h"
 #include "pc_startup_progress.h"
 #include "pc_input.h"
@@ -47,6 +48,8 @@
 #include "recorder.h"
 #include "d3d8_readback.h"
 #include "save_activity.h"
+#include "d3d8_present.h"
+#include "kernel/xbox_memory_layout.h"
 #if defined(_WIN32)
 #include <d3d11.h>
 #include <dxgi.h>
@@ -67,9 +70,85 @@ void d3d11_translator_pump(void);
 void d3d11_translator_report(void);
 
 #if defined(_WIN32)
-
 static HWND  s_window;
+#else
+int host_posix_window_minimized(void);
+#endif
+static int s_native_fps;
+static int s_native_fps_all_screens;
+static volatile LONG s_startup_movies_finished;
 
+static void configure_native_fps(void)
+{
+    const int saved_limits[] = { 0, 90, 120, -1 };
+    const char *value = getenv("RECOMP_GAME_FPS");
+    int saved = pc_display("frame_rate", PC_FRAME_RATE_60);
+    s_native_fps_all_screens = value && *value;
+    if (!s_native_fps_all_screens && saved > PC_FRAME_RATE_60 && saved <= PC_FRAME_RATE_UNCAPPED) {
+        s_native_fps_all_screens = 1;
+        s_native_fps = saved_limits[saved];
+    } else if (!s_native_fps_all_screens) {
+        value = getenv("RECOMP_BATTLE_FPS");
+    }
+    if (value && *value && strcmp(value, "0") && strcmp(value, "60")) {
+        if (!strcmp(value, "uncapped")) {
+            s_native_fps = -1;
+        } else {
+            char *end;
+            long hz = strtol(value, &end, 10);
+            if (*end || hz < 61 || hz > 120) {
+                fprintf(stderr, "[NATIVE-FPS] %s expects uncapped or a rate from 60 to 120\n",
+                        s_native_fps_all_screens ? "RECOMP_GAME_FPS" : "RECOMP_BATTLE_FPS");
+                return;
+            }
+            s_native_fps = (int)hz;
+        }
+    }
+#if defined(_WIN32)
+    if (s_native_fps)
+        d3d8_present_request_vrr();
+#endif
+}
+
+void d3d11_translator_startup_movies_finished(void)
+{
+    InterlockedExchange(&s_startup_movies_finished, 1);
+}
+
+static void set_native_fps_active(int active)
+{
+    static int current;
+#if defined(_WIN32)
+    int minimized = IsIconic(s_window);
+#else
+    int minimized = host_posix_window_minimized();
+#endif
+    int target = active && !minimized ? s_native_fps : 0;
+    const char *tag = s_native_fps_all_screens ? "GAME-FPS" : "BATTLE-FPS";
+    if (target == current)
+        return;
+    current = target;
+    d3d8_present_set_high_refresh(target != 0);
+    xbox_Nv2aSetHostFrameLimit(target);
+    if (target < 0)
+        fprintf(stderr, "[%s] uncapped native rendering\n", tag);
+    else if (target)
+        fprintf(stderr, "[%s] native render limit %d fps\n", tag, target);
+    else
+        fprintf(stderr, "[%s] restored normal frame pacing\n", tag);
+}
+
+int d3d11_translator_battle_fps_enabled(void)
+{
+    return s_native_fps && !s_native_fps_all_screens;
+}
+
+void d3d11_translator_set_live_battle(int live)
+{
+    set_native_fps_active(live && s_ready);
+}
+
+#if defined(_WIN32)
 /* Borderless full screen: the window loses its frame and covers the monitor
  * it is on. No display-mode change, so Alt-Tab is instant and the swap chain
  * simply follows the window's new size (the toolkit's d3d8_present.c).
@@ -408,6 +487,7 @@ int d3d11_translator_init(void)
     if (!getenv("RECOMP_PB_D3D11"))
         return 0;
 
+    configure_native_fps();
 #if defined(_WIN32)
     s_window_ready = CreateEventW(NULL, TRUE, FALSE, NULL);
     {
@@ -650,9 +730,9 @@ static void log_display_pacing(void)
     extern int d3d8_present_sync_interval(void);
     extern int d3d8_present_display_paced(void);
     static unsigned countdown, last_hz = ~0u;
-    static int last_interval = -2, last_fullscreen = -1, last_paced = -1;
+    static int last_interval = -2, last_fullscreen = -1, last_paced = -1, last_native = -1;
     unsigned hz;
-    int interval, paced, vsync;
+    int interval, paced, vsync, native;
 
     if (countdown) {
         countdown--;
@@ -662,19 +742,25 @@ static void log_display_pacing(void)
     hz = window_refresh_hz();
     interval = d3d8_present_sync_interval();
     paced = d3d8_present_display_paced();
+    native = d3d8_present_high_refresh();
     if (recorder_performance_on()) {
         RECT bounds = { 0 };
         if (s_window) GetClientRect(s_window, &bounds);
         recorder_performance_display(hz, s_fullscreen, paced, bounds.right, bounds.bottom);
     }
-    if (hz == last_hz && interval == last_interval && s_fullscreen == last_fullscreen && paced == last_paced)
+    if (hz == last_hz && interval == last_interval && s_fullscreen == last_fullscreen &&
+        paced == last_paced && native == last_native)
         return;
     last_hz = hz;
     last_interval = interval;
     last_fullscreen = s_fullscreen;
     last_paced = paced;
+    last_native = native;
     vsync = pc_display("vsync", 1);
-    if (paced)
+    if (native)
+        fprintf(stderr, "[DISPLAY] refresh %u Hz, %s, native high-refresh presentation (sync interval 0)\n",
+                hz, s_fullscreen ? "full screen" : "windowed");
+    else if (paced)
         fprintf(stderr, "[DISPLAY] refresh %u Hz, %s, vsync on: the display paces frames "
                         "(sync interval %d)\n",
                 hz, s_fullscreen ? "full screen" : "windowed", interval);
@@ -701,6 +787,9 @@ void d3d11_translator_frame_end(void)
 
     if (!s_ready)
         return;
+    if (s_native_fps_all_screens && s_native_fps &&
+        InterlockedCompareExchange(&s_startup_movies_finished, 0, 0))
+        set_native_fps_active(1);
     dev = xbox_GetD3DDevice();
     if (dev) {
         double capture_ms = 0.0, present_at = 0.0;

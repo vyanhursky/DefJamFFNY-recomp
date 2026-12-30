@@ -96,20 +96,26 @@ class MovesetPlan:
         }
 
 
-def compose_selected_cores(templates, resources):
+def compose_selected_cores(templates, resources, *, audio_donors=None):
     """Atomically emit motion cores, their proof table and required MNL aliases.
 
     An integer resource is explicit inheritance. An edited resource supplies
     its verified bank plus action selections. FMC2 records those selections;
     FMC3 additionally proves exactly four optional retail finisher slot choices.
-    the native adapter must independently reconstruct and validate each pair.
+    FMC4 also records a separate retail audio/AI template when needed. The
+    native adapter must independently reconstruct and validate each pair.
     The caller must install the returned aliases in the corresponding bank.
     """
     from fighter_motion_compile import MotionCoreTemplates
     require(type(templates) is MotionCoreTemplates and type(resources) is dict and resources,
             'Selected cores require a verified motion template compiler')
+    audio_donors = {} if audio_donors is None else audio_donors
+    require(type(audio_donors) is dict and audio_donors.keys() <= resources.keys()
+            and all(type(value) is int and 1 <= value <= 86 for value in audio_donors.values()),
+            'Invalid standalone audio donor')
     donors = {}
-    slots = any(type(resource) is dict and 'finisher_slots' in resource for resource in resources.values())
+    portable = any(type(resource) is dict and 'portable' in resource for resource in resources.values())
+    slots = portable or bool(audio_donors) or any(type(resource) is dict and 'finisher_slots' in resource for resource in resources.values())
     for identifier, resource in resources.items():
         if type(resource) is int:
             donors[identifier] = resource
@@ -117,6 +123,7 @@ def compose_selected_cores(templates, resources):
             require(type(resource) is dict and set(resource) in (
                 {'donor', 'envelope', 'bank_sha256', 'selections'},
                 {'donor', 'finisher_slots'},
+                {'donor', 'portable', 'finisher_slots'},
                 {'donor', 'envelope', 'bank_sha256', 'selections', 'finisher_slots'}),
                 'Invalid selected-core resource')
             donors[identifier] = resource['donor']
@@ -134,6 +141,13 @@ def compose_selected_cores(templates, resources):
             for target, source in receipt['selections'].items():
                 selected[target] = source
             plans[identifier] = receipt
+        owns_portable = type(resource) is dict and 'portable' in resource
+        if owns_portable:
+            from fighter_portable_moves import PortableMoves
+            require(type(resource['portable']) is PortableMoves, 'Missing reviewed portable recipe')
+            start = binding['parameters_offset'] - 8
+            data[start:start + 860] = resource['portable'].pair
+            report.setdefault('portable', {})[identifier] = len(resource['portable'].source['names'])
         choices = [0xffffffff] * 4
         if type(resource) is dict and 'finisher_slots' in resource:
             edits = resource['finisher_slots']
@@ -152,7 +166,13 @@ def compose_selected_cores(templates, resources):
                 plans[identifier]['pair_sha256'] = hashlib.sha256(data[offset - 8:offset + 852]).hexdigest()
         row = struct.pack('<5I130H', binding['descriptor_index'], binding['parameters_offset'],
                           binding['actions_offset'], binding['inherited_bank_number'], count, *selected)
-        proofs.append(row + struct.pack('<4I', *choices) if slots else row)
+        if slots:
+            row += struct.pack('<4I', *choices)
+        if audio_donors or portable:
+            row += struct.pack('<I', audio_donors.get(identifier, 0))
+        if portable:
+            row += struct.pack('<I', int(owns_portable))
+        proofs.append(row)
     data = bytes(data)
     report.update(schema='fighter-motion-core-selections-1',
                   behavior_policy='verified-same-bank-action-selections',
@@ -160,6 +180,9 @@ def compose_selected_cores(templates, resources):
     if slots:
         report.update(schema='fighter-motion-core-selections-2',
                       behavior_policy='verified-action-and-finisher-slot-selections')
-    table = ((b'FMC3' if slots else b'FMC2') + struct.pack('<5I', 3 if slots else 2, report['original_core_count'], len(proofs), len(data), 0)
+    version = 5 if portable else 4 if audio_donors else 3 if slots else 2
+    if audio_donors:
+        report['audio_donors'] = dict(sorted(audio_donors.items()))
+    table = ((b'FMC%d' % version) + struct.pack('<5I', version, report['original_core_count'], len(proofs), len(data), 0)
              + hashlib.sha256(data).digest() + b''.join(proofs))
     return data, report, table

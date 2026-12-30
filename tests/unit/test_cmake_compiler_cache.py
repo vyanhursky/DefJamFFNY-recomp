@@ -14,12 +14,18 @@ def target_definitions():
     return re.findall(r'target_compile_definitions\(.*?\)', CMAKE, flags=re.DOTALL)
 
 
-def test_no_target_wide_definition_names_the_source_folder():
+def test_no_target_wide_definition_names_the_attempt_folder():
     offenders = [block for block in target_definitions()
-                 if 'CMAKE_CURRENT_SOURCE_DIR' in block or 'CMAKE_SOURCE_DIR' in block]
+                 if any(name in block for name in ('CMAKE_CURRENT_SOURCE_DIR', 'CMAKE_SOURCE_DIR',
+                                                   'Vulkan_LIBRARY'))]
     assert not offenders
 
 
 def test_the_mods_source_folder_is_defined_on_the_file_that_reads_it():
     assert re.search(r'set_property\(SOURCE src/hooks/pc_mods\.cpp APPEND PROPERTY COMPILE_DEFINITIONS\s+'
                      r'DEFJAM_MOD_SOURCE_DIR=', CMAKE)
+
+
+def test_the_macos_vulkan_path_is_defined_on_the_sdl_host_file():
+    assert re.search(r'set_property\(SOURCE src/host_posix\.c APPEND PROPERTY COMPILE_DEFINITIONS\s+'
+                     r'DEFJAM_VULKAN_LIBRARY=', CMAKE)

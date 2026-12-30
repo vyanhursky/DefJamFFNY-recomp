@@ -60,10 +60,11 @@ UiHomeResult ui_launcher_home(float width, float height, const char *focus)
 #else
     ImGui::TextDisabled("Game v%s", DEFJAM_VERSION);
 #endif
-    if (pcui::mod_recovery_needed())
-        ImGui::TextWrapped("Play is unavailable until an interrupted mod installation is recovered. Open Mods to fix it.");
+    if (pcui::mod_busy() || pcui::mod_external_busy())
+        ImGui::TextWrapped("Finishing a mod operation. Play will be available when it finishes.");
+    else if (pcui::mod_recovery_needed())
+        ImGui::TextWrapped("Play is unavailable until the interrupted mod operation is recovered. Open Mods to fix it.");
     else if (pcui::save_import_busy()) ImGui::TextWrapped("Finishing save import. Play will be available when it finishes.");
-    else if (pcui::mod_busy()) ImGui::TextWrapped("Finishing a mod operation. Play will be available when it finishes.");
     {
         std::string stopped = last_error();
         if (!stopped.empty()) {

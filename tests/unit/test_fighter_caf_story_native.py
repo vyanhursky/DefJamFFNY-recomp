@@ -42,7 +42,7 @@ void sub_0001E410_gen(void) {
 static const uint32_t test_context=0xb001c;
 static const uint32_t test_arena=0x500000, test_marker=0x12345678;
 static unsigned detached, restored;
-static void stop(const char *message) { fprintf(stderr,"%s\n",message); abort(); }
+static void stop(const char *message) { fprintf(stderr,"%s\n",message); exit(1); }
 void sub_00063770(void) { abort(); }
 void sub_00063720(void) { g_eax=0x7000;g_esp+=4; }
 void sub_00062850(void) {
@@ -72,6 +72,52 @@ void sub_00097D90(void) {
  ++restored;g_esp+=4;
 }
 @CONSTRUCT@
+static unsigned rebuilt, appearance_edits;
+static uint32_t prepare_profile(const uint8_t *row) {
+ assert(row==s_recipes[1]);++rebuilt;return test_manager;
+}
+static void defjam_caf_faces_apply(uint32_t visual,uint32_t participant,uint32_t selection,uint32_t outfit,const uint8_t *row) {
+ assert(visual==0x98b0 && participant==1 && selection==101 && outfit==2 && row==s_recipes[1]);
+ ++appearance_edits;
+}
+static void face_trace(uint32_t visual,uint32_t participant) {assert(visual==0x98b0 && participant==1);}
+static const uint8_t *extra_row(uint32_t selection,uint32_t outfit) {
+ assert(selection==101 && outfit==2);return s_recipes[1];
+}
+static void apply_atlases(uint32_t visual,const uint8_t *extra) {
+ assert(visual==0x98b0 && extra==s_recipes[1]);++appearance_edits;
+}
+static void defjam_caf_hd_apply(uint32_t visual,uint32_t selection,uint32_t outfit) {
+ assert(visual==0x98b0 && selection==101 && outfit==2);++appearance_edits;
+}
+@RECOVERY@
+
+static void standalone_recovery(const char *mode) {
+ uint8_t recipe[CAF_ROW_STRIDE]={0};
+ recipe[CAF_ROW_SELECTION]=101;recipe[CAF_ROW_OUTFIT]=2;
+ s_service=test_service;MEM32(test_service+0x1a9c)=0xb0000;MEM32(0xafffc)=4;
+ g_esp=0xB00000;g_eax=123;g_ecx=456;
+ assert(construct_caf(test_service,1,recipe,test_manager)==test_context);
+ if(strcmp(mode,"recover-live")) {
+  /* The native destructor frees the visual and clears these ownership fields. */
+  MEM8(test_context)=MEM8(test_context+1)=0;MEM32(test_context+8)=0;
+ }
+ uint32_t output=0;
+ if(!strcmp(mode,"recover-partial")) MEM8(test_context)=1;
+ if(!strcmp(mode,"recover-owner")) MEM32(test_service+0x1a9c)=0xc0000;
+ if(!strcmp(mode,"recover-outside-loader")) defjam_fighter_caf_context(test_service,1,&output);
+ if(!strcmp(mode,"recover-story")) {
+  s_story_profiles[1]=test_manager;
+  assert(!defjam_fighter_caf_model_context(test_service,1,&output) && !output && !rebuilt);
+  return;
+ }
+ assert(defjam_fighter_caf_model_context(test_service,1,&output) && output==test_context);
+ assert(defjam_fighter_caf_model_context(test_service,1,&output) && output==test_context);
+ unsigned expected=(!strcmp(mode,"recover-cleared"))?1u:0u;
+ assert(rebuilt==expected && appearance_edits==3*expected);
+ assert(s_recipes[1]==recipe && g_esp==0xB00000 && g_eax==123 && g_ecx==456);
+}
+
 static void standalone_match(int with_preview) {
  uint8_t recipe[CAF_ROW_STRIDE]={0};
  MEM32(test_service+0x1A9C)=0xb0000;
@@ -89,6 +135,7 @@ static void standalone_match(int with_preview) {
 
 int main(int argc,char **argv) {
  assert(argc==2);const char *mode=argv[1];uint32_t profile=test_manager+0x177c;
+ if(!strncmp(mode,"recover-",8)) {standalone_recovery(mode);return 0;}
  if(!strcmp(mode,"active-preview") || !strcmp(mode,"no-preview")) {
   standalone_match(!strcmp(mode,"active-preview"));
   return 0;
@@ -163,8 +210,11 @@ def tool(tmp_path_factory):
     driver = folder / 'driver.c'
     story = '\n'.join(definition(source, name) for name in
                       ('story_fallback', 'defjam_fighter_caf_story', 'defjam_fighter_caf_story_hero_swapped'))
+    recovery = '\n'.join(definition(source, name) for name in
+                         ('word', 'row_outfit', 'build_match_visual', 'defjam_fighter_caf_context', 'defjam_fighter_caf_model_context'))
     driver.write_text(DRIVER.replace('@STORY@', story)
-                      .replace('@CONSTRUCT@', definition(source, 'construct_caf')))
+                      .replace('@CONSTRUCT@', definition(source, 'construct_caf'))
+                      .replace('@RECOVERY@', recovery))
     exe = folder / ('story.exe' if os.name == 'nt' else 'story')
     command = ([cc, '/nologo', '/W4', '/WX', '/D_CRT_SECURE_NO_WARNINGS', '/I'+str(folder), '/I'+str(ROOT/'src'), str(driver), '/Fe:'+str(exe)]
         if os.name == 'nt' else [cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(folder), '-I', str(ROOT/'src'), str(driver), '-o', str(exe)])
@@ -187,3 +237,12 @@ def test_story_profile_context_bounds_and_preservation(tool,mode):
 def test_standalone_match_caf_uses_normal_allocators(tool, mode):
     result = subprocess.run([tool, mode], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize('outcome', ['cleared', 'live', 'story', 'partial', 'owner', 'outside-loader'])
+def test_match_loader_restores_only_a_released_standalone_caf(tool, outcome):
+    result = subprocess.run([tool, f'recover-{outcome}'], capture_output=True, text=True)
+    if outcome in ('partial', 'owner', 'outside-loader'):
+        assert result.returncode == 1 and 'CAF participant context is no longer valid' in result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr

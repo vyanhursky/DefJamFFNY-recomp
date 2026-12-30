@@ -2,7 +2,7 @@
 
 Bank numbers and core identities are separate namespaces. A compiled bank keeps
 its donor's motion-name ordinals so inherited action/event timing remains valid.
-The typed quaternion compiler is the only authored payload path in this profile.
+Typed quaternion edits and reviewed portable banks share the same allocation path.
 """
 import hashlib
 import re
@@ -27,47 +27,59 @@ class AnimationArchive:
             if match:
                 self.occupied.add(int(match[1]))
 
-    def compose(self, resources):
-        require(type(resources) is dict and 0 < len(resources) <= 4096,
+    def compose(self, resources, *, reviewed_banks=None):
+        reviewed_banks = {} if reviewed_banks is None else reviewed_banks
+        require(type(resources) is dict and type(reviewed_banks) is dict
+                and not resources.keys() & reviewed_banks.keys()
+                and 0 < len(resources) + len(reviewed_banks) <= 4096,
                 'Animation library exceeds its resource budget')
-        for identifier in resources:
+        for identifier in resources.keys() | reviewed_banks.keys():
             key(identifier)
         additions, bindings, next_id = {}, {}, 1000
         used = len(self.archive.data)
-        for identifier, resource in sorted(resources.items()):
-            require(type(resource) is dict and set(resource) in (
-                {'template_bank', 'rig_sha256', 'bone_count', 'replacements'},
-                {'template_bank', 'rig_sha256', 'bone_count', 'replacements', 'moveset'}),
-                'Animation resource requires a template, verified rig and typed tracks')
-            donor = resource['template_bank']
-            require(type(donor) is int and 0 < donor < 1000, 'Invalid inherited participant bank')
-            envelope = AnimationEnvelope(*(unpack(self.archive.read(f'wres{donor:03d}.' + suffix))
-                                           for suffix in ('ord', 'orl', 'mnl')))
-            compiler = AnimationTemplate(envelope, hashlib.sha256(envelope.model.data).hexdigest(),
-                                         resource['rig_sha256'], resource['bone_count'])
-            names = unpack(self.archive.read(f'wres{donor:03d}.mnl'))
+        for identifier in sorted(resources.keys() | reviewed_banks.keys()):
             selection = None
-            if 'moveset' in resource:
-                from fighter_moveset import MovesetPlan
-                request = resource['moveset']
-                require(type(request) is dict and set(request) == {'plan', 'selections'}
-                        and type(request['plan']) is MovesetPlan, 'Animation needs a typed moveset plan')
-                plan = request['plan']
-                require(plan.core + 1 == donor and plan.bank.envelope.model.data == envelope.model.data
-                        and plan.bank.envelope.tokens == envelope.tokens,
-                        'Moveset and animation resource templates differ')
-                _, names, selection = plan.compose(request['selections'])
-            if resource['replacements']:
-                compiled, receipt = compiler.compose(resource['replacements'])
+            if identifier in reviewed_banks:
+                compiled, donor = reviewed_banks[identifier]
+                require(type(compiled) is AnimationEnvelope and compiled.tokens,
+                        'Reviewed animation bank is incomplete')
+                names = struct.pack('<2I', len(compiled.tokens), 0) + ('.'.join(compiled.tokens)+'.').encode('ascii')
+                receipt = {'schema': 'fighter-workshop-portable-bank-1',
+                           'sha256': hashlib.sha256(compiled.model.data).hexdigest()}
             else:
-                require(type(resource['replacements']) is dict and selection is not None,
-                        'Animation requires authored tracks or a typed moveset selection')
-                compiled = envelope
-                receipt = {'schema': 'fighter-animation-template-1',
-                           'source_sha256': hashlib.sha256(envelope.model.data).hexdigest(),
-                           'sha256': hashlib.sha256(envelope.model.data).hexdigest(),
-                           'bindings': {}, 'motion_names_preserved': False,
-                           'inherited_timing_preserved': True, 'runtime_ready': False}
+                resource = resources[identifier]
+                require(type(resource) is dict and set(resource) in (
+                    {'template_bank', 'rig_sha256', 'bone_count', 'replacements'},
+                    {'template_bank', 'rig_sha256', 'bone_count', 'replacements', 'moveset'}),
+                    'Animation resource requires a template, verified rig and typed tracks')
+                donor = resource['template_bank']
+                require(type(donor) is int and 0 < donor < 1000, 'Invalid inherited participant bank')
+                envelope = AnimationEnvelope(*(unpack(self.archive.read(f'wres{donor:03d}.' + suffix))
+                                               for suffix in ('ord', 'orl', 'mnl')))
+                compiler = AnimationTemplate(envelope, hashlib.sha256(envelope.model.data).hexdigest(),
+                                             resource['rig_sha256'], resource['bone_count'])
+                names = unpack(self.archive.read(f'wres{donor:03d}.mnl'))
+                if 'moveset' in resource:
+                    from fighter_moveset import MovesetPlan
+                    request = resource['moveset']
+                    require(type(request) is dict and set(request) == {'plan', 'selections'}
+                            and type(request['plan']) is MovesetPlan, 'Animation needs a typed moveset plan')
+                    plan = request['plan']
+                    require(plan.core + 1 == donor and plan.bank.envelope.model.data == envelope.model.data
+                            and plan.bank.envelope.tokens == envelope.tokens,
+                            'Moveset and animation resource templates differ')
+                    _, names, selection = plan.compose(request['selections'])
+                if resource['replacements']:
+                    compiled, receipt = compiler.compose(resource['replacements'])
+                else:
+                    require(type(resource['replacements']) is dict and selection is not None,
+                            'Animation requires authored tracks or a typed moveset selection')
+                    compiled = envelope
+                    receipt = {'schema': 'fighter-animation-template-1',
+                               'source_sha256': hashlib.sha256(envelope.model.data).hexdigest(),
+                               'sha256': hashlib.sha256(envelope.model.data).hexdigest(),
+                               'bindings': {}, 'motion_names_preserved': False,
+                               'inherited_timing_preserved': True, 'runtime_ready': False}
             while next_id in self.occupied:
                 next_id += 1
             require(next_id <= 99999, 'Animation bank filename namespace is exhausted')

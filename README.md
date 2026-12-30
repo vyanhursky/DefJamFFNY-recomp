@@ -17,6 +17,7 @@ You need **your own supported USA Xbox dump**. The app checks your copy and buil
 the game on your computer. PS2 and GameCube copies cannot be used.
 
 **[Download Def Jam Recompiled for your platform](https://github.com/vyanhursky/DefJamFFNY-recomp/releases/latest)** ·
+[v1.4.1 notes](docs/releases/v1.4.1.md) ·
 [Website](https://vyanhursky.github.io/DefJamFFNY-recomp/) ·
 [Install guide](docs/install-guide.md) · [Documentation](docs/README.md) ·
 [Report a problem](https://github.com/vyanhursky/DefJamFFNY-recomp/issues/new/choose) ·

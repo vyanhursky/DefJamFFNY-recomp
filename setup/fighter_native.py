@@ -231,6 +231,8 @@ class RetailCatalog:
                             menu_roster[identifier]['styles']=caf[identifier]['retail_styles']
                     else:
                         menu_roster[identifier] = self.menu_record(donor, components, ledger['fighters'][identifier]['selection'])
+                        if behavior and identifier in behavior.menu_styles:
+                            menu_roster[identifier]['styles'] = behavior.menu_styles[identifier]
                     if fighter.get('outfit_of'):
                         parent_key=fighter['outfit_of'];parent=self.rows.get(parent_key)
                         if parent is not None:

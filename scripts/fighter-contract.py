@@ -121,7 +121,7 @@ def validate(game, folders, language=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('catalog','tag-catalog', 'voice-catalog', 'validate-voice', 'export-pair','export-cinematic', 'export-caf-portrait','export-ui-reference', 'export-retail-appearance','preview-fighter','validate', 'workshop-catalog','workshop-check','workshop-audio','workshop-animation','workshop-export', 'inspect-studio-draws'))
+    parser.add_argument('command', choices=('catalog','tag-catalog', 'voice-catalog', 'validate-voice', 'export-pair','export-cinematic', 'export-caf-portrait','export-ui-reference', 'export-retail-appearance','preview-fighter','validate', 'workshop-catalog','workshop-check','workshop-audio','workshop-animation','workshop-export', 'inspect-studio-draws', 'inspect-workshop-moves'))
     parser.add_argument('--game', type=Path, required=True)
     parser.add_argument('--pack', type=Path, action='append', default=[])
     parser.add_argument('--language', type=Path)
@@ -134,6 +134,7 @@ def main():
     parser.add_argument('--cinematic-request',type=Path)
     parser.add_argument('--workshop-request',type=Path)
     parser.add_argument('--workshop-out',type=Path)
+    parser.add_argument('--portable-moves', type=Path)
     args = parser.parse_args()
     try:
         if args.command.startswith('workshop-'):
@@ -156,6 +157,23 @@ def main():
                 if len(args.pack)>1:raise ValueError('Preview one retail fighter pack at a time')
                 payload=animation(args.game,request,retail_pack=args.pack[0] if args.pack else None)
             result={'protocol':PROTOCOL,'ok':True,**payload}
+        elif args.command == 'inspect-workshop-moves':
+            from fighter_archive import MAX_ARCHIVE
+            from fighter_motion import MAX_BYTES
+            from fighter_portable_moves import PortableMoves
+            if args.portable_moves is None:
+                raise ValueError('Choose the portable moves.bin file')
+            with ordinary_path(args.portable_moves).open('rb') as stream:
+                moves = PortableMoves.read(stream.read(4 * 1024**2 + 1))
+            pins = json.loads((ROOT / 'config/fighter-native-baseline.json').read_text())
+            with (args.game / 'motion/main_all.dat').open('rb') as stream:
+                motion = stream.read(MAX_BYTES + 1)
+            with (args.game / 'motion/wres_all.viv').open('rb') as stream:
+                animations = stream.read(MAX_ARCHIVE + 1)
+            if (hashlib.sha256(motion).hexdigest() != pins['motion_sha256']
+                    or hashlib.sha256(animations).hexdigest() != pins['animation_sha256']):
+                raise ValueError('Portable moves inspection requires the verified original archives')
+            result = {'protocol': PROTOCOL, 'ok': True, **moves.inspect(motion, animations)}
         elif args.command == 'catalog':
             catalog=retail_catalog(args.game/'assets/djv2.sod')
             result = {'protocol': PROTOCOL, 'ok': True,
