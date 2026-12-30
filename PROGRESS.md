@@ -830,7 +830,7 @@ defjam-recomp/
 
 ## 5. Open questions for Vlad
 
-- v1.4.1 Windows qualification and the owner playtest remain open. Steam Deck custom Fighter ZIP playtests are deferred under D605. Physical six-speaker routing remains open.
+- v1.4.1 Windows stock regression passed all applicable checks after the prepared Story fixture replay. Windows focused playtests and the owner playtest remain open. Steam Deck custom Fighter ZIP playtests are deferred under D605. Physical six-speaker routing remains open.
 
 - The Mac and Steam Deck candidate regressions are recorded in #394. The stock Deck replay mismatch (#98) remains open. Collect physical Deck Gaming Mode, owner and player playtest results before deciding on stable promotion.
 
@@ -899,6 +899,8 @@ Upstream PR submissions still need the owner's separate approval.
 
 - 2026-12-29 — D605: Steam Deck OLED tested `c046afad` and toolkit `4d6e4a1`. The stock run and focused retries covered 20/21, with stock replay 79/80 (#98), 3,251 unit tests, and 18 toolkit cases. The Linux CI package passed Fresh Install, Warm Repair, Clean Update and Clean Rebuild to Press Start. Repair hit 182/185 and compiled and linked in 11.6 s. Evidence `linux-rc-full-console.txt`, `linux-rc-display.txt`, `linux-rc-uncapped-fight.txt`, `linux-rc-packaged-fresh.txt` and `linux-rc-packaged-remaining.txt`.
 
+- 2026-12-29 23:26 — Windows #411 `e800f45e` on toolkit `4d6e4a1` passed 17/17 applicable stock checks across the original report and the corrected Story retry, plus the approved Story image check. Four SDL/Vulkan UI rows were skipped on Windows. Evidence `regress-20261229-232110.txt`, `regress-20261229-232533.txt`, and `windows-focused.txt`.
+
 ## 7. Hand-off
 
 ### v1.4.1 release candidate
@@ -937,7 +939,10 @@ The operation receipts are under `defjam-deck-rc411-packaged/results/` beside
 the checkout. The [candidate notes](docs/releases/v1.4.1.md) contain the compiler
 cache timings and protected-file counts.
 
-Windows and owner playtests are pending. When Linux Fighter playtests resume,
+Windows `win-x64-release` at `e800f45e` passed the applicable stock regression
+after the prepared Story fixture retry. The source and toolchain identities,
+retained fixture failures, and focused results are in the candidate notes.
+Windows focused playtests and the owner playtest are pending. When Linux Fighter playtests resume,
 use the original DMX and combined 2Pac ZIPs and exercise Battle CAF recovery,
 outfit selection, and the DMX animation bank and motion rows. D605 records the
 owner's current test scope. See #411 for the candidate identities and hosted results.
