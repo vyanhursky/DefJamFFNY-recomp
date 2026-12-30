@@ -894,7 +894,7 @@ Upstream PR submissions still need the owner's separate approval.
 
 - 2026-12-29 — D603: Integrated #412–#419 for the Linux test hand-off. The previous focused Mac integration passed 256 tests and its earlier quick run passed 5/5. #415 changes native Battle loading and requires candidate qualification. Source audit passed for the integrated tree.
 
-- 2026-12-29 — D604: The original DMX and 2Pac ZIPs installed and enabled together on Mac. DMX registered owned bank 1000 and reached combat with its portable core. Focused runtime checks passed 113. Native recordings and the injury check are in progress.
+- 2026-12-29 — D604: The original DMX and combined 2Pac ZIPs installed and enabled together on Apple Silicon. All five outfits completed recorded Battle playtests through victory, with save restoration. DMX loaded bank 1000 in both runs and the native adapter verified eight custom action bindings. Focused checks passed 113. Live Birdie damage triggered matching authored `br01` and `br02` textures in `run-20261229-202152.log.err` and `run-20261229-201218.log.err`.
 
 ## 7. Hand-off
 
@@ -919,7 +919,9 @@ record the source and toolkit identity, and run the default native regression pl
 Battle CAF recovery and grouped fighter install/enable/selection. The earlier
 21/21 Mac run applies to its recorded initial candidate. Install the original DMX ZIP
 with 2Pac, select both DMX outfits, and verify bank 1000 and the new motion rows.
-Complete native injury and Linux qualification before beta publication.
+Mac confirmed both authored injury textures during ordinary fight damage.
+Complete Linux native qualification before beta publication. See #411 for the
+recording scope, candidate identities and hosted results.
 
 ### v1.4.0 published
 
