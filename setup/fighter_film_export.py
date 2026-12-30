@@ -20,6 +20,12 @@ def export_film(game,request_path,pins):
     request_path=ordinary_path(Path(request_path));raw=request_path.read_bytes()
     require(0<len(raw)<=65536,'Cinematic export request exceeds budget')
     request=json.loads(raw.decode('utf-8'),object_pairs_hook=unique_object)
+    if type(request) is dict and request.get('format') == 'fighter-cinematic-mouth-retiming-1':
+        from fighter_film_mouth import retime_request
+        from fighter_timelines import MAX_BYTES
+        with (Path(game) / 'audio/animtags.dat').open('rb') as stream:
+            timelines = TagTimelines(stream.read(MAX_BYTES + 1), pins['tags_sha256'])
+        return retime_request(request_path, request, timelines)
     authored=type(request) is dict and request.get('format')=='fighter-cinematic-export-request-2'
     fields={'format','template','model','bundle','tags','absent_tags'}
     require(type(request) is dict and set(request)==fields|({'face'} if authored else set())
