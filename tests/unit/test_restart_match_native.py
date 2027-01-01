@@ -31,7 +31,11 @@ uint32_t g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp;
 int g_fp_top;
 static ULONGLONG time_ms;
 static unsigned connected = 3, chords, restarts, initialized, audio_events, post_effect_resets;
-static int overlay;
+static int overlay, campaign, busy, closes;
+unsigned djtt_story_campaign_owned_capture_match(void) { return campaign ? 5 : 0; }
+int djtt_native_hub_input_is_bound(unsigned n) { return n == 5; }
+int save_activity_busy(void) { return busy; }
+void host_request_close(void) { ++closes; }
 
 ULONGLONG GetTickCount64(void) { return time_ms; }
 int pc_ui_overlay_open(void) { return overlay; }
@@ -53,7 +57,7 @@ int xbox_HostInputRawPad(int slot, InputRaw *raw)
     }
     return (connected & (1u << slot)) != 0;
 }
-void sub_00029680(void) { assert(MEM32(g_esp + 4) == 18); g_eax = TEXT; }
+void sub_00029680(void) { assert(campaign || MEM32(g_esp + 4) == 18); g_eax = TEXT; }
 void sub_000CCF20(void) { assert(g_ecx == PAUSE); ++initialized; }
 void sub_000BD720(void) { assert(MEM32(g_esp + 4) == 0xF0000000u + audio_events++); }
 void sub_000D8DD0(void)
@@ -156,6 +160,31 @@ int main(int argc, char **argv)
     tick(16100, 1);
     tick(18100, 1);
     assert(MEM32(PAUSE + 0x24) == 1 && restarts == 1);
+    campaign = 1;
+    MEM32(0x3B8F30) = 1;
+    MEM32(PAUSE + 0x24) = 4;
+    tick(18200, 0);
+    MEM8(PAUSE + 0x20) = 1;
+    pc_restart_match_pause_button(PAUSE, 0x10);
+    assert(!closes && !MEM8(PAUSE + 0x20));
+    assert(pc_restart_match_pause_text(0xCF3D3) == TEXT && MEM16(TEXT) == 'E');
+    assert(MEM16(pc_restart_match_pause_text(0xCF4A0)) == 'C');
+    pc_restart_match_pause_button(PAUSE, 0x10);
+    assert(!closes);
+    busy = 1;
+    MEM8(PAUSE + 0x20) = 1;
+    pc_restart_match_pause_button(PAUSE, 0x10);
+    assert(!closes && !MEM8(PAUSE + 0x20));
+    busy = 0;
+    MEM8(PAUSE + 0x20) = 1;
+    pc_restart_match_pause_button(PAUSE, 0x10);
+    assert(closes == 1 && !MEM8(PAUSE + 0x20));
+    campaign = 0;
+    tick(18300, 0);
+    assert(!pc_restart_match_pause_text(0xCF3D3));
+    MEM8(PAUSE + 0x20) = 1;
+    pc_restart_match_pause_button(PAUSE, 0x10);
+    assert(closes == 1 && MEM8(PAUSE + 0x20));
     return 0;
 }
 '''

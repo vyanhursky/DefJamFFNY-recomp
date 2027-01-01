@@ -1,3 +1,4 @@
+#include "hooks/djtt_native_runtime.h"
 /**
  * Manual function overrides and ICALL diagnostics
  *
@@ -26,6 +27,8 @@
 #include <stdlib.h>
 #include "host.h"
 #include "kernel/xbox_memory_layout.h"
+#include "hooks/djtt_native_hub.h"
+#include "hooks/djtt_crib_save_io.h"
 
 /* The generated register model: MEM8/16/32, XBOX_PTR, and the guest registers
  * declared RECOMP_TLS. Declaring them here by hand instead would resolve to
@@ -593,6 +596,11 @@ void sub_00020270(void)
 extern void sub_0001E8F0_gen(void);
 void sub_0001E8F0(void)
 {
+    if (djtt_native_hub_isolate_profile_result(g_ecx, MEM32(g_esp), MEM32(g_esp + 4))) {
+        SET_LO8(g_eax, 0xff);
+        g_esp += 8;
+        return;
+    }
     uint32_t site = MEM32(g_esp);
     /* Native voice and model construction also look up the created fighter.
      * Keep the CPU profile out of the lookup used to award Battle progression. */
@@ -777,6 +785,237 @@ void sub_0005F810(void) {
     g_esp = stack + 12;
 }
 #include "patches/cinema_timing.h"
+#include "hooks/djtt_pose_trace.h"
+#include "hooks/djtt_combat_capture.h"
+#include "hooks/djtt_meter_stream.h"
+#include "hooks/djtt_narration_audio.h"
+
+/* Venue-only boundaries. The campaign input and setup observer at 0x20270
+ * stays on its existing path. */
+extern void djtt_venue_request_enter(void);
+extern void djtt_venue_setup_enter(void);
+extern void djtt_venue_battle_list_reset(void);
+extern void djtt_venue_battle_list_next(void);
+extern void djtt_venue_score_item(void);
+extern void djtt_venue_score_begin(void);
+extern void djtt_venue_inferno_record(void);
+extern uint32_t djtt_venue_load_request(void);
+extern void djtt_venue_load_observed(uint32_t path);
+
+void sub_000461C0_enter(void) { djtt_venue_request_enter(); }
+void sub_0001E280_enter(void) { djtt_venue_setup_enter(); }
+void sub_00046B10_enter(void) { djtt_venue_battle_list_reset(); }
+void sub_00064DB0_enter(void) { djtt_venue_score_item(); }
+void sub_00065AA0_enter(void) { djtt_venue_score_begin(); }
+
+extern void sub_00090260_gen(void);
+void sub_00090260(void)
+{
+    sub_00090260_gen();
+    djtt_venue_inferno_record();
+}
+
+extern void sub_00046B50_gen(void);
+void sub_00046B50(void)
+{
+    sub_00046B50_gen();
+    djtt_venue_battle_list_next();
+}
+
+extern void sub_001E46E0_gen(void);
+void sub_001E46E0(void)
+{
+    uint32_t path = djtt_venue_load_request();
+    sub_001E46E0_gen();
+    djtt_venue_load_observed(path);
+}
+
+/* Read-only boundaries; originals perform all guest mutations. */
+extern void sub_001BC8E0_gen(void);
+void sub_001BC8E0(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={MEM32(g_esp+4),0,0,0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,14,MEM32(g_esp),a);
+    sub_001BC8E0_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+
+extern void sub_001BE7D0_gen(void);
+void sub_001BE7D0(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={MEM32(g_esp+4),0,0,0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,11,MEM32(g_esp),a);
+    sub_001BE7D0_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001C24D0_gen(void);
+void sub_001C24D0(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={MEM32(g_esp+4),MEM32(g_esp+8),MEM32(g_esp+12),0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,12,MEM32(g_esp),a);
+    sub_001C24D0_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001BE7F0_gen(void);
+void sub_001BE7F0(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={MEM32(g_esp+4),0,0,0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,13,MEM32(g_esp),a);
+    sub_001BE7F0_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001A53E0_gen(void);
+void sub_001A53E0(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={MEM32(g_esp+4),0,0,0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,3,MEM32(g_esp),a);
+    sub_001A53E0_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001A5490_gen(void);
+void sub_001A5490(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={MEM32(g_esp+4),0,0,0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,4,MEM32(g_esp),a);
+    sub_001A5490_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001BDAE0_gen(void);
+void sub_001BDAE0(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={MEM32(g_esp+4),0,0,0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,5,MEM32(g_esp),a);
+    sub_001BDAE0_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001BDB60_gen(void);
+void sub_001BDB60(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={g_ecx,0,0,0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,6,MEM32(g_esp),a);
+    sub_001BDB60_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001A55C0_gen(void);
+void sub_001A55C0(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={MEM32(g_esp+4),0,0,0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,7,MEM32(g_esp),a);
+    sub_001A55C0_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001D1990_gen(void);
+void sub_001D1990(void)
+{
+    DjttMeterObservation o;uint32_t a[6]={g_esi,g_edi,0,0,0,0};
+    int sampled=djtt_meter_stream_begin(&o,8,MEM32(g_esp),a);
+    sub_001D1990_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001A5DD0_gen(void);
+void sub_001A5DD0(void)
+{
+    DjttMeterObservation o;uint32_t a[6];
+    for(unsigned i=0;i<6;++i)a[i]=MEM32(g_esp+4+4*i);
+    int sampled=djtt_meter_stream_begin(&o,10,MEM32(g_esp),a);
+    sub_001A5DD0_gen();if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001A5910_gen(void);
+void sub_001A5910(void)
+{
+    DjttMeterObservation o;
+    uint32_t arguments[6];
+    for(unsigned i=0;i<6;++i)arguments[i]=MEM32(g_esp+4+4*i);
+    int sampled=djtt_meter_stream_begin(&o,1,MEM32(g_esp),arguments);
+    sub_001A5910_gen();
+    if(sampled)djtt_meter_stream_end(&o,g_eax);
+}
+extern void sub_001A5190_gen(void);
+void sub_001A5190(void)
+{
+    DjttCombatObservation o;
+    DjttMeterObservation meter;
+    uint32_t actor=MEM32(g_esp+4);
+    uint32_t arguments[6]={actor,MEM32(g_esp+8),0,0,0,0};
+    int meter_sampled=djtt_meter_stream_begin(&meter,2,MEM32(g_esp),arguments);
+    int sampled=djtt_combat_capture_begin(&o,7,actor,0,actor+0xF50,MEM32(g_esp),MEM32(g_esp+8));
+    sub_001A5190_gen();
+    if(sampled)djtt_combat_capture_end(&o,g_eax);
+    if(meter_sampled)djtt_meter_stream_end(&meter,g_eax);
+}
+extern void sub_001BCDD0_gen(void);
+extern void sub_001BC900_gen(void);
+extern void sub_001BCAE0_gen(void);
+extern void sub_001A6870_gen(void);
+extern void sub_001BCA50_gen(void);
+void sub_001BCA50(void)
+{
+    DjttCombatObservation o;
+    int sampled=djtt_combat_capture_begin(&o,6,MEM32(g_esp+4),0,0,MEM32(g_esp),0);
+    sub_001BCA50_gen();
+    if(sampled)djtt_combat_capture_end(&o,g_eax);
+}
+extern void sub_001C6CD0_gen(void);
+void sub_001C6CD0(void)
+{
+    DjttCombatObservation o;
+    uint32_t actor=MEM32(g_esp+4);
+    int sampled=djtt_combat_capture_begin(&o,5,actor,MEM32(g_esp+8),actor+0xF50,MEM32(g_esp),MEM32(g_esp+12));
+    sub_001C6CD0_gen();
+    if(sampled)djtt_combat_capture_end(&o,g_eax);
+}
+void sub_001BCDD0(void)
+{
+    DjttCombatObservation o;
+    int sampled=djtt_combat_capture_begin(&o,1,MEM32(g_esp+4),MEM32(g_esp+8),MEM32(g_esp+12),MEM32(g_esp),0);
+    sub_001BCDD0_gen();
+    if(sampled)djtt_combat_capture_end(&o,g_eax);
+}
+void sub_001BC900(void)
+{
+    DjttCombatObservation o;
+    int sampled=djtt_combat_capture_begin(&o,2,MEM32(g_esp+4),0,MEM32(g_esp+12),MEM32(g_esp),MEM32(g_esp+8));
+    sub_001BC900_gen();
+    if(sampled)djtt_combat_capture_end(&o,g_eax);
+}
+void sub_001BCAE0(void)
+{
+    DjttCombatObservation o;
+    int sampled=djtt_combat_capture_begin(&o,4,MEM32(g_esp+4),0,MEM32(g_esp+8),MEM32(g_esp),0);
+    sub_001BCAE0_gen();
+    if(sampled)djtt_combat_capture_end(&o,g_eax);
+}
+void sub_001A6870(void)
+{
+    DjttCombatObservation o;
+    int sampled=djtt_combat_capture_begin(&o,3,MEM32(g_esp+4),0,0,MEM32(g_esp),MEM32(g_esp+8));
+    sub_001A6870_gen();
+    if(sampled)djtt_combat_capture_end(&o,g_eax);
+}
+
+/* DJTT seam investigation: optional read-only trace or bounded host-clip
+ * selection. Preserve nested context and caller argument slots. */
+extern void sub_0009ECB0_gen(void);
+extern void sub_00023FF0_gen(void);
+static HOST_TLS djtt_pose_context s_djtt_pose_context;
+void sub_0009ECB0(void)
+{
+    if (!djtt_pose_trace_enabled()) { sub_0009ECB0_gen(); return; }
+    djtt_pose_context saved = s_djtt_pose_context;
+    uint32_t stack = g_esp;
+    memset(&s_djtt_pose_context, 0, sizeof s_djtt_pose_context);
+    s_djtt_pose_context.context = g_ecx;
+    s_djtt_pose_context.mode = MEM32(g_esp + 4);
+    s_djtt_pose_context.index = MEM32(g_esp + 8);
+    s_djtt_pose_context.time_bits = MEM32(g_esp + 12);
+    int forced = djtt_pose_playback_begin(&s_djtt_pose_context, stack);
+    sub_0009ECB0_gen();
+    djtt_pose_playback_finish(&s_djtt_pose_context);
+    if (forced) {
+        MEM32(stack+4) = s_djtt_pose_context.original_mode;
+        MEM32(stack+8) = s_djtt_pose_context.original_index;
+        MEM32(stack+12) = s_djtt_pose_context.original_time_bits;
+    }
+    s_djtt_pose_context = saved;
+}
+void sub_00023FF0(void)
+{
+    if (!djtt_pose_trace_enabled()) { sub_00023FF0_gen(); return; }
+    uint32_t model = g_ecx, caller = MEM32(g_esp), pose = MEM32(g_esp + 8);
+    sub_00023FF0_gen();
+    if (caller == 0x9ECFEu)
+        djtt_pose_trace_sample(&s_djtt_pose_context, model, pose);
+}
 
 /* Crowd test controls (src/hooks/crowd_control.c, RECOMP_TEST_CROWD; off unless set). */
 void defjam_crowd_match_start(void);
@@ -1011,6 +1250,7 @@ void sub_001810B0_enter(void)
 {
     uint32_t name = MEM32(g_esp + 8);
     ws_apt_load_begin(name);
+    djtt_native_hub_apt_load(name);
     defjam_fighter_random_art_archive(MEM32(g_esp + 4), name);
 }
 void defjam_fighter_random_menu(uint32_t apt, uint32_t constants, uint32_t record);
@@ -1105,7 +1345,41 @@ void sub_00073FD0_enter(void) { scene_launcher_loader_enter(); }
 void sub_0002DFF0_enter(void) { scene_launcher_mode_enter(); }
 /* The developer run module, rebuilt from the host (src/hooks/dev_module.c): the manager's tick
  * queues it on request; its methods are traced. RECOMP_DEV_MODULE; off unless set. */
-void sub_00077040_enter(void) { dev_module_manager_enter(); cheats_game_tick(); song_cursor_game_tick(); }  /* + Story cheats, src/patches/cheats.c; song shortcuts, src/patches/song_cursor.c */
+/* Preserve one verified loaded native profile across the DJTT handoff's
+ * cache invalidation; all profile body/stat/clothing/save bytes are untouched. */
+extern void sub_000156A0_gen(void);
+void sub_000156A0(void) {
+    uint32_t profile=djtt_native_hub_keep_profile_cache(g_ecx,MEM32(g_esp));
+    unsigned char loaded=profile?MEM8(profile+8):0;
+    sub_000156A0_gen();
+    if(profile)MEM8(profile+8)=loaded;
+}
+/* Read-only native campaign appearance tracing across asynchronous setup. */
+void sub_00020270_enter(void) { djtt_native_hub_appearance_enter(0x00020270u,g_ecx,g_esp); }
+void sub_000C1240_enter(void) { djtt_native_hub_appearance_enter(0x000C1240u,g_ecx,g_esp); }
+void sub_000C1D70_enter(void) { djtt_native_hub_appearance_enter(0x000C1D70u,g_ecx,g_esp); }
+extern void sub_0001E840_gen(void);
+void sub_0001E840(void) {
+    djtt_native_hub_appearance_enter(0x0001E840u,g_ecx,g_esp);
+    if(djtt_native_hub_keep_battle_setup(0x0001E840u)){g_esp+=4;return;}
+    sub_0001E840_gen();
+}
+extern void sub_0001EC50_gen(void);
+void sub_0001EC50(void) {
+    djtt_native_hub_appearance_enter(0x0001EC50u,g_ecx,g_esp);
+    if(djtt_native_hub_keep_battle_setup(0x0001EC50u)){g_esp+=4;return;}
+    sub_0001EC50_gen();
+}
+void sub_001A4F30_enter(void) { djtt_native_hub_appearance_enter(0x001A4F30u,g_ecx,g_esp); }
+void sub_00077040_enter(void) {
+    dev_module_manager_enter();cheats_game_tick();song_cursor_game_tick();djtt_native_hub_tick();
+    if(djtt_narration_audio_enabled()) {
+        /* Option.SetAnnouncerVolume's normalized speech setting and the
+         * title-wide audio inhibit. Only this guest thread reads guest memory. */
+        uint32_t bits=MEM32(0x0033EC20u);float gain;memcpy(&gain,&bits,sizeof gain);
+        djtt_narration_audio_settings(gain,MEM8(0x00340540u)!=0);
+    }
+}
 void sub_00077C40_enter(void) { dev_module_trace(1); }
 void sub_00077A40_enter(void) { dev_module_trace(3); }
 void sub_00077B20_enter(void) { dev_module_trace(4); }
@@ -1290,7 +1564,7 @@ void sub_00079FA0(void)
 }
 void sub_001A6A80_enter(void)
 {
-    if (defjam_test_observations_enabled() || recorder_performance_on())
+    if (defjam_test_observations_enabled() || recorder_performance_on() || djtt_native_runtime_uses_frontend_log())
         defjam_test_result(MEM32(g_esp + 4), MEM32(g_esp + 8), MEM32(g_esp + 12));
 }
 
@@ -1859,6 +2133,9 @@ void sub_000457D0(void)
 extern void xbox_NoteAnchorEvent(const char *text);
 extern void defjam_unlock_all_on_funccall(const char *text);
 
+#include "hooks/djtt_native_entry.h"
+
+
 static void funccall_hook(void)
 {
     static long printed;
@@ -1878,9 +2155,12 @@ static void funccall_hook(void)
         reached_title = 1;
         pc_startup_mark("title_requested", NULL);
     }
-    if (printed++ < 4000)
+    /* The installed worker consumes these native callbacks for the whole
+     * story. The stock log keeps its existing diagnostic limit. */
+    if (printed < 4000 || djtt_native_runtime_uses_frontend_log())
         fprintf(stderr, "[FUNCCALL] %s\n", text);
-    /* The play-test recorder keeps every one, with its time (the log stops at 4000). */
+    if (printed < 4000)
+        ++printed;
     recorder_event_text("fe", "text", text);
     if (recorder_performance_on() &&
         (!strncmp(text, "Control.GetScreenInfo(intMain/", sizeof("Control.GetScreenInfo(intMain/") - 1) ||
@@ -1890,12 +2170,17 @@ static void funccall_hook(void)
     defjam_unlock_all_on_funccall(text);   /* RECOMP_UNLOCK_ALL, src/patches/dev_unlock.c */
     defjam_fighter_menu_event(text);
     cheats_on_funccall(text);              /* Story tracking and Story cheats, src/patches/cheats.c */
-    battle_cpu_on_funccall(text);
-    song_store_on_funccall(text);          /* songs: the save's copy before MemCard.*, src/patches/song_store.c */
-    clothing_on_funccall(text);            /* custom clothing: the save's copy before MemCard.*, src/patches/clothing.c */
-    defjam_story_randomizer_before_call(text);
-    sub_00068BA0();
-    defjam_story_randomizer_after_call(text);
+    djtt_native_hub_note_call(text);
+    djtt_native_entry_note_call(text);
+    if (djtt_native_entry_command(text)) djtt_native_entry_return();
+    else {
+        battle_cpu_on_funccall(text);
+        song_store_on_funccall(text);          /* songs: the save's copy before MemCard.*, src/patches/song_store.c */
+        clothing_on_funccall(text);            /* custom clothing: the save's copy before MemCard.*, src/patches/clothing.c */
+        defjam_story_randomizer_before_call(text);
+        sub_00068BA0();
+        defjam_story_randomizer_after_call(text);
+    }
     /* RECOMP_FE_INJECT: commands of a test's own, after a chosen call (src/hooks/fe_inject.c). */
     fe_inject_after_call(text);
     dev_module_after_call(text);
@@ -2049,6 +2334,15 @@ static void extract_guest_oa_path(uint32_t obj_attrs_va, char *out, size_t cap)
     out[len] = 0;
 }
 
+/* Speech observes opens and closes before the general manual lookup can
+ * select the campaign observer. Chain the two so a scoped profile gets its
+ * checked close and speech still sees each handle exactly once. */
+static recomp_func_t observed_file_call(uint32_t thunk_va)
+{
+    recomp_func_t observer = djtt_crib_save_io_bridge(thunk_va);
+    return observer ? observer : recomp_lookup_kernel(thunk_va);
+}
+
 static void speech_wrap_open(uint32_t thunk_va)
 {
     uint32_t handle_va = MEM32(g_esp + 4);
@@ -2059,7 +2353,7 @@ static void speech_wrap_open(uint32_t thunk_va)
     extract_guest_oa_path(obj_attrs, path, sizeof path);
     if (path[0])
         xbox_speech_notify_path(path);
-    kfn = recomp_lookup_kernel(thunk_va);
+    kfn = observed_file_call(thunk_va);
     if (kfn)
         kfn();
     if (g_eax == 0 && handle_va && path[0]) {
@@ -2076,7 +2370,7 @@ static void speech_wrap_IoCreateFile(void) { speech_wrap_open(0xFE0001A8u); }
 static void speech_wrap_NtClose(void)
 {
     uint32_t token = MEM32(g_esp + 4);
-    recomp_func_t kfn = recomp_lookup_kernel(0xFE00006Cu);
+    recomp_func_t kfn = observed_file_call(0xFE00006Cu);
     if (token)
         xbox_speech_notify_close((void *)(uintptr_t)token);
     if (kfn)
@@ -2171,6 +2465,12 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
     if (xbox_va == 0x00034E10u) return speech_wrap_play_extro;
     if (xbox_va == 0x00034FA0u) return speech_wrap_stop_extro;
     if (xbox_va == 0x00029500u && defjam_fighter_research_active()) return fighter_archive_allocate;
+    if (xbox_va >= 0xfe000000u) {
+        recomp_func_t observer = djtt_crib_save_io_bridge(xbox_va);
+        if (observer) return observer;
+    }
+    if (xbox_va == 0x0009ECB0u) return sub_0009ECB0;
+    if (xbox_va == 0x00023FF0u) return sub_00023FF0;
     if (xbox_va == 0x000766B0u)
         return sub_000766B0;
     if (xbox_va == 0x001BAA00u && input_latency_on())
@@ -2201,6 +2501,8 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
     if (xbox_va == 0x000557C0u) return battle_cpu_controller_return;
     if (xbox_va == 0x0004A3D0u) return battle_cpu_created_attributes;
     if (xbox_va == 0x0004C060u) return battle_cpu_result_thumb;
+    { recomp_func_t native_hub = djtt_native_hub_callback(xbox_va);
+      if (native_hub) return native_hub; }
     if (xbox_va == 0x00046E40u) {   /* Game.StartGame, src/patches/dev_unlock.c */
         extern recomp_func_t defjam_start_game_hook(void);
         recomp_func_t w = defjam_start_game_hook();

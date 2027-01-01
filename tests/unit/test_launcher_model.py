@@ -69,9 +69,10 @@ def pack(mods,name,manifest='[pack]\nschema = 1\n[textures]\n'):
     if manifest is not None:(folder/'manifest.ini').write_text(manifest,encoding='utf-8')
 
 
-def test_fighter_packages_never_enter_texture_priority(inventory_tool, tmp_path):
+@pytest.mark.parametrize('manifest', ['fighters.json', 'campaign.json'])
+def test_story_and_fighter_packages_never_enter_texture_priority(inventory_tool, tmp_path, manifest):
     fighter = tmp_path / 'alpha'; fighter.mkdir()
-    (fighter / 'fighters.json').write_text('{}')  # Contents are validated by the Python manager.
+    (fighter / manifest).write_text('{}')  # Contents are validated by the Python manager.
     pack(tmp_path, 'texture')
     result = run(inventory_tool, tmp_path, 'alpha;texture')
     assert 'alpha|0|' in result

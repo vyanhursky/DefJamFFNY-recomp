@@ -30,6 +30,12 @@ DRIVER = r'''
 #include "recomp/gen/recomp_types.h"
 #include "fe_inject.h"
 #include "scene_launcher.h"
+#include "djtt_story_capture.h"
+#include "djtt_native_shop_probe.h"
+
+/* No campaign is mounted in this synthetic guest. */
+void djtt_story_capture_summary(const char *call) { (void)call; }
+int djtt_native_shop_probe_test_departure(void) { return 0; }
 
 unsigned char memory[0x40000];
 uint32_t g_eax, g_ecx, g_edx, g_esp, g_ebx, g_esi, g_edi, g_ebp;

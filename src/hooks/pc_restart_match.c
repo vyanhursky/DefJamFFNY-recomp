@@ -5,6 +5,9 @@
 #include "guest_call.h"
 #include "input_host.h"
 #include "pc_ui.h"
+#include "djtt_native_hub.h"
+#include "djtt_story_capture.h"
+#include "save_activity.h"
 #include "xinput_xbox.h"
 
 #include <stdio.h>
@@ -51,6 +54,34 @@ static struct {
 } s_prompt;
 
 static uint32_t s_question;
+
+/* An unfinished campaign battle has no result to settle. The original
+ * forfeit path opens the stock battle menu with the campaign bank mounted.
+ * Offer an explicit window close instead. Only Crib Save/Quit can retire
+ * the bank and return to the picker in the current process. */
+static uint32_t campaign_pause, exit_question;
+static unsigned exit_shown;
+static const char exit_text[] = "EXIT GAME?\0CONTINUE FROM LAST SAVE ON RESTART.";
+
+static int campaign_fight(void)
+{
+    unsigned match = djtt_story_campaign_owned_capture_match();
+    return match && djtt_native_hub_input_is_bound(match) && MEM32(MATCH_PHASE) == 1;
+}
+
+static void observe_campaign_pause(uint32_t pause)
+{
+    if (pause != campaign_pause || !pause || MEM32(pause + PAUSE_STATE) != PAUSE_CONFIRMATION)
+        exit_shown = 0;
+    campaign_pause = pause;
+    if (pause && !exit_question) {
+        const uint32_t args[] = {sizeof(exit_text) * 2, 0x0029D4B4u, 0};
+        exit_question = guest_call(sub_00029680, 0, 3, args);
+        if (exit_question)
+            for (unsigned i = 0; i < sizeof(exit_text); ++i)
+                MEM16(exit_question + i * 2) = (uint16_t)exit_text[i];
+    }
+}
 
 static int read_chord(int port, int *held)
 {
@@ -128,6 +159,11 @@ void pc_restart_match_tick(uint32_t screen, uint32_t pause_offset)
     uint64_t now = GetTickCount64();
     int allow_hold = eligible && !xbox_HostInputUiActive() && !pc_ui_overlay_open() &&
                      !s_prompt.pause && MEM32(pause + PAUSE_STATE) <= PAUSE_MENU;
+    if (pause && !s_prompt.pause && campaign_fight() &&
+        (MEM32(pause + PAUSE_STATE) == PAUSE_MENU || MEM32(pause + PAUSE_STATE) == PAUSE_CONFIRMATION))
+        observe_campaign_pause(pause);
+    else if (campaign_pause)
+        observe_campaign_pause(0);
     int requester = -1;
     unsigned connected = 0;
 
@@ -202,6 +238,17 @@ void pc_restart_match_tick(uint32_t screen, uint32_t pause_offset)
 
 void pc_restart_match_pause_button(uint32_t pause, uint32_t button)
 {
+    if (!s_prompt.pause && pause && button == PAUSE_CONFIRM_BUTTON &&
+        MEM32(pause + PAUSE_STATE) == PAUSE_CONFIRMATION && MEM8(pause + PAUSE_YES) &&
+        campaign_fight()) {
+        MEM8(pause + PAUSE_YES) = 0;
+        if (pause == campaign_pause && exit_shown && !save_activity_busy()) {
+            exit_shown = 0;
+            fprintf(stderr, "[DJTT-PAUSE] confirmed exit to desktop, retaining last save\n");
+            host_request_close();
+        }
+        return;
+    }
     if (s_prompt.pause == pause && button == PAUSE_CONFIRM_BUTTON &&
         MEM32(pause + PAUSE_STATE) == PAUSE_CONFIRMATION && MEM8(pause + PAUSE_YES)) {
         s_prompt.accepted = 1;
@@ -213,6 +260,15 @@ void pc_restart_match_pause_button(uint32_t pause, uint32_t button)
 
 uint32_t pc_restart_match_pause_text(uint32_t caller)
 {
+    if (!s_prompt.pause && campaign_pause && exit_question && campaign_fight() &&
+        MEM32(campaign_pause + PAUSE_STATE) == PAUSE_CONFIRMATION) {
+        if (caller == 0x000CF3D3u) {
+            exit_shown = 1;
+            return exit_question;
+        }
+        if (caller == 0x000CF4A0u)
+            return exit_question + 2 * sizeof("EXIT GAME?");
+    }
     if (!s_prompt.pause)
         return 0;
     if (caller == 0x000CF3D3u) /* localized title of the native confirmation */

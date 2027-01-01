@@ -132,6 +132,11 @@ endif()
 
 # Builds all runtime libraries and provides the 'xboxrecomp' umbrella target.
 add_subdirectory(${XBOXRECOMP_DIR} ${CMAKE_BINARY_DIR}/xboxrecomp)
+get_target_property(checked_file_close xboxrecomp XBOXRECOMP_CHECKED_FILE_CLOSE)
+if(checked_file_close)
+    set_property(SOURCE src/hooks/djtt_crib_save_io.c APPEND PROPERTY
+                 COMPILE_DEFINITIONS XBOXRECOMP_CHECKED_FILE_CLOSE=1)
+endif()
 
 # Whether the toolkit's texture loader takes wide slabs, which the Mods page reports (pc_mods.cpp).
 file(READ "${XBOXRECOMP_DIR}/src/nv2a/texture_pack.c" _mod_texture_loader)

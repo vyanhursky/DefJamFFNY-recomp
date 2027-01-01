@@ -35,6 +35,10 @@
  * real one. Off unless asked for, so the unmodified path stays testable.
  */
 #include "host.h"
+#include "../hooks/djtt_story_capture.h"
+#include "../hooks/djtt_campaign_protocol.h"
+#include "../hooks/djtt_native_session_owner.h"
+#include "../hooks/fe_inject.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -134,12 +138,65 @@ static int s_start_log = -1;
 
 static void start_game_wrapper(void)
 {
+    extern int djtt_story_campaign_start(DjttCampaignPlan *plan);
+    DjttCampaignPlan campaign={0};
+    int managed=djtt_story_campaign_start(&campaign);
+    if (managed<0) return;
     uint32_t game = g_ecx;                                     /* the Game script object */
     uint32_t gd = MEM32(MANAGERS + GAMEDATA_SLOT * 4);         /* the game-data object */
     recomp_func_t real = recomp_lookup(0x00046E40u);
     const char *v = getenv("RECOMP_START_VENUE");
     const char *f = getenv("RECOMP_START_FIGHTERS");
     unsigned i;
+
+    const char *prototype=getenv("RECOMP_DJTT_CAMPAIGN_PROTOTYPE");
+    if (managed && prototype && !strcmp(prototype,"1")) {
+        /* Dynamic plans cannot rely on a finite, precomputed FE_INJECT rule
+         * list. Use the original menu commands before original StartGame, on
+         * this guest thread. The typed setup/actor observations still verify
+         * the resulting venue, controls, fighter core and initialization. */
+        char command[64];
+        snprintf(command,sizeof command,"Game.ChooseVenue(%u)",campaign.venue);
+        if (!fe_inject_command(command) || !fe_inject_command("Game.SetMatchType(0)")) {
+            fprintf(stderr,"[DJTT-PLAN-REFUSE] prototype menu command refused\n");
+            return;
+        }
+        const char *native_hub=getenv("RECOMP_DJTT_NATIVE_HUB"),*native_entry=getenv("RECOMP_DJTT_NATIVE_ENTRY");
+        if((native_hub&&*native_hub)||(native_entry&&*native_entry)||djtt_native_session_owned()) {
+            /* Choosing the match type resets the old frontend devices. The
+             * original ControllerSetup needs an existing device to resolve
+             * its physical port; otherwise its local port stays unset. */
+            if(!fe_inject_command("Controller.ControllerBootup()")||
+               !fe_inject_command("Controller.ControllerBind(0)")) {
+                fprintf(stderr,"[DJTT-PLAN-REFUSE] native controller bootstrap refused\n");return;
+            }
+        }
+        static unsigned last_managed_player=99;
+        const char *full_campaign=getenv("RECOMP_DJTT_FULL_CAMPAIGN");
+        if((full_campaign&&!strcmp(full_campaign,"1"))||
+           (djtt_campaign_actor_enabled()&&(campaign.event==640||last_managed_player!=99))) {
+            unsigned player=campaign.version==4?campaign.player:99;
+            snprintf(command,sizeof command,"Controller.ControllerSetup(0,0,%u,0)",player);
+            if(!fe_inject_command(command)) {
+                fprintf(stderr,"[DJTT-PLAN-REFUSE] selected player menu command refused\n");return;
+            }
+            snprintf(command,sizeof command,"Controller.ControllerSetup(1,-1,%u,1)",djtt_campaign_menu_opponent(&campaign));
+            if(!fe_inject_command(command)) {
+                fprintf(stderr,"[DJTT-PLAN-REFUSE] selected opponent menu command refused\n");return;
+            }
+            last_managed_player=player;
+        }
+        /* Use the original fighter-menu command for the alternate Sticky
+         * entry; the subsequent typed setup checks still qualify its core. */
+        if(campaign.event==75) {
+            snprintf(command,sizeof command,"Controller.ControllerSetup(1,-1,%u,1)",djtt_campaign_menu_opponent(&campaign));
+            if (!fe_inject_command(command)) {
+                fprintf(stderr,"[DJTT-PLAN-REFUSE] prototype opponent menu command refused\n");
+                return;
+            }
+        }
+        gd=MEM32(MANAGERS + GAMEDATA_SLOT * 4);
+    }
 
     /* The venue: the script id Game.ChooseVenue stored (0x2DD978 maps it to the venue). */
     if (v && *v)
@@ -154,6 +211,11 @@ static void start_game_wrapper(void)
         MEM8(gd + 0x1AAAu + i * 5) = (uint8_t)id;
         f = (*end == ',') ? end + 1 : end;
     }
+    if (managed) {
+        MEM32(game+0xCA4)=campaign.venue;
+        MEM8(gd+0x1AAA)=(uint8_t)(campaign.version==4?campaign.player:99);
+        MEM8(gd+0x1AAF)=(uint8_t)djtt_campaign_menu_opponent(&campaign);
+    }
     cheats_start_game(gd);     /* [cheats] story_hero (src/patches/cheats.c) */
     if (s_start_log) {
         fprintf(stderr, "[START] venue(script)=%d fighters(gd+1aaa step 5):", (int)MEM32(game + 0xCA4));
@@ -164,7 +226,13 @@ static void start_game_wrapper(void)
     }
     if (real)
         real();
+    if(managed)djtt_campaign_prepare_hidden_stock(gd);
     cheats_start_game_done(gd);
+    extern void djtt_cap_partner_fixture(uint32_t game_data);
+    djtt_cap_partner_fixture(gd);
+    extern void djtt_story_opening_rules(uint32_t game, uint32_t game_data);
+    if (!managed || campaign.match==1) djtt_story_opening_rules(game,gd);
+    if (managed) djtt_campaign_v2_configure(&campaign,game,gd);
 }
 
 /* Always wrapped: the Story hero cheat can be turned on in the overlay at any time. Without a

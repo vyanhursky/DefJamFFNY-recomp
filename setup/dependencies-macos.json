@@ -27,6 +27,9 @@
     "pillow-12.3.0-cp313-cp313-macosx_11_0_arm64.whl": "d69141514cc30b774ceea5e3ed3a6635c8d8a96edf664689b890f4089111fb35",
     "cryptography-50.0.2-cp311-abi3-macosx_11_0_arm64.whl": "fa8f5efb344d6908a1ce62f4a24e2e5780f825d6f53f5f50ec5ffacac72936cb",
     "cffi-2.0.0-cp313-cp313-macosx_11_0_arm64.whl": "45d5e886156860dc35862657e1494b9bae8dfa63bf56796f2fb56e1679fc0bca",
-    "pycparser-2.23-py3-none-any.whl": "e5c6e8d3fbad53479cab09ac03729e0a9faf2bee3db8208a550daf5af81a5934"
+    "pycparser-2.23-py3-none-any.whl": "e5c6e8d3fbad53479cab09ac03729e0a9faf2bee3db8208a550daf5af81a5934",
+    "pyelftools-0.33-py3-none-any.whl": "f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036",
+    "unicorn-2.1.4-cp37-abi3-macosx_11_0_arm64.whl": "d6c93e0f60328d8f4a1792af3f834137a28050fcc2305f2ec01efe8558a9844e",
+    "imageio_ffmpeg-0.8.2-py3-none-macosx_12_0_arm64.whl": "113f7c0b6ea4bbc67005ddb0d8b63ed27a35b01c13c79ea9c459442f627aa4f3"
   }
 }

@@ -5,14 +5,18 @@
 
 typedef struct FeInjectRule {
     char anchor[96];        /* lower case */
-    int want, seen, fired;
+    int want, seen, fired;  /* want=0: every match, with reentry suppressed */
     char commands[384];     /* separated by ';' */
 } FeInjectRule;
 
-/* Rules from "anchor[#N]=>cmd[;cmd]|...". Returns how many were read. */
+/* Rules from "anchor[#N|#*]=>cmd[;cmd]|...". Returns how many were read. */
 int fe_inject_parse(const char *spec, FeInjectRule *rules, int max);
 
 /* Called by the FuncCall hook after each front-end call has run. */
 void fe_inject_after_call(const char *text);
+
+/* Dispatch one bounded developer command on the calling guest thread, keeping
+ * all guest registers/stack state. Caller owns opt-in/context checks. */
+int fe_inject_command(const char *command);
 
 #endif

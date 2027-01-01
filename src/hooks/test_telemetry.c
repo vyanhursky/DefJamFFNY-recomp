@@ -16,7 +16,7 @@
  * by one simulation step. It restarts at each match start. It is not a count of
  * presented frames: the game runs zero to four steps per frame.
  *
- * The probes read guest memory and never write it, with two opt-in exceptions
+ * The probes read guest memory and never write it, with opt-in exceptions
  * that exist so a scenario can be repeated:
  *   RECOMP_TEST_RNG_SEED=<n>  replaces the seed argument of the match's random
  *     number generator, which the game otherwise takes from the time-stamp counter;
@@ -27,9 +27,20 @@
  *     step number at every step (all below). It changes how the fight plays, so a run with it
  *     has its own golden stream;
  *   RECOMP_TEST_INPUT=<file>  replaces a fighter's pad input, step by step (below).
+ *   RECOMP_TEST_INPUT_AXES=<file> replaces only the selected pad's two left
+ *     stick words at the same input boundary; no actor state is written.
+ *   RECOMP_TEST_INPUT_RELEASES=1 derives pad release edges from the scripted
+ *     button transitions so the original suppression mask can consume them.
+ *   RECOMP_DJTT_HEALTH_CARRY_FILE=<file> initializes the bounded SE1170 CAP/Bless
+ *     fixture's starting health once; see djtt_story_health_carry.c. This is an
+ *     explicit current/recoverable/cached-ratio initialization, separate from
+ *     combat telemetry.
  */
 #include "host.h"
 #include <stdarg.h>
+#ifndef _MSC_VER
+#include <stdatomic.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,6 +54,12 @@
 #include <SDL3/SDL.h>
 #include "input_host.h"
 #endif
+#include "test_input_axes.h"
+#include "djtt_pose_trace.h"
+#include "djtt_story_capture.h"
+#include "djtt_combat_capture.h"
+#include "djtt_story_health_carry.h"
+#include "djtt_campaign_protocol.h"
 
 #define ACTORS        0x003B92E0u
 #define STRIDE        0x12E8u
@@ -81,6 +98,14 @@
 #define MOVE_DISTANCE  2.0f         /* world units walked during one hold of a direction */
 #define MOVE_STEP_MAX  1.0f         /* a larger change in one step is a reposition, not a walk */
 
+#ifdef _MSC_VER
+static volatile LONG64 owned_match_step;
+#define atomic_store_explicit(ptr, n, order) InterlockedExchange64(ptr, n)
+#define atomic_fetch_add_explicit(ptr, n, order) InterlockedExchangeAdd64(ptr, n)
+#define atomic_load_explicit(ptr, order) InterlockedCompareExchange64(ptr, 0, 0)
+#else
+static atomic_uint_fast64_t owned_match_step;
+#endif
 static LONG64 s_step;               /* fight steps since the last match start */
 static LONG s_match;                /* match ordinal in this process */
 static volatile LONG s_performance_step = -1;
@@ -387,7 +412,10 @@ void defjam_test_crowd_update(void)
 void defjam_test_match_start(void)
 {
     if (recorder_performance_on()) InterlockedExchange(&s_performance_step, 0);
+    atomic_store_explicit(&owned_match_step,0,memory_order_relaxed);
     if (!defjam_test_observations_enabled()) return;
+    djtt_combat_capture_reset();
+    defjam_test_input_releases_reset();
     InterlockedIncrement(&s_match);
     draws_report("setup");
     s_dump_pad = getenv("RECOMP_TEST_PAD_DUMP") != NULL;
@@ -450,12 +478,22 @@ static uint32_t isolation_seed(void)
 void defjam_test_step(void)
 {
     input_latency_step();
+    if (djtt_native_session_combat()) {
+        unsigned match = djtt_story_campaign_owned_capture_match();
+        if (match)
+            djtt_campaign_v2_observe(match,atomic_fetch_add_explicit(&owned_match_step,1,memory_order_relaxed)+1);
+    }
     int slot;
     if (recorder_performance_on() && s_performance_step >= 0)
         InterlockedIncrement(&s_performance_step);
     if (!defjam_test_observations_enabled() || !s_in_match) return;
     s_step++;
     controller_lifecycle_step();
+    djtt_story_health_carry((uint32_t)s_match,(uint64_t)s_step);
+    if (!djtt_native_session_combat())
+        djtt_campaign_v2_observe((uint32_t)s_match,(uint64_t)s_step);
+    djtt_combat_capture_tick();
+    djtt_pair_capture_step(); /* Read the completed prior step, before test controls below. */
     if (isolating()) {
         MEM32(SPECTATOR_COUNT) = 0;
         /* The general-purpose generator (G_RNG_UTIL) is also drawn by effects that run once per presented
@@ -581,6 +619,10 @@ void defjam_performance_match_end(void)
 void defjam_test_result(uint32_t winners, uint32_t losers, uint32_t code)
 {
     defjam_performance_match_end();
+    if (djtt_story_campaign_owned_capture_match()) {
+        uint64_t step=atomic_load_explicit(&owned_match_step,memory_order_relaxed);
+        if (step) djtt_story_capture_result(winners, losers, code, (long long)step);
+    }
     if (!defjam_test_observations_enabled() || !s_in_match || !budget()) return;
     begin_line("TEST-EVENT", "result");
     put(",\"code\":%u,\"decisive\":%s,\"draw\":%s,\"time_up\":%s", code & 0xFFFFu,
@@ -590,6 +632,8 @@ void defjam_test_result(uint32_t winners, uint32_t losers, uint32_t code)
     put(",\"clock\":[%u,%u]", MEM32(G_CLOCK_MIN), MEM32(G_CLOCK_SEC));
     put_fighters();
     end_line();
+    if (!djtt_native_session_combat())
+        djtt_story_capture_result(winners, losers, code, (long long)s_step);
 }
 
 /* ---- Step-timed input (RECOMP_TEST_INPUT=<file>) ------------------------------
@@ -656,6 +700,7 @@ void defjam_test_input(uint32_t actor)
     input_consumption_fighter(actor);
     defjam_input_latency_actor(actor, 0);
     if (!defjam_test_observations_enabled()) return;
+    defjam_test_input_axes(actor,(long long)s_step,s_in_match);
     if (s_input_count < 0) input_load();
     if (!s_input_slots || !s_in_match) return;
     if (actor < ACTORS || actor >= ACTORS + SLOTS * STRIDE || (actor - ACTORS) % STRIDE) return;
@@ -665,6 +710,7 @@ void defjam_test_input(uint32_t actor)
         if (s_input[i].slot == slot && s_step >= s_input[i].first && s_step <= s_input[i].last)
             buttons |= s_input[i].buttons;
     MEM32(PAD_TABLE + (uint32_t)slot * 0x20u) = buttons;      /* the deliberate write; see above */
+    defjam_test_input_releases((unsigned)slot,buttons,(long long)s_step);
 }
 
 void defjam_input_latency_actor(uint32_t actor, int after)

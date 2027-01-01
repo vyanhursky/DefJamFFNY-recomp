@@ -3457,5 +3457,10 @@
   "start": "0x001C7F60",
   "alias": true,
   "note": "Toolkit v0.16 migration (D147): a function of the v0.13 analysis (imm_ref_target) that v0.16 no longer finds; an entry inside 0x001C7E8A, seeded as an alias so that function keeps its extent. Reached at runtime (Mac full regression, 2026-10-22)."
+ },
+ {
+  "start": "0x001E3C14",
+  "observed": true,
+  "note": "Indirect-call target observed at runtime; decodes as a function body."
  }
 ]

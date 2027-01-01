@@ -13,11 +13,13 @@ import hashlib
 import io
 import json
 import os
+import platform
 from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -30,6 +32,8 @@ import zipfile
 # directory to sys.path. Resolve the sibling contract from this installation.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mod_catalogue as contract
+import campaign_pack
+import takeover_source
 from safe_fs import ModError, linked, ordinary_path, selected_path, trusted_root
 
 CATALOGUE_URL = 'https://vyanhursky.github.io/DefJamFFNY-mods/index.json'
@@ -303,6 +307,8 @@ def validate_language(folder):
 
 
 def validate_pack(folder):
+    if (folder / 'campaign.json').exists():
+        return campaign_pack.receipt(folder)
     if (folder / 'clothing.json').exists():
         check(not any((folder / name).exists() for name in ('fighters.json', 'language.ini', 'manifest.ini')),
               'Clothing packs cannot also be fighter, texture or language packages')
@@ -404,6 +410,7 @@ def check_storefront(bundle, rows, version=None):
     head = bundle.read(rows['icon.png'])[:24]
     check(head[:8] == b'\x89PNG\r\n\x1a\n' and head[12:16] == b'IHDR'
           and struct.unpack('>II', head[16:24]) == (256, 256), 'Thunderstore icon.png must be a 256x256 PNG')
+    return number
 
 
 def unpack_archive(archive, descriptor, destination, cancelled=lambda: None, storefront=False, version=None, progress=None):
@@ -416,6 +423,7 @@ def unpack_archive(archive, descriptor, destination, cancelled=lambda: None, sto
     files, seen, size, wrapper = [], set(), 0, {}
     with zipfile.ZipFile(archive) as bundle:
         fighter = root + '/fighters.json' in bundle.namelist()
+        campaign = root + '/campaign.json' in bundle.namelist()
         allowed = ALLOWED | {'.bin', '.xsh', '.wav', '.elf', '.o'} if fighter else ALLOWED
         check(len(bundle.infolist()) <= MAX_FILES * 2, 'Too many archive entries')
         for row in bundle.infolist():
@@ -431,14 +439,19 @@ def unpack_archive(archive, descriptor, destination, cancelled=lambda: None, sto
                 wrapper[name] = row  # exact names only; checked below, never installed
                 continue
             check(parts[0] == root, 'Unexpected archive root')
+            if campaign:
+                check((row.is_dir() and parts == (root,)) or
+                      (not row.is_dir() and parts == (root, 'campaign.json') and
+                       row.file_size <= campaign_pack.MAX_MANIFEST), 'Unexpected campaign content')
+            else:
+                check(name.casefold() != root + '/campaign.json', 'Use exact campaign.json filename')
             if row.is_dir():
                 continue
             check(len(parts) > 1 and PurePosixPath(name).suffix.lower() in allowed
                   and row.file_size <= MAX_FILE, 'Unsupported/oversized archive file')
             size += row.file_size
             files.append((row, parts[1:]))
-        if storefront:
-            check_storefront(bundle, wrapper, version)
+        store_version = check_storefront(bundle, wrapper, version) if storefront else None
         check(len(files) == descriptor['file_count'] and size == descriptor['unpacked_size'], 'Unpacked size/file-count mismatch')
         check(shutil.disk_usage(destination.parent).free >= size + 32 * 1024**2, 'Not enough free space to install')
         destination.mkdir()
@@ -467,6 +480,11 @@ def unpack_archive(archive, descriptor, destination, cancelled=lambda: None, sto
             sync_directory(directory)
         sync_directory(destination)
         pack = validate_pack(destination)
+        if campaign:
+            check(pack['campaign_id'] == root, 'Campaign ID differs from archive root')
+            release = pack['campaign_version']
+            check(version is None or release == version, 'Campaign version differs from catalogue')
+            check(not store_version or release.split('-')[0] == store_version, 'Campaign version differs from Thunderstore')
     return dict(files=hashes, **pack)
 
 
@@ -538,6 +556,21 @@ def verify_index(raw, signature, keys, highest=0, digest=None, now=None, fresh=F
     return index
 
 
+def campaign_decoder(python_root):
+    override = os.environ.get('RECOMP_DJTT_FFMPEG')
+    if override:
+        return Path(override)
+    if sys.platform == 'win32':
+        return python_root / 'Lib/site-packages/imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v9.0.2.exe'
+    if sys.platform == 'darwin':
+        check(int(platform.mac_ver()[0].split('.')[0]) >= 12,
+              'The bundled narration decoder requires macOS 12. Use a compatible local decoder on macOS 11.')
+        name = 'ffmpeg-macos-aarch64-v9.0'
+    else:
+        name = 'ffmpeg-linux-x86_64-v9.0.2'
+    return python_root / 'lib/python3.13/site-packages/imageio_ffmpeg/binaries' / name
+
+
 class Manager:
     def __init__(self, data, runtime='0.0.0', capabilities=('textures-v1',), keys=None, cancel=None, prerelease=False, game=None):
         self.data_path = Path(data).absolute()
@@ -588,6 +621,10 @@ class Manager:
         # follow the enabled packs alone (fighter_bindings.allocate with no history), so an old field
         # is read past and dropped at the next write.
         state.pop('fighter_ledger', None)
+        campaigns = state.get('campaigns', [])
+        contract.strings(campaigns, contract.slug)
+        check(all(state['installed'].get(key, {}).get('category') == 'campaigns' for key in campaigns),
+              'Enabled campaign is missing from the manager state')
         return state
 
     def trusted(self, fresh=False):
@@ -791,18 +828,31 @@ class Manager:
             else:
                 durable_rename(backup, target)
                 state['installed'][journal['id']] = old
-        elif not old and not target.exists() and not linked(target):
+        elif (not old or (new is None and journal['id'] not in state['installed']
+                          and not backup.exists() and not linked(backup))) and not target.exists() and not linked(target):
             state['installed'].pop(journal['id'], None)
         else:
             raise ModError('Interrupted mod install needs recovery; files differ, preserved for inspection')
+        if journal['id'] in state.get('campaigns', []) and journal['id'] not in state['installed']:
+            state['campaigns'].remove(journal['id'])
         if journal['id'] in state.get('clothing', []):
             self.clothing_changed = True
             if state['installed'].get(journal['id'], {}).get('category') != 'clothing':
                 state['clothing'].remove(journal['id'])
         atomic_json(self.root / 'state.json', state)
+        if (new is None and old and journal['id'] not in state['installed']
+                and self.unchanged(backup, old)):
+            self.retire_backup(backup)
         path.unlink()
         sync_directory(self.root)
         self.progress('Recovered interrupted mod transaction')
+
+    def retire_backup(self, backup):
+        # Move the complete receipt-owned tree first. A crash during cleanup
+        # must never leave a half-deleted rollback blocking a reinstall.
+        retired = self.staging / uuid.uuid4().hex
+        durable_rename(backup, retired)
+        shutil.rmtree(retired)
 
     def commit(self, mod_id, stage, new):
         contract.slug(mod_id)
@@ -810,6 +860,13 @@ class Manager:
             self.recover()
             state = self.state()
             old = state['installed'].get(mod_id)
+            if old and new and 'campaigns' in (old.get('category'), new.get('category')):
+                check(old.get('adapter') == new.get('adapter'), 'Cannot change the campaign adapter on update')
+            if new and new.get('category') == 'campaigns':
+                check(new['campaign_id'] == mod_id, 'Campaign ID differs from mod ID')
+                check(set(new['capabilities']) <= self.capabilities, 'Unsupported campaign adapter for this runtime')
+            if new is None and mod_id in state.get('campaigns', []):
+                state['campaigns'].remove(mod_id)
             if 'fighters-v1' in (new or {}).get('capabilities', []) or 'fighters-v1' in (old or {}).get('capabilities', []):
                 from fighter_packages import candidate
                 candidate(self, state, mod_id, stage, new)
@@ -848,13 +905,12 @@ class Manager:
             else:
                 state['installed'].pop(mod_id, None)
             atomic_json(self.root / 'state.json', state)
+            if new is None and backup.exists():
+                self.retire_backup(backup)
             (self.root / 'journal.json').unlink()
             sync_directory(self.root)
             if mod_id in state.get('fighters', []):
                 self.fighters_changed = True
-            if new is None and backup.exists():
-                shutil.rmtree(backup)
-                sync_directory(self.backups)
 
     def install(self, mod_id, requested=None, prerelease=None, archive_path=None):
         mod, version = self.choose(mod_id, requested, prerelease)
@@ -871,12 +927,17 @@ class Manager:
                                      storefront=STOREFRONT in version['capabilities'], version=version['version'])
             check(set(receipt['capabilities']) <= self.capabilities, 'Pack requires unsupported runtime features')
             check(set(receipt['capabilities']) <= set(version['capabilities']), 'Catalogue omits a required pack capability')
+            check((campaign_pack.CAPABILITY in version['capabilities']) == (receipt.get('category') == 'campaigns'),
+                  'Catalogue campaign type differs from payload')
             receipt.update(id=mod_id, folder=mod_id, version=version['version'], name=mod['name'],
                            archive_sha256=version['archive']['sha256'], conflicts=version['conflicts'])
             self.cancelled()
             self.progress('Installing verified package')
             self.commit(mod_id, stage, receipt)
-            self.progress('Installed; enable this pack in the Installed mods table, then set its priority in Load Order')
+            if receipt.get('category') == 'campaigns':
+                self.progress('Campaign installed. Manage it in Campaigns.')
+            else:
+                self.progress('Installed; enable this pack in the Installed mods table, then set its priority in Load Order')
         finally:
             if stage.exists():
                 shutil.rmtree(stage)
@@ -887,7 +948,7 @@ class Manager:
         self.progress('Removed managed mod; local folders were preserved')
 
     def install_local(self, archive, *, studio_receipt=None):
-        """Offline Fighter or Clothing ZIP import uses the same verified install transaction."""
+        """Offline ZIP imports use the same verified install transaction."""
         archive = self.input_path(archive)
         check(archive.is_file() and archive.stat().st_size <= MAX_ARCHIVE, 'Missing or oversized ZIP')
         with zipfile.ZipFile(archive) as bundle:
@@ -900,16 +961,17 @@ class Manager:
             check(len(roots) == 1, 'ZIP needs one pack-id root folder')
             root = roots.pop(); contract.slug(root)
             clothing = root + '/clothing.json' in bundle.namelist()
-            check(clothing or root + '/fighters.json' in bundle.namelist(),
-                  'The ZIP has neither fighters.json (a Fighter pack) nor clothing.json (a Clothing pack)')
-            check(clothing or 'fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
+            campaign = root + '/campaign.json' in bundle.namelist()
+            check(campaign or clothing or root + '/fighters.json' in bundle.namelist(),
+                  'The ZIP needs campaign.json, fighters.json or clothing.json')
+            check(campaign or clothing or 'fighters-v1' in self.capabilities, 'This runtime does not support Fighter packs')
             check(not clothing or 'clothing-v1' in self.capabilities, 'This runtime does not support Clothing packs')
             files = [row for row in payload if not row.is_dir()]
             descriptor = dict(root=root, size=archive.stat().st_size, sha256=sha(archive),
                               file_count=len(files), unpacked_size=sum(row.file_size for row in files))
         stage = self.staging / uuid.uuid4().hex
         try:
-            kind = 'Clothing' if clothing else 'Fighter'
+            kind = 'Campaign' if campaign else 'Clothing' if clothing else 'Fighter'
             self.progress(f'Checking the {kind} ZIP')
             last = [0.0]
 
@@ -921,6 +983,13 @@ class Manager:
                     self.progress(f'Unpacking the {kind} ZIP', done, total)
             receipt = unpack_archive(archive, descriptor, stage, self.cancelled, storefront=storefront, progress=copying)
             self.progress('Checking the pack and saving it')
+            if campaign:
+                check(studio_receipt is None and receipt.get('category') == 'campaigns', 'Expected a Campaign package')
+                receipt.update(id=root, folder=root, version=receipt['campaign_version'], name=receipt['campaign_name'],
+                               archive_sha256=descriptor['sha256'], conflicts=[], origin='local')
+                self.commit(root, stage, receipt)
+                self.progress('Campaign installed. Manage it in Campaigns.')
+                return
             check(receipt.get('category') == ('clothing' if clothing else 'fighters'), f'Expected a {kind} package')
             version = descriptor['sha256'][:12] if clothing else receipt['fighter_version']
             receipt.update(id=root, folder=root, version=version, name=root,
@@ -1118,6 +1187,92 @@ class Manager:
             self.progress('Updating the enabled fighter packs')
             fighter_manifest.write(self, state, language=self.language)
 
+    def import_takeover(self, archive):
+        with file_lock(self.root / 'runtime.lock'):
+            self.recover()
+            receipt = self.state()['installed'].get('djtt', {})
+            check(receipt.get('adapter') == 'takeover-v1', 'Install The Takeover first')
+            self.campaign_manifest('djtt', receipt)
+            takeover_source.import_iso(self.input_path(archive), self.data / 'cache/takeover-source',
+                                       self.cancelled, self.progress)
+            self.progress('Takeover files verified. Enable The Takeover in Campaigns.')
+
+    def prepare_takeover(self, source):
+        # The launcher runs in the installed source tree. Its own update
+        # payload can be newer than the currently installed game.
+        game_source = Path(__file__).resolve().parents[1]
+        if os.environ.get('DEFJAM_INSTALL_DIR'):
+            install = Path(os.environ['DEFJAM_INSTALL_DIR']).resolve()
+            receipt = read_json(install / 'installed.json', {})
+            check(isinstance(receipt, dict) and all(isinstance(receipt.get(k), str) for k in ('source', 'data')),
+                  'Missing or invalid game installation receipt.')
+            game_source = Path(receipt['source']).resolve(strict=True)
+            check(game_source.name == 'source' and game_source.parent.parent == install / 'versions'
+                  and Path(receipt['data']).resolve() == self.data,
+                  'Campaign runtime does not belong to this installation.')
+        scripts = game_source / 'scripts'
+        helper = scripts / 'djtt_native_runtime_install.py'
+        python = scripts.parent.parent / ('python/python.exe' if os.name == 'nt' else 'python/bin/python3')
+        interpreter = os.environ.get('RECOMP_DJTT_TRUSTED_PYTHON') or str(python)
+        ffmpeg = campaign_decoder(game_source.parent / 'python')
+        check(helper.is_file() and Path(interpreter).is_absolute() and Path(interpreter).is_file(),
+              'Campaign runtime missing. Repair the game installation.')
+        check(ffmpeg.is_absolute() and ffmpeg.is_file(), 'Campaign audio decoder missing.')
+        directory = self.data / 'campaigns/djtt'
+        selector = ordinary_path(directory / 'runtime.ini', root=self.data)
+        cache = self.root / 'takeover-runtime.json'
+        # Only reuse the exact generation published by this runtime. The game
+        # repeats ownership, menu and venue validation before mounting it.
+        fingerprint = [self.runtime, str(helper), str(interpreter), str(self.game), source.name,
+                       hashlib.sha256(helper.read_bytes()).hexdigest()]
+        if selector.is_file() and selector.stat().st_size < 65536:
+            saved = read_json(cache, {})
+            if (isinstance(saved, dict) and saved.get('inputs') == fingerprint and
+                    saved.get('selector') == hashlib.sha256(selector.read_bytes()).hexdigest()):
+                return
+        self.progress('Preparing Takeover scenes, narration and venues')
+        result = subprocess.run([interpreter, '-I', '-B', helper, 'prepare', self.data, self.game, source, ffmpeg],
+                                capture_output=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        if result.returncode:
+            details = result.stderr.decode('utf-8', errors='replace').strip().splitlines()
+            raise ModError('Campaign preparation failed. ' + (details[-1][:300] if details else 'Check the installation.'))
+
+        atomic_json(cache, dict(inputs=fingerprint, selector=hashlib.sha256(selector.read_bytes()).hexdigest()))
+
+    def activate_campaign(self, identifier, selected):
+        contract.slug(identifier)
+        with file_lock(self.root / 'runtime.lock'):
+            self.recover()
+            state = self.state()
+            receipt = state['installed'].get(identifier, {})
+            check(receipt.get('category') == 'campaigns', 'Unknown campaign')
+            active = state.setdefault('campaigns', [])
+            if selected:
+                pack = self.campaign_manifest(identifier, receipt)
+                if pack['adapter'] == 'takeover-v1':
+                    self.progress('Checking Takeover files')
+                    source = self.data / 'cache/takeover-source' / takeover_source.INVENTORY_SHA
+                    takeover_source.verify(source, self.cancelled)
+                    self.prepare_takeover(source)
+                if identifier not in active:
+                    active.append(identifier)
+            elif identifier in active:
+                active.remove(identifier)
+            self.cancelled()
+            atomic_json(self.root / 'state.json', state)
+            self.progress('Campaign enabled for next Play.' if selected else 'Campaign disabled. Saves retained.')
+            self.view()  # Publish while the game is still excluded by runtime.lock.
+
+    def campaign_manifest(self, identifier, receipt):
+        contract.slug(identifier)
+        folder = self.mods / identifier
+        check(self.unchanged(folder, receipt), 'Campaign files changed. Repair the installed campaign.')
+        pack = campaign_pack.receipt(folder)
+        check(pack['campaign_id'] == identifier and pack['campaign_version'] == receipt['version']
+              and pack['adapter'] == receipt['adapter'], 'Campaign receipt mismatch')
+        check(set(pack['capabilities']) <= self.capabilities, 'Unsupported campaign adapter for this runtime')
+        return pack
+
     def rollback(self, mod_id):
         contract.slug(mod_id)
         receipt = self.state()['installed'].get(mod_id, {}).get('previous')
@@ -1156,7 +1311,8 @@ class Manager:
                 rows.append(dict(id=mod['id'], name=mod['name'], authors=', '.join(mod['authors']),
                     description=(description if isinstance(description, str) and description.strip() else mod['description']),
                     thumbnail=(thumbnail if isinstance(thumbnail, str) and STORE_VERSION.fullmatch(thumbnail) else ''),
-                    category='fighters' if 'fighters-v1' in (latest or mod['versions'][-1])['capabilities'] else
+                    category='campaigns' if campaign_pack.CAPABILITY in (latest or mod['versions'][-1])['capabilities'] else
+                             'fighters' if 'fighters-v1' in (latest or mod['versions'][-1])['capabilities'] else
                              'clothing' if 'clothing-v1' in (latest or mod['versions'][-1])['capabilities'] else
                              'language' if 'language-v1' in (latest or mod['versions'][-1])['capabilities'] else 'textures',
                     installed=installed.get('version', ''), latest=latest['version'] if latest else '',
@@ -1179,7 +1335,7 @@ class Manager:
             section('installed.' + mod_id, dict(id=mod_id, folder=receipt['folder'], name=receipt['name'],
                     version=receipt['version'], rollback=int(bool(receipt.get('previous'))),
                     category=receipt.get('category', 'language' if 'language-v1' in receipt['capabilities'] else 'textures'),
-                    enabled=int(mod_id in state.get('fighters', []) or mod_id in state.get('clothing', [])),
+                    enabled=int(any(mod_id in state.get(group, []) for group in ('fighters', 'clothing', 'campaigns'))),
                     fighters=receipt.get('fighter_count', receipt.get('clothing_count', 0))))
         atomic_bytes(self.root / 'view.ini', ('\n'.join(lines) + '\n').encode())
 
@@ -1188,6 +1344,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('status', 'refresh', 'check-updates', 'install', 'remove', 'rollback', 'recover', 'install-local', 'fighter-enable', 'fighter-disable', 'fighter-prepare', 'fighter-digest',
                                                 'install-studio', 'convert-studio', 'preview-studio',
+                                                'campaign-enable', 'campaign-disable', 'takeover-import',
                                                 'clothing-enable', 'clothing-disable', 'clothing-prepare', 'clothing-digest'))
     parser.add_argument('--data-dir', type=Path, required=True)
     parser.add_argument('--runtime', default='0.0.0')
@@ -1249,7 +1406,7 @@ def main():
                 elif args.command == 'rollback':
                     manager.rollback(args.id)
                 elif args.command == 'install-local':
-                    check(args.archive is not None, 'Choose a Fighter or Clothing ZIP file')
+                    check(args.archive is not None, 'Choose a mod ZIP file')
                     manager.install_local(args.archive)
                 elif args.command in ('install-studio', 'convert-studio', 'preview-studio'):
                     check(args.studio_folder is not None, 'Choose a FFNY-Studio fighter folder')
@@ -1258,6 +1415,11 @@ def main():
                     manager.import_studio(args.studio_folder, args.zip_output_folder if exporting else None,
                                           donor_fallback=args.studio_donor_fallback,
                                           standalone=args.studio_standalone, preview=args.command == 'preview-studio')
+                elif args.command == 'takeover-import':
+                    check(args.archive is not None, 'Choose your Takeover ISO')
+                    manager.import_takeover(args.archive)
+                elif args.command in ('campaign-enable', 'campaign-disable'):
+                    manager.activate_campaign(args.id, args.command == 'campaign-enable')
                 elif args.command in ('fighter-enable', 'fighter-disable'):
                     manager.activate_fighter(args.id, args.command == 'fighter-enable')
                 elif args.command == 'fighter-prepare':

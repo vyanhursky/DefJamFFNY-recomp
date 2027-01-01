@@ -21,6 +21,7 @@ DRIVER = r'''
 #include <stdlib.h>
 #include "recomp/gen/recomp_types.h"
 #include "pc_ui.h"
+#include "stock_campaign_stubs.h"
 unsigned char memory[0x3A0000]; /* covers DEBUG_FLAG (0x39C1DA): MSVC if-converts the guarded store */
 uint32_t g_eax = 0x1234, g_ecx = 0x100, g_edx = 0x5678, g_esp = 0x1000;
 static int boot_calls;
@@ -100,7 +101,7 @@ def startup_tool(tmp_path_factory):
     driver = folder / 'driver.c'
     driver.write_text(DRIVER)
     exe = folder / ('startup.exe' if os.name == 'nt' else 'startup')
-    includes = [folder, ROOT / 'src/hooks', ROOT / 'tools/xboxrecomp/src/settings']
+    includes = [folder, ROOT / 'tests/unit', ROOT / 'src/hooks', ROOT / 'tools/xboxrecomp/src/settings']
     sources = [driver, ROOT / 'src/patches/skip_intro.c', ROOT / 'src/patches/dev_unlock.c', ROOT / 'src/hooks/pc_ui_settings.c',
                ROOT / 'tools/xboxrecomp/src/settings/recomp_settings.c']
     if os.name == 'nt':

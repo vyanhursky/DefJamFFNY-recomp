@@ -1,3 +1,5 @@
+#include "hooks/djtt_narration_audio.h"
+#include "hooks/djtt_native_runtime.h"
 /**
  * Def Jam: Fight for NY (Xbox, EA-073) - Recompiled Game Entry Point
  *
@@ -651,6 +653,11 @@ static int host_main(void)
     int settings = pc_settings_init(process_start);
     if (settings <= 0)
         return settings == 0;
+    {
+        extern int pc_mods_prepare_takeover(void);
+        if (pc_mods_prepare_takeover())
+            (void)djtt_native_runtime_start();
+    }
     printf("=== Def Jam: Fight for NY - Static Recompilation ===\n");
     printf("Loading XBE...\n");
 
@@ -818,9 +825,9 @@ static int host_main(void)
                      data[strlen(data) - 1] == HOST_SEP_CHAR ? "" : HOST_SEP);
             /* POSIX: before path init opens or resizes any Partition*.img (src/hooks/save_root_lock.c). */
             defjam_save_root_lock(save);
-            xbox_path_init(YOUR_GAME_DIR, save);
+            xbox_path_init(djtt_native_runtime_game_directory(YOUR_GAME_DIR), save);
         } else {
-            xbox_path_init(YOUR_GAME_DIR, NULL);
+            xbox_path_init(djtt_native_runtime_game_directory(YOUR_GAME_DIR), NULL);
         }
         /* Resolve the same root as all guest file operations, including the
          * runtime's shell-folder fallback. Avoid a second default-path policy. */
@@ -894,6 +901,9 @@ static int host_main(void)
     printf("\nStarting game...\n");
     fflush(stdout);
 
+    /* After APU output initialization, before guest affinity so the host worker stays free. */
+    djtt_narration_audio_init();
+
     /* The title's main thread joins the one host CPU every guest thread
      * shares: the console has one core and this title's movie streamer races
      * without it (toolkit patch 0018, kernel_bridge.c). */
@@ -918,6 +928,7 @@ static int host_main(void)
 
     /* Cleanup */
     xbox_kernel_shutdown();
+    djtt_narration_audio_shutdown();
     xbox_MemoryLayoutShutdown();
     free(xbe_data);
 
