@@ -125,6 +125,7 @@ class Runtime:
    from djtt_campaign_full import FullCampaignServices
    args=runtime_args(self.config,self.root/f'source-{index}',index)
    args.native_cap_photo=lambda: self.dialogue_profile(index)
+   args.native_cap_photo_cache=Path(self.config['data_root'])/'cache'/'fighter-portraits-v1'
    args.owned_compound=self.compound
    args.owned_imports=getattr(self,'owned_imports',False)
    self.service_cache[index]=FullCampaignServices(args)

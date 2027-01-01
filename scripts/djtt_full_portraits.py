@@ -19,8 +19,9 @@ POLICY='djtt-full-campaign-source-portraits-1'
 
 
 class FullPortraits:
-    def __init__(self,elf,assets,*,cap_profile=None,native_cap=None):
+    def __init__(self,elf,assets,*,cap_profile=None,native_cap=None,native_cap_cache=None):
         self.assets=Path(assets);self.images={};self.records={};self.events={};self.cap=None;self.native_cap=native_cap
+        self.native_cap_cache=native_cap_cache
         rows=[]
         for row,image in source_images(elf,self.assets):
             key=(row['actor'],row['right_variant']);self.records[key]=row;rows.append(row)
@@ -61,7 +62,8 @@ class FullPortraits:
                 photo=self.native_cap()
                 if photo is not None:
                     from djtt_native_cap_photo import dialogue_portrait
-                    return dialogue_portrait(photo,side)
+                    portrait=dialogue_portrait(photo,side,cache=self.native_cap_cache)
+                    if portrait is not None:return portrait
             return self.cap.image(cp,source=self.source,event=event,event_sha256=digest(raw),speaker_slot=page['speaker'])if self.cap else None
         key=(actor,bool(side)and(actor,True)in self.images)
         record=self.records.get(key)

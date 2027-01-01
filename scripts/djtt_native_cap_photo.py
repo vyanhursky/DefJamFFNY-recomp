@@ -18,6 +18,7 @@ PHOTOS = {'small': (32, 0x18a, 0x58a, 0x98a),
           'large': (128, 0x98a, 0x498a, 0x4d8a)}
 PHOTO_LOW = FILE_DELTA + PHOTOS['small'][1]
 PHOTO_HIGH = FILE_DELTA + PHOTOS['large'][3]
+PORTRAIT_SCALE = 3
 _spec = importlib.util.spec_from_file_location('djtt_photo_save_import', Path(__file__).with_name('save-import.py'))
 _save = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_save)
@@ -56,19 +57,53 @@ def photo_rgba(raw, kind):
     return size, bytes(out)
 
 
-def dialogue_portrait(raw, side):
-    """Use the installed character's original signed, native CAF photograph."""
+def expanded_headshot(raw, cache):
+    """Read the runtime's exact-match expanded raster for this native snapshot."""
+    size, _, _, end = PHOTOS['small']
+    key = raw[PHOTO_LOW:FILE_DELTA + end]
+    # Match the file layout and slot selection in src/hooks/fighter_portraits.cpp.
+    slot = 14695981039346656037
+    for byte in key:
+        slot = ((slot ^ byte) * 1099511628211) & 0xffffffffffffffff
+    for shift in (32, 16, 8):
+        slot ^= slot >> shift
+    path = Path(cache) / f'{size}-{slot % 128}.bgra'
+    edge = size * PORTRAIT_SCALE
+    expected = len(key) + edge * edge * 4
+    try:
+        if not path.is_file():
+            return None
+        with path.open('rb') as stream:
+            data = stream.read(expected + 1)
+    except OSError:
+        return None
+    if len(data) == expected and data.startswith(key):
+        from PIL import Image
+        return Image.frombytes('RGBA', (edge, edge), data[len(key):], 'raw', 'BGRA')
+    return None
+
+
+def dialogue_portrait(raw, side, *, cache=None):
+    """Frame the installed character's saved Wardrobe headshot for dialogue."""
     from PIL import Image
-    name=validate(raw)
-    size,rgba=photo_rgba(raw,'large')
-    portrait=Image.frombytes('RGBA',(size,size),rgba)
+    size, rgba = photo_rgba(raw, 'small')
+    portrait = Image.frombytes('RGBA', (size, size), rgba)
+    if portrait.getchannel('A').getbbox() is None:
+        return None
+    if cache is not None:
+        expanded = expanded_headshot(raw, cache)
+        if expanded is not None and expanded.getchannel('A').getbbox() is not None:
+            portrait = expanded
+    source_size = portrait.width
     if side:
-        portrait=portrait.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-    canvas=Image.new('RGBA',(128,135))
-    canvas.alpha_composite(portrait,(0,7))
-    pixels=canvas.tobytes()
+        portrait = portrait.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    portrait = portrait.resize((128, 128), Image.Resampling.LANCZOS)
+    canvas = Image.new('RGBA', (128, 135))
+    canvas.alpha_composite(portrait, (0, (canvas.height - portrait.height) // 2))
+    pixels = canvas.tobytes()
     return dict(width=128,height=135,pixels=pixels,portrait=True,evidence=dict(
-        schema='djtt-native-caf-dialogue-photo-1',name=name,side=side,
+        schema='djtt-native-caf-dialogue-photo-1',name=validate(raw),side=side,
+        photo='small',source_size=source_size,
         native_profile_sha256=sha(raw),rgba_sha256=sha(pixels)))
 
 

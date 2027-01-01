@@ -124,7 +124,9 @@ def portrait_service(services):
     if getattr(services,'full_campaign',False)and getattr(args,'full_story_art',False):
         if value is None:
             from djtt_full_portraits import FullPortraits
-            value=FullPortraits(args.elf,args.assets,cap_profile=getattr(args,'cap_portrait_profile',None),native_cap=getattr(args,'native_cap_photo',None));services.story_portraits=value
+            value=FullPortraits(args.elf,args.assets,cap_profile=getattr(args,'cap_portrait_profile',None),
+                                native_cap=getattr(args,'native_cap_photo',None),
+                                native_cap_cache=getattr(args,'native_cap_photo_cache',None));services.story_portraits=value
         return value
     if not root and getattr(args,'cap_portrait_profile',None):raise ValueError('CAP portrait requires story portraits')
     if value is None and root is not None:
